@@ -18,4 +18,3 @@ fi
 python -m pip install --no-index --no-deps --force-reinstall "${wheels[0]}"
 python -m pip check
 python -c 'import torch, sys; print(torch.__version__, torch.version.git_version); assert str(torch.__version__)==sys.argv[1]' "$version"
-

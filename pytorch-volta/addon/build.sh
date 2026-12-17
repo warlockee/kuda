@@ -15,4 +15,3 @@ mkdir -p "$dest"
 install -m755 libvolta_ops.so "$dest/libvolta_ops.so"
 install -m644 __init__.py "$dest/__init__.py"
 printf '%s\n' "Installed $dest"
-

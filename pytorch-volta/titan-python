@@ -10,4 +10,3 @@ if [[ ! "$uuid" =~ ^GPU-[0-9a-fA-F-]+$ ]]; then
 fi
 export CUDA_VISIBLE_DEVICES="$uuid"
 exec "$root/venv/bin/python" "$@"
-

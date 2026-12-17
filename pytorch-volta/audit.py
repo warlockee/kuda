@@ -107,4 +107,3 @@ if __name__=="__main__":
         verify(args.image)
     else:
         generate(args.partial)
-

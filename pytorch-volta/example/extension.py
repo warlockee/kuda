@@ -47,4 +47,3 @@ if __name__=="__main__":
     with tempfile.TemporaryDirectory(prefix="kv-rms-") as tmp:
         build(args.compiler,Path(tmp))
         check(args.compiler)
-

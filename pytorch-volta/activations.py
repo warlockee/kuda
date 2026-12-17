@@ -146,4 +146,3 @@ if __name__ == "__main__":
     out.add_argument("--save",type=Path)
     out.add_argument("--compare",type=Path)
     run(parser.parse_args())
-

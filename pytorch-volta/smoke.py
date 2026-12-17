@@ -27,4 +27,3 @@ for i in range(torch.cuda.device_count()):
     print(f"PASS {dev} {torch.cuda.get_device_name(i)} sm_{meta['arch']//10} training step, loss={loss.item():.6f}")
     count+=1
 assert count, "No supported GPU is visible"
-

@@ -9,4 +9,3 @@ fi
 PS1='(PyTorch Volta) \u@\h:\w\$ '
 printf '%s\n' 'PyTorch Volta shell | python = both GPUs | titan-python = TITAN V only'
 printf '%s\n' 'Run the training check with  python "$VOLTATORCH_HOME/tests/smoke.py"'
-

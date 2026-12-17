@@ -73,4 +73,3 @@ if __name__=="__main__":
     with torch.cuda.device(idx):
         data=benchmark(idx)
     opts.file.write_text(json.dumps(data,indent=2)+"\n")
-

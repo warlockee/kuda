@@ -46,4 +46,3 @@ python -m pip check
 bash install-helpers.sh
 bash addon/build.sh
 echo "Dependency setup completed"
-

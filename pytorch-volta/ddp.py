@@ -54,4 +54,3 @@ if __name__=="__main__":
         url = (Path(tmp)/"filestore").as_uri()
         mp.spawn(worker,args=(url,),nprocs=2,join=True)
     print("PASS two-process, two-GPU DDP")
-

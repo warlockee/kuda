@@ -79,4 +79,3 @@ if __name__=="__main__":
             with torch.cuda.device(i):
                 funcs[name](torch.device("cuda",i))
                 torch.cuda.synchronize(i)
-

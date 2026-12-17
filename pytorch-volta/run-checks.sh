@@ -18,4 +18,3 @@ python extended.py |tee "extended-$variant.log"
 if [[ "$(python -c 'import torch;print(torch.cuda.device_count())')" = 2 ]]; then
     timeout -k 10s 150s python ddp.py |tee "ddp-$variant.log"
 fi
-

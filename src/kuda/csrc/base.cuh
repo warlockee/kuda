@@ -72,4 +72,3 @@ KD float dot16(const H16 &a, const H16 &b) {
     }
     return (x+y)+(z+w);
 }
-

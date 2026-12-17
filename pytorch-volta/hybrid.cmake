@@ -41,4 +41,3 @@ function(kuda_use_aten_kernels)
   endforeach()
 endfunction()
 cmake_language(DEFER CALL kuda_use_aten_kernels)
-

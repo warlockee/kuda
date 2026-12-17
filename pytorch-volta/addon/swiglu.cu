@@ -78,4 +78,3 @@ extern "C" int kv_metadata(int *out, cudaStream_t stream) {
 extern "C" const char *kv_error(int err) {
     return cudaGetErrorString(static_cast<cudaError_t>(err));
 }
-

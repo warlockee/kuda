@@ -121,4 +121,3 @@ template<int F, int B> KD void gemv_row(const Byte* __restrict__ w, const void* 
         for (int d=16;d;d>>=1) sum[b]+=__shfl_down_sync(0xffffffffu,sum[b],d);
     }
 }
-

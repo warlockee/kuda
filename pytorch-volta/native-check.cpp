@@ -28,4 +28,3 @@ int main() {
              <<" | GELU, SiLU, matmul + backward"<<std::endl;
   }
 }
-

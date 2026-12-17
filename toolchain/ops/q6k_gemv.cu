@@ -953,4 +953,3 @@ __global__ void q6k_gemvc8r(const uint8_t *W, const float *x, float *y,
 #ifdef __cplusplus
 }
 #endif
-
