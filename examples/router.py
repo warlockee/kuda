@@ -3,27 +3,10 @@
 import argparse
 from pathlib import Path
 
-import torch
 from tokenizers import Tokenizer
 
-from kuda.generate import encode
 from kuda.model import Decoder
-
-
-def route(session, tokenizer, request):
-    instructions = (
-        "Route this customer request. A = payments and refunds. B = technical support. "
-        "C = sales and quotes. Answer with A, B, or C only. Request: "
-    )
-    ids = encode(tokenizer, instructions + request)
-    labels = ["BILLING", "TECH", "SALES"]
-    keys = [tokenizer.token_to_id(letter) for letter in "ABC"]
-    if None in keys or len(ids) > session.capacity:
-        raise ValueError("Expected Qwen single-letter tokens and an in-context request")
-    logits = session.prefill(torch.tensor([ids], device=session.device))
-    scores = logits[0, keys].float().softmax(-1)
-    return labels[scores.argmax().item()], scores.tolist()
-
+from kuda.routing import route
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
