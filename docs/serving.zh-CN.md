@@ -43,6 +43,10 @@ curl -sS --noproxy '*' http://127.0.0.1:8000/v1/chat/completions \
 - 对 Qwen2/2.5 GGUF，先用 `python -m kuda.normalize_gguf original.gguf normalized.gguf` 单独生成形状规范化的文件，保留原件。启动 `python -m kuda.serve normalized.gguf --tokenizer models/Qwen2.5-7B-Instruct --gguf-projections --trace`。去掉 `--gguf-projections` 可以只换注意力后端。
 - vLLM 负责排队、连续批处理和缓存页分配。KUDA 负责写入 KV、分块预填充、解码和可选的低比特投影。当前限单 GPU、全局因果自注意力和 32/64/80/96/128 维注意力头。vLLM 0.35.0 仅做过 CPU 侧接口检查。
 
+## 根据实测选择投影
+
+在这组 [TITAN V 测试](../benchmarks/SERVING.md#中文结论)中，官方 vLLM 的 Q4 适合开启 `--gguf-projections`，官方 AWQ 在 sm_70 上需要 KUDA 投影。使用 1Cat 时，GPTQ 建议保留启动器默认的 KUDA 投影。若有多个交错请求，Q4 可省略 `--gguf-projections`，AWQ 可加 `--engine-projections`。不同上下文长度和到达频率需要单独复测。
+
 ## 在 Ampere 实机验收
 
 ```bash

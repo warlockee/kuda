@@ -86,6 +86,10 @@ python -m kuda.media tts models/mms-tts-eng 'This is a test of local speech synt
 
 ## 实测结果
 
+**[TITAN V 的 Qwen2.5-7B 服务实测](benchmarks/SERVING.md#中文结论)**。在官方 vLLM 0.19.1 中，Q4_K_M 的 32 token 单请求从 69.05 提高到 87.90 tok/s，AWQ 也能在 sm_70 运行。1Cat 的 GPTQ 单请求从 26.34 提高到 89.81 tok/s，Q4 和 AWQ 的交错请求则保留引擎投影更快。[完整表格](benchmarks/results/titan-v/serving/tables.md)同时给出首 token 延迟和输出摘要。
+
+### 独立推理和多媒体
+
 <!-- summary:begin -->
 在这台 TITAN V 上，KUDA 对短提示和 Whisper 的改善最明显。两边使用同一份 GGUF，在 GPU 选择下一个 token。下表为 128 token 提示和 64 步固定后续输入，两轮各 9 次请求的中位数。模型已驻留显存，计时不含加载和预热。
 

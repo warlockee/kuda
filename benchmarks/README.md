@@ -132,6 +132,10 @@ Each checkpoint had one exception row among 456,064 and 496,000 weight rows, res
 - **Metadata.** In [four alternating metadata reads](results/titan-v/index.json), skipping redundant tokenizer arrays reduced the 7B Q4 median from 5,039 to 81 ms and the 8B Q4 median from 5,029 to 76 ms. This excludes copying and repacking tensors, importing Python packages, model execution and graph capture.
 - **Numerical checks.** [Model probes](results/titan-v/models.json) compare fused and unfused KUDA sessions and FP16 Transformers logits. Timing suites were recorded at the revisions in the manifest. The metadata and signed-zero changes followed those runs. The [regression replay](regression.py) matched 977 decisions in 13 cases across seven checkpoints with [NVCC](results/titan-v/regression/kernels.json) and [kvcc](results/titan-v/regression/kvcc-cache.json).
 
+## Resident serving
+
+See the [Qwen2.5-7B comparison](SERVING.md) for 36 scheduled vLLM and 1Cat trials, including unsupported routes, separate measurements of attention and projections, an identical 32-token llama.cpp comparison and a two-GPU paged attention microbenchmark. These protocols use different prompts or timing boundaries from the matched 128+64 suite.
+
 ## Inspect the records
 
 No GPU, network or third-party Python package is needed to recompute summaries and check the recorded values. The report works offline after generation. Choose `--lang zh-CN` for Chinese.

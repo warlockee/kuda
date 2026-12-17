@@ -87,6 +87,10 @@ python -m kuda.media tts models/mms-tts-eng 'This is a test of local speech synt
 
 ## Measurements
 
+**[Qwen2.5-7B serving on TITAN V](benchmarks/SERVING.md).** In vLLM 0.19.1, Q4_K_M rose from 69.05 to 87.90 tok/s for one 32-token response. KUDA also enabled AWQ on sm_70. With 1Cat, GPTQ improved from 26.34 to 89.81 tok/s, while Q4 and AWQ favored the engine's projections for overlapping requests. The [full tables](benchmarks/results/titan-v/serving/tables.md) include first-token latency and output digests.
+
+### Standalone workloads
+
 <!-- summary:begin -->
 On one TITAN V, KUDA's clearest advantages were short-prompt inference and Whisper. The table compares resident models on the same GGUF, with greedy device-side selection, 128 prompt tokens and 64 fixed continuation steps. Values are medians over two runs of nine requests per engine. Time excludes model loading and warmup.
 

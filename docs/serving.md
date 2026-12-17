@@ -65,6 +65,10 @@ python -m kuda.serve normalized.gguf --tokenizer models/Qwen2.5-7B-Instruct \
 
 Omit `--gguf-projections` to retain the engine's GGUF projection methods. With this flag, the launcher requests the model-specific `KudaQwen2ForCausalLM` class. It packs Q4_K, Q6_K and Q8_0 matrices after the loader resolves fused Q/K/V and gate/up shards. This path requires the corresponding GGUF support in the engine. Other GGUF model families should use [the standalone decoder](models.md) where supported.
 
+### Selecting the projection path
+
+In the [TITAN V measurements](../benchmarks/SERVING.md), upstream vLLM benefited from `--gguf-projections` for Q4. Keep KUDA projections enabled for upstream AWQ on sm_70, where the engine's AWQ method refuses to load. With 1Cat and several overlapping requests, omit `--gguf-projections` for Q4 or add `--engine-projections` for AWQ. For 1Cat GPTQ, use the launcher's KUDA projections. Recheck with your context length and traffic pattern.
+
 ## Embed the plugin
 
 The entry point is dormant by default. Install the package, set `KUDA_VLLM=1` **before importing vLLM** and pass `attention_backend="CUSTOM"` to `LLM`. If `VLLM_PLUGINS` is set it must include `kuda`. Registration refuses to replace a different plugin using `CUSTOM`. For AWQ/GPTQ also set `KUDA_VLLM_INT4=1` and pass `quantization="kuda_awq"` or `"kuda_gptq"`. For the alternative GGUF methods set `KUDA_VLLM_GGUF=1` and pass `hf_overrides={"architectures":["KudaQwen2ForCausalLM"]}`. The [engine benchmark](../benchmarks/vllm_decode.py) is a complete example.
