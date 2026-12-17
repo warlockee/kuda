@@ -15,7 +15,7 @@ from ._replay import Replay
 from .attention import DIMS, decode_attention, decode_block, flash_attention
 from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from .gguf import Weights
-from .quant import PackedWeight, concatenate, quantize
+from .quant import PackedWeight, _linear_add, _mixed_qkv, concatenate, quantize
 
 
 @dataclass(frozen=True)
@@ -102,9 +102,17 @@ class Block:
     can_fuse: bool
     qk_norm: tuple | None = None
 
-    def project(self, x):
+    def project(self, x, *, grouped=False):
         if len(self.qkv) == 1:
             return _project(x, self.qkv[0], self.bias)
+        if (
+            grouped
+            and x.numel() <= 4 * x.size(-1)
+            and len(self.qkv) == 3
+            and all(isinstance(w, PackedWeight) for w in self.qkv)
+            and tuple(w.gemv_format for w in self.qkv) in ((42, 42, 62), (43, 43, 62))
+        ):
+            return _mixed_qkv(x, self.qkv, self.bias)
         biases = (
             (None,) * 3
             if self.bias is None
@@ -346,7 +354,7 @@ class Decoder:
             can_fuse = False
             if len(qkv) == 3 and all(isinstance(t, PackedWeight) for t in qkv):
                 a, b, c = [t.format for t in qkv]
-                can_fuse = a == b and (a == c or (a, c) in ((41, 61), (42, 62))) and width <= 8192
+                can_fuse = a == b and (a == c or (a, c) in ((41, 61), (42, 62))) and width < 8192
             gate, up = mat("ffn_gate"), mat("ffn_up")
             if any(_weight_shape(w) != (cfg.intermediate, width) for w in (gate, up)):
                 raise ValueError("Incompatible gate or up projection")
@@ -421,7 +429,7 @@ class Session:
         for layer, (k, v) in zip(self.model.blocks, self.cache):
             if prompt or verify:
                 m = x.size(1)
-                packed = layer.project(rms_norm(x, layer.norm, cfg.eps))
+                packed = layer.project(rms_norm(x, layer.norm, cfg.eps), grouped=self.fused)
                 q = rope_cache(
                     packed,
                     self.cs,
@@ -442,7 +450,7 @@ class Session:
                         x, layer.norm, layer.qkv, layer.bias, self.cs, self.position, k, v, cfg.eps
                     )
                 else:
-                    packed = layer.project(rms_norm(x, layer.norm, cfg.eps))
+                    packed = layer.project(rms_norm(x, layer.norm, cfg.eps), grouped=self.fused)
                     q = rope_cache(
                         packed, self.cs, k, v, self.position, qk_norm=layer.qk_norm, eps=cfg.eps
                     )
@@ -452,7 +460,16 @@ class Session:
                 y = swiglu(*[_project(ff, w) for w in layer.gate_up])
             else:
                 y = swiglu(_project(ff, layer.gate_up))
-            x = x + _project(y, layer.down)
+            if (
+                self.fused
+                and not (prompt or verify)
+                and self.batch == 1
+                and isinstance(layer.down, PackedWeight)
+                and layer.down.gemv_format in (42, 43, 62, 8)
+            ):
+                x = _linear_add(y, layer.down, x)
+            else:
+                x = x + _project(y, layer.down)
         return x
 
     def _finish(self, x):

@@ -114,6 +114,10 @@ def decode_attention(q, k, v, position, *, scale=None, splits=None):
     out = torch.empty(q.shape, device=q.device, dtype=q.dtype)
     if splits is None:
         splits = min(16, (n + 127) // 128) if n >= 1024 and b * h <= 64 else 1
+        # With few wide heads one block per head leaves most SMs idle.
+        # Use capacity for a static graph shape and mask by position on device.
+        if d >= 96 and b * h <= 32 and n >= 192:
+            splits = min(16, max(8, (n + 63) // 64))
     if not isinstance(splits, int) or not 1 <= splits <= 32:
         raise ValueError("splits must be an integer from 1 to 32")
     args = (_aligned(q), _aligned(k), _aligned(v), position.contiguous())

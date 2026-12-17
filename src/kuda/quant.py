@@ -207,6 +207,16 @@ def _prefill_grid(m, n, k):
     return rows, cols, threads, (gx, gy, count)
 
 
+def _wide_row(w):
+    return w.gemv_format in (62, 8) and w.k >= 8192
+
+
+def _launch_wide(w, x, bias, residual, out):
+    launch(
+        "quant", f"wide_{w.gemv_format}", w.n, 128, (w.codes, w.scales, x, bias, residual, out, w.k)
+    )
+
+
 def linear(x, w, bias=None):
     """Fused dequantization and linear projection, FP16 in/out and FP32 accumulation."""
     if x.ndim < 1 or x.size(-1) != w.k or x.dtype != torch.float16 or x.device != w.device:
@@ -216,14 +226,16 @@ def linear(x, w, bias=None):
     if bias is not None:
         if bias.shape != (w.n,) or bias.device != w.device or not bias.is_floating_point():
             raise ValueError("Bias must have shape [N] on the weight device")
-        bias = bias.float().contiguous()
+        bias = bias.float().resolve_neg().contiguous()
     x = _aligned(x)
     m = prod(x.shape[:-1])
     out = torch.empty((*x.shape[:-1], w.n), device=x.device, dtype=torch.float16)
     if not m:
         return out
     common = (w.codes, w.scales, x, bias, out)
-    if m <= 4:
+    if m == 1 and _wide_row(w):
+        _launch_wide(w, x, bias, None, out)
+    elif m <= 4:
         launch("quant", f"mv_{w.gemv_format}_{m}", (w.n + 3) // 4, 128, (*common, w.n, w.k))
     else:
         rows, cols, threads, grid = _prefill_grid(m, w.n, w.k)
@@ -253,3 +265,72 @@ def concatenate(*weights):
         weights[0].k,
         weights[0].fp32_q4,
     )
+
+
+def _mixed_qkv(x, projections, bias):
+    q, k, v = projections
+    m = prod(x.shape[:-1])
+    if (
+        not 1 <= m <= 4
+        or x.size(-1) != q.k
+        or q.k != k.k
+        or k.k != v.k
+        or k.n != v.n
+        or q.gemv_format not in (42, 43)
+        or k.gemv_format != q.gemv_format
+        or v.format != 62
+        or x.dtype != torch.float16
+    ):
+        raise ValueError("Invalid mixed projection")
+    n = q.n + 2 * k.n
+    if bias is not None and (bias.shape != (n,) or bias.dtype != torch.float32):
+        raise ValueError("Expected FP32 projection bias")
+    out = x.new_empty((*x.shape[:-1], n))
+    launch(
+        "quant",
+        f"q4q6_{q.gemv_format}_{m}",
+        (n + 3) // 4,
+        128,
+        (
+            q.codes,
+            q.scales,
+            k.codes,
+            k.scales,
+            v.codes,
+            v.scales,
+            _aligned(x),
+            bias.resolve_neg().contiguous() if bias is not None else None,
+            out,
+            q.n,
+            k.n,
+            q.k,
+        ),
+    )
+    return out
+
+
+def _linear_add(x, w, residual):
+    if (
+        x.numel() != w.k
+        or x.shape[-1] != w.k
+        or residual.numel() != w.n
+        or residual.shape != (*x.shape[:-1], w.n)
+        or x.dtype != torch.float16
+        or residual.dtype != x.dtype
+        or w.gemv_format not in (42, 43, 62, 8)
+    ):
+        raise ValueError("Invalid residual projection")
+    out = x.new_empty(residual.shape)
+    x = _aligned(x)
+    residual = residual.resolve_neg().contiguous()
+    if _wide_row(w):
+        _launch_wide(w, x, None, residual, out)
+    else:
+        launch(
+            "quant",
+            f"mv_add_{w.gemv_format}",
+            (w.n + 3) // 4,
+            128,
+            (w.codes, w.scales, x, residual, out, w.n, w.k),
+        )
+    return out

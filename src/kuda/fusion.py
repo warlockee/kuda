@@ -100,11 +100,15 @@ def rms_norm(x, weight, eps=1e-6, *, residual=None):
     out = torch.empty_like(x)
     summed = torch.empty_like(x) if residual is not None else None
     if out.numel():
+        rows = x.numel() // x.size(-1)
+        # The non-residual case also runs inside fused_qkv. Use the same
+        # 256-thread reduction there and here to avoid rounding differences.
+        fast = residual is not None and 1536 <= x.size(-1) <= 4096 and rows <= 4
         launch(
             "fusion",
-            "norm_fused",
-            x.numel() // x.size(-1),
-            256,
+            "norm_registers" if fast else "norm_fused",
+            rows,
+            1024 if fast else 256,
             (x, residual, weight.float().resolve_neg().contiguous(), out, summed, x.size(-1), eps),
         )
     return (out, summed) if residual is not None else out
@@ -250,7 +254,7 @@ def fused_qkv(x, weight, projections, bias, cs, position, k, v, eps=1e-6):
             or bias.dtype != torch.float32
         ):
             raise ValueError("Expected concatenated FP32 projection biases")
-        bias = bias.contiguous()
+        bias = bias.resolve_neg().contiguous()
     q = torch.empty((b, heads, d), device=x.device, dtype=x.dtype)
     num = (heads + 2 * kv) * d
     launch(

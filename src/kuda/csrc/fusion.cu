@@ -218,3 +218,33 @@ ENTRY void rope_norm(const H* packed,const float* cs,H *q,H *k,H *v,int m,
         }
     }
 }
+
+// Keep several values per thread in registers for small row counts.
+// 32 warps form one block and the whole row fits without a second read.
+ENTRY void norm_registers(const H *x,const H *res,const float* w,H* out,H* sum,int k,float eps){
+    constexpr int T=1024;
+    __shared__ float sh[32];
+    const int tx=threadIdx.x;
+    Size start=Size(blockIdx.x)*k;
+    float acc=0.f,z[4096/T];
+    #pragma unroll
+    for(int j=0;j<4096/T;j++){
+        int i=tx+T*j;
+        z[j]=0.f;
+        if(i<k){
+            H v=x[start+i];
+            if(res) {
+                v=__hadd(v,res[start+i]);
+                sum[start+i]=v;
+            }
+            z[j]=__half2float(v);
+            acc=fmaf(z[j],z[j],acc);
+        }
+    }
+    float inv=rsqrtf(block_add(acc,sh)/k+eps);
+    #pragma unroll
+    for(int j=0;j<4096/T;j++){
+        int i=tx+T*j;
+        if(i<k)out[start+i]=__float2half_rn(z[j]*inv*w[i]);
+    }
+}

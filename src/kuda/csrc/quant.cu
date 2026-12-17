@@ -69,3 +69,64 @@ GEN(62)
 
 
 GEMV(43,1) GEMV(43,2) GEMV(43,3) GEMV(43,4)
+
+// Q4_K_M can use Q6_K for V while Q and K use Q4_K. Keep the two
+// representations in their original formats and fill one QKV output.
+template<int F,int B>
+KD void mixed_projection(const Byte* wq,const void* tq,const Byte* wk,const void* tk,
+                          const Byte* wv,const void* tv,const H* x,const float* bias,
+                          H* out,int nq,int nk,int width) {
+    const int j=blockIdx.x*4+threadIdx.x/32, n=nq+2*nk;
+    if(j>=n)return;
+    float sum[B];
+    if(j>=nq+nk)gemv_row<62,B>(wv,tv,x,j-nq-nk,width,sum);
+    else gemv_row<F,B>(j<nq?wq:wk,j<nq?tq:tk,x,j<nq?j:j-nq,width,sum);
+    if(!(threadIdx.x&31)) {
+        #pragma unroll
+        for(int b=0;b<B;b++)out[Size(b)*n+j]=__float2half_rn(sum[b]+(bias?bias[j]:0.f));
+    }
+}
+
+#define MIXED(F,B) ENTRY void q4q6_##F##_##B(const Byte* wq,const void* tq,const Byte* wk,const void* tk, \
+        const Byte* wv,const void* tv,const H* x,const float* bias,H* out,int nq,int nk,int width) { \
+        mixed_projection<F,B>(wq,tq,wk,tk,wv,tv,x,bias,out,nq,nk,width); }
+MIXED(42,1) MIXED(42,2) MIXED(42,3) MIXED(42,4)
+MIXED(43,1) MIXED(43,2) MIXED(43,3) MIXED(43,4)
+
+// Match the separate FP16 projection followed by the FP16 residual.
+#define RESIDUAL(F) ENTRY void mv_add_##F(const Byte *w,const void *table,const H *x,const H *residual,H *out,int n,int k){ \
+    int row=blockIdx.x*4+threadIdx.x/32; \
+    if(row>=n)return; \
+    float sum[1]; gemv_row<F,1>(w,table,x,row,k,sum); \
+    if(!(threadIdx.x&31))out[row]=__hadd(residual[row],__float2half_rn(sum[0])); \
+}
+RESIDUAL(42)
+RESIDUAL(43)
+RESIDUAL(62)
+RESIDUAL(8)
+
+// Multiple warps per down-projection row keep enough independent loads
+// outstanding for a wide K. The dispatch only uses this at batch one.
+template<int F>
+KD void wide_project(const Byte* w,const void* table,const H* x,const float* bias,const H* r,H* y,int k,float* scratch) {
+    const int row=blockIdx.x, lane=threadIdx.x;
+    float v=0.f;
+    for(int g=lane;g<k/16;g+=128){
+        H16 a,b;
+        a.load(x+g*16);
+        decode16<F>(w,table,row,k,g,b);
+        v+=dot16(a,b);
+    }
+    v=warp_add(v);
+    if(!(lane&31))scratch[lane/32]=v;
+    __syncthreads();
+    if(!lane){
+        float sum=(scratch[0]+scratch[1])+(scratch[2]+scratch[3]);
+        H val=__float2half_rn(sum+(bias ? bias[row] : 0.f));
+        y[row]=r ? __hadd(r[row],val) : val;
+    }
+}
+#define WIDE(F) ENTRY void wide_##F(const Byte*w,const void*t,const H*x,const float* bias,const H*r,H*y,int k){ \
+    __shared__ float s[4];wide_project<F>(w,t,x,bias,r,y,k,s); }
+WIDE(62)
+WIDE(8)
