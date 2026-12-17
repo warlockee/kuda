@@ -1,0 +1,95 @@
+# PyTorch operators
+
+[Installation](build.md) · [Local models](models.md) · [Tests](../tests) · [Kernel measurements](../benchmarks/README.md)
+
+## Runtime
+
+The `kuda` Python package sends device pointers to a small C driver bridge. It uses the active PyTorch CUDA context, the current stream and PyTorch-managed buffers. Images are built ahead of time and loaded once per context. A changed source fingerprint requires a new build. External CUDA graphs must load the required images before capture.
+
+```python
+import torch
+import kuda
+
+kuda.preload("cuda:0")
+```
+
+Preloading is optional outside capture. Individual calls also load modules on demand. Avoid changing the cache while a process is using it. Support is restricted to `sm_70` and `sm_75`. Using arbitrary newer CUDA binaries, reporting a fake architecture or silently changing global dispatch would make validation unreliable.
+
+## Packed projections
+
+```python
+import torch
+import kuda
+
+with torch.inference_mode():
+    w = torch.randn(1024, 3584, device="cuda", dtype=torch.float16) * 0.01
+    packed = kuda.quantize(w, bits=6)
+    x = torch.randn(2, 3584, device="cuda", dtype=torch.float16)
+    y = packed(x)
+    table = packed.gather(torch.tensor([10, 12], device=x.device))
+    print(y.shape, table.shape, packed.nbytes)
+```
+
+Weights have shape `[N, K]` with `K` a multiple of 32. The final dimension of the FP16 activation is `K`. Group size is 32 for native Q4 and Q8, 16 for Q6. Quantizing an FP16 checkpoint this way uses symmetric groups. For an existing GGUF use the loader directly to preserve its original packing and group coefficients.
+
+| Layout | Bytes per group including metadata | Notes |
+| --- | ---: | --- |
+| Native Q4 or Q4_0 | 18 per 32 | 4-bit codes and an FP16 scale |
+| Native Q6 | 14 per 16 | Two bit planes and an FP16 scale |
+| Native Q8 or Q8_0 | 34 per 32 | 8-bit codes and an FP16 scale |
+| Compact Q4_K | 144 per 256 | 128 code bytes and 16 bytes of affine metadata |
+| Compact Q6_K | 210 per 256 | 192 code bytes and 18 bytes of signed scales and block metadata |
+
+- For one to four activation rows, the kernels unpack weights in registers and use FP32 accumulation and warp reduction. Wide single-row Q6_K and Q8 projections can combine four warps. A residual add rounds the projected value to FP16 before adding it.
+- For more rows, WMMA consumes FP16 activation and weight tiles. Selected output shapes split the K dimension and merge a bounded FP32 scratch buffer. The packed weight is never materialized as a full FP16 matrix in this path.
+- `Decoder.load(..., compact=True, fp32_q4=True)` expands compact Q4_K directly into FP32 for narrow dot products. Setting `fp32_q4=False` rounds the expanded weights to FP16 first. These paths can make different decisions near a logit tie. `compact=False` uses expanded metadata for K blocks.
+- `kuda.PackedLinear.from_linear(layer, bits=4)` creates a frozen `torch.nn.Module`. It stores payload, scale, optional FP32 bias and format information as module state. Use a matching module format for `load_state_dict`. Move by device only. General dtype conversion can change the meaning of the packed metadata.
+- `kuda.rms_norm` optionally returns the rounded residual sum together with the normalized result. `kuda.fused_qkv` combines RMSNorm, low-bit projection, split-half RoPE and cache writes for eligible decode layers. Qwen3 needs separate per-head Q/K normalization. It groups compatible projections and fuses that normalization with the rotation and cache write. `kuda.swiglu` accepts two FP16 inputs or one concatenated tensor.
+
+## Attention
+
+```python
+import torch
+import torch.nn.functional as F
+import kuda
+
+def tensor(h, s):
+    return torch.randn(1, h, s, 64, device="cuda", dtype=torch.float16, requires_grad=True)
+
+q, k, v = tensor(8, 128), tensor(2, 128), tensor(2, 128)
+with kuda.sdpa_kernel(strict=True) as mode:
+    out = F.scaled_dot_product_attention(q, k, v, is_causal=True, enable_gqa=True)
+out.float().square().mean().backward()
+print(mode.counts, q.grad.shape)
+```
+
+The FP16 implementation follows the [FlashAttention online-softmax approach](https://arxiv.org/abs/2205.14135). It streams K/V tiles past a query tile, tracks the softmax maximum and normalization in FP32, and avoids writing a full sequence-by-sequence matrix. Its backward pass recomputes tile probabilities from row statistics. It is an independent implementation for the Volta instruction set. It does not require FlashAttention-2, `cp.async`, or a global change to PyTorch.
+
+- `kuda.flash_attention(q, k, v, causal=True, offset=0)` takes FP16 `[B,H,S,D]`. Head width `D` can be 32, 64, 80, 96 or 128. Query heads must be an integer multiple of KV heads. With `offset=p`, query `i` may see key indices through `p+i`, inclusive. Use `p=K_len-Q_len` for a prefix cache with `K_len >= Q_len`. First derivatives of Q, K and V are supported.
+- `kuda.decode_attention(q, k, v, position)` takes `[B,H,D]` and two `[B,G,capacity,D]` caches. `position` is an int32 vector on the same GPU giving the last visible index per example. Invalid positions produce zeros. Long or under-occupied workloads can partition by KV length, then merge row statistics. `splits=1` disables this. `kuda.decode_block` verifies up to four candidates. The cache paths are inference only.
+- The scoped mode intercepts functional SDPA calls in the current thread. Ask `kuda.backend_for(...)` which path a call selects, or inspect `mode.counts`. Attention masks, dropout, unsupported FP16 widths and incompatible layouts normally delegate to PyTorch. `strict=True` raises if delegation would be required. Eligible BF16 inputs use `bf16_fp32` with FP32 PyTorch attention and BF16 output. Its allocation behavior depends on the underlying PyTorch backend.
+
+## BF16 compatibility
+
+```python
+import torch
+import kuda
+
+x = (torch.randn(31, 45, device="cuda") * 2.0**65).bfloat16()
+w = (torch.randn(19, 45, device="cuda") * 2.0**-65).bfloat16()
+y, tiles = kuda.bf16_linear(x, w, out_dtype=torch.float32, return_stats=True)
+torch.testing.assert_close(y, x.float() @ w.float().T, atol=2e-5, rtol=1e-5)
+print(tiles.tolist())  # WMMA, FP32 fallback
+```
+
+`to_bf16` uses round-to-nearest-even and `from_bf16` widens the stored BF16 bits. The storage tests enumerate all 65,536 codes and probe rounding boundaries, including NaNs and subnormals.
+
+`bf16_linear` selects a power-of-two scale per activation row and output channel across 16 K values. A tile uses FP16 WMMA only when both inputs survive a round trip exactly. The output partials are rescaled in FP32. A rejected tile uses FP32 multiply-add. The two device-side counters are optional. Reading them with `.tolist()` synchronizes the GPU. A lossless input conversion still permits rounding differences in the accumulation. FP32 intermediate overflow, nonfinite input and the final BF16 rounding remain possible.
+
+For BF16 linear and last-dimension RMSNorm through PyTorch functions, use `with kuda.bf16_kernel() as mode:` and inspect `mode.counts`. This scope can be nested with `kuda.sdpa_kernel()`. Explicit `bf16_rms_norm` scales the input before squaring to handle large magnitudes. `bf16_swiglu` evaluates its gate in FP32. These operators include first-order gradients. The package does not change `torch.cuda.is_bf16_supported()` or the platform's autocast policy.
+
+<!-- frozen-details -->
+
+## Choosing a path
+
+Use native FP16 when its range is sufficient. Use BF16 for storage and range-sensitive operators when needed, and compare against an FP32 reference on representative data. For a fixed local language model, the packed inference path is usually the first one to measure. It reads far fewer bytes per decoded token. Fast SDPA depends on the shape and the PyTorch build. The benchmark tables include PyTorch's default attention as well as its forced math implementation.

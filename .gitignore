@@ -40,3 +40,9 @@ pytorch-volta/cuda_nvml_dev-*/
 
 data/
 .local/
+
+# Local benchmark checkouts, model conversions and harness output
+/gguf/
+/llbuild/
+/llama.cpp/
+/llama-runner

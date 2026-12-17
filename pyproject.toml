@@ -1,5 +1,5 @@
 [build-system]
-requires = ["setuptools>=70", "wheel"]
+requires = ["setuptools>=77", "wheel"]
 build-backend = "setuptools.build_meta"
 
 [project]
@@ -8,11 +8,12 @@ version = "0.2.0"
 description = "Offline CUDA inference kernels for NVIDIA Volta and Turing"
 readme = "README.md"
 requires-python = ">=3.10"
-license = {file = "LICENSE"}
+license = "Apache-2.0"
+license-files = ["LICENSE", "NOTICE"]
 dependencies = []
 
 [project.optional-dependencies]
-models = ["safetensors>=0.5", "tokenizers>=0.21", "numpy>=1.26"]
+models = ["safetensors>=0.5", "tokenizers>=0.21,<0.23", "huggingface-hub>=0.34,<1", "numpy>=1.26"]
 media = ["transformers==4.57.6", "soundfile>=0.12", "scipy>=1.11", "Pillow>=10", "numpy>=1.26"]
 gguf = ["gguf==0.19.0"]
 test = ["pytest>=8", "numpy>=1.26", "gguf==0.19.0"]

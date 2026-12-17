@@ -85,7 +85,7 @@ with Session(0) as gpu:
 1. NVIDIA 从 CUDA 13.0 起移除了对计算能力低于 7.5 的 GPU 的离线编译支持。CUDA 13.x 原生运行时要求 R580 或更新驱动。这台机器使用 Windows 560.94。保持 Windows 驱动不变即可运行本包的实测程序。参见 [架构支持公告](https://developer.nvidia.com/blog/navigating-gpu-architecture-support-a-guide-for-nvidia-cuda-developers/)、[版本兼容表](https://docs.nvidia.com/deploy/cuda-compatibility/latest/minor-version-compatibility.html) 和 [CUDA on WSL](https://docs.nvidia.com/cuda/wsl-user-guide/index.html)。
 2. Clang 23.1.8 提示其已识别的最高 CUDA 版本为 13.2。`kvcc` 使用明确的头文件路径、编译期版本检查和显式 `+ptx88`，并关闭这一个版本提示。它没有修改 PTX 架构文本或绕过驱动版本判断。通过测试只说明本机已覆盖的功能可用。
 3. 将只存在于新版 CCCL 中的类型、头文件和算法放到 `#ifdef __CUDA_ARCH__` 内部。内核形参优先使用原始指针、固定布局标量和两端布局一致的结构体。避免跨版本传递 CCCL 容器、架构相关类型、受条件宏影响的参数或模板签名。`kvcc` 未实现跨文件设备链接、动态并行或完整 NVCC 参数集。
-4. 不支持现成的 CUDA 13 二进制、依赖 `libcudart.so.13` 的包，或仅含更高架构机器码的 PyTorch、cuDNN、cuBLAS、TensorRT、FlashAttention 等组件。这里未安装这些框架及其二进制库。需要相应版本自身仍包含 Volta 路径，或者获得源码后另行移植。不要将两个大版本的动态库互做软链接。
+4. 不支持现成的 CUDA 13 二进制、依赖 `libcudart.so.13` 的包，或仅含更高架构机器码的 PyTorch、cuDNN、cuBLAS、TensorRT、FlashAttention 等组件。工具链安装器不包含这些框架。可另行使用仓库中的 [PyTorch 源码构建脚本](../pytorch-volta/README.md)。需要相应版本自身仍包含 Volta 路径，或者获得源码后另行移植。不要将两个大版本的动态库互做软链接。
 5. Volta 无原生 TF32、BF16 Tensor Core、FP8、`cp.async` 或 Ampere 整数 MMA。本包的 FP16 WMMA 使用真实的 Volta Tensor Core。Q4_K / Q6_K 路径通过 warp shuffle 和 DP4A 实现所需的整数片段运算。上游 TF32 速率探针未移植。算子对照测试仅验证选定输入的结果，不能保证任意输入正确或达到特定性能。
 
 ## 验证和重建
