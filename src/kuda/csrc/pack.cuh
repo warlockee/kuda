@@ -8,8 +8,8 @@
 // Formats 41 and 61 keep the FP32 group coefficients of Q4_K and Q6_K.
 template<int F> KD void decode16(const Byte* __restrict__ data, const void* __restrict__ table,
                                  Size row, int k, int g, H16& result) {
-    constexpr int Bits = F==41 ? 4 : F==61 ? 6 : F;
-    constexpr unsigned center = F==41 ? 0 : 1u << (Bits-1);
+    constexpr int Bits = (F==41 || F==42) ? 4 : (F==61 || F==62) ? 6 : F;
+    constexpr unsigned center = (F==41 || F==42) ? 0 : 1u << (Bits-1);
     constexpr unsigned base = 0x64006400u;
     const Byte *p = data + row*(Size(k)*Bits/8);
     const Size index = row*(k/16)+g;
@@ -23,7 +23,21 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
     }
     H2 scale;
     float a=0.f,b=0.f;
-    if constexpr (F==41) {
+    if constexpr (F==42) {
+        // Q4_K. Six-bit scale and minimum per 32 weights. The top two
+        // bits of each scale byte carry the two high bits of its minimum.
+        uint4 block=static_cast<const uint4*>(table)[index/16];
+        unsigned u=((g&8) ? block.z : block.y)>>((g&6)*4);
+        unsigned sc=u&63, mn=((u&192)>>2)|((block.w>>((g&14)*2))&15);
+        float2 d=__half22float2(as_h2(block.x));
+        a=d.x*sc; b=-d.y*mn;
+    } else if constexpr (F==62) {
+        // Q6_K. One signed coefficient per group and one binary16 base
+        // per block of 256, in separate planes within each row.
+        const signed char *m=static_cast<const signed char*>(table)+row*(Size(k)/256*18);
+        float d=__half2float(reinterpret_cast<const H*>(m+k/16)[g/16]);
+        a=d*int(m[g]);
+    } else if constexpr (F==41) {
         float2 ab=static_cast<const float2*>(table)[index/2];
         a=ab.x; b=ab.y;
     } else if constexpr (F==61) {
@@ -43,7 +57,7 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
             if constexpr (Bits==6) u |= ((val.z>>(2*i)) & 0x00030003u)<<4;
         }
         H2 quant = __hsub2(as_h2(base|u),as_h2(base+(center*0x00010001u)));
-        if constexpr (F==41 || F==61) {
+        if constexpr (F>=40) {
             float2 v=__half22float2(quant);
             result.v[i]=__floats2half2_rn(v.x*a+b, v.y*a+b);
         } else {

@@ -3,12 +3,13 @@ from dataclasses import dataclass
 from math import prod
 import torch
 
-from ._driver import launch, capability
+from ._driver import launch
 
 # format -> bits, group width, metadata dtype, coefficients per group
 FORMATS = {4:(4,32,torch.float16,1), 6:(6,16,torch.float16,1),
            8:(8,32,torch.float16,1), 41:(4,32,torch.float32,2),
-           61:(6,16,torch.float32,1)}
+           61:(6,16,torch.float32,1),
+           42:(4,256,torch.uint8,16), 62:(6,256,torch.uint8,18)}
 
 
 def _aligned(t, align=16):
@@ -34,15 +35,17 @@ class PackedWeight:
             raise ValueError("Unsupported weight format")
         bits,group,dtype,terms = FORMATS[self.format]
         _validate_matrix(self.n,self.k)
+        if self.k%group:
+            raise ValueError("Missing complete quantization block")
         for t in (self.codes,self.scales):
             if not t.is_cuda or not t.is_contiguous() or t.device!=self.codes.device:
                 raise ValueError("Use contiguous CUDA buffers on one device")
         if self.codes.dtype!=torch.uint8 or self.codes.shape!=(self.n,self.k*bits//8):
             raise ValueError("Packed payload shape or dtype mismatch")
-        expected=(self.n,self.k//group)+((2,) if terms==2 else ())
+        expected=(self.n,self.k//group)+((terms,) if terms>1 else ())
         if self.scales.dtype!=dtype or tuple(self.scales.shape)!=expected:
             raise ValueError("Group coefficient shape or dtype mismatch")
-        if self.codes.data_ptr()%16 or self.scales.data_ptr()% (8 if terms==2 else self.scales.element_size()):
+        if self.codes.data_ptr()%16 or self.scales.data_ptr()% (16 if terms==16 else 2 if terms==18 else 8 if terms==2 else self.scales.element_size()):
             raise ValueError("Unaligned packed storage")
 
     @property
@@ -89,7 +92,7 @@ class PackedWeight:
 @torch.no_grad()
 def pack_codes(codes, scales, fmt):
     """Pack prequantized signed integer values. For format 41, pass q4_K minus 8."""
-    if fmt not in FORMATS:
+    if fmt not in FORMATS or fmt in (42,62):
         raise ValueError("Unknown format")
     bits,group,dtype,terms=FORMATS[fmt]
     if codes.ndim!=2 or codes.dtype!=torch.int8 or not codes.is_cuda:

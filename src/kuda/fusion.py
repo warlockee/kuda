@@ -3,7 +3,7 @@ import math
 import torch
 from torch.autograd.function import once_differentiable
 from ._driver import launch
-from .quant import PackedWeight,_aligned
+from .quant import PackedWeight
 
 
 def _half(x):
@@ -112,11 +112,11 @@ def _cache(k,v,cs,batch,pos=None):
 def rope_cache(packed,cs,k,v,position=None):
     """Write K and V into the supplied buffers. Return head-major rotated Q.
 
-    Prefill accepts [B,L,(H+2*KV)*D] and starts at zero. Decode accepts
+    Prefill accepts [B,L,(H+2*KV)*D] and starts at zero or the optional position vector. Decode accepts
     [B,(H+2*KV)*D] and one inclusive int32 position per batch element.
     """
     _half(packed)
-    step=position is not None
+    step=packed.ndim==2 and position is not None
     if packed.ndim!=(2 if step else 3) or packed.device!=k.device:
         raise ValueError("Invalid projected QKV shape or device")
     b=packed.shape[0]
@@ -130,7 +130,8 @@ def rope_cache(packed,cs,k,v,position=None):
         if not 0<m<=n:
             raise ValueError("Prompt does not fit the cache")
         q=torch.empty((b,heads,m,d),device=k.device,dtype=k.dtype)
-        launch("fusion","rope_prefill",(m,heads+kv,b),d//2,(packed,cs,q,k,v,m,heads,kv,d,n))
+        pos=None if position is None else position.contiguous()
+        launch("fusion","rope_prefill",(m,heads+kv,b),d//2,(packed,cs,q,k,v,m,heads,kv,d,n,pos))
     else:
         q=torch.empty((b,heads,d),device=k.device,dtype=k.dtype)
         launch("fusion","rope_step",(heads+kv,b,1),d//2,
@@ -155,7 +156,7 @@ def fused_qkv(x, weight, projections, bias, cs, position, k, v, eps=1e-6):
     if wq.n%d or heads%kv or wk.n!=kv*d or wv.n!=kv*d:
         raise ValueError("Cache mismatch with projection widths")
     if wq.format!=wk.format or (wq.format,wv.format) not in (
-            (4,4),(6,6),(8,8),(41,41),(41,61),(61,61)):
+            (4,4),(6,6),(8,8),(41,41),(41,61),(61,61),(42,42),(42,62),(62,62)):
         raise ValueError("Unsupported QKV format combination")
     if weight.shape!=(width,) or weight.device!=x.device or weight.dtype!=torch.float32:
         raise ValueError("Expected FP32 RMSNorm weights")

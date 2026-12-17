@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Convert the GGML block layout directly to the KUDA lane layout on GPU.
-// No dense matrix, no re-quantization. The affine coefficients stay FP32.
+// No dense matrix, no re-quantization. K-block factors can be kept compact.
 #include "base.cuh"
 
 KD float fp16_le(const Byte *p) {
@@ -9,16 +9,38 @@ KD float fp16_le(const Byte *p) {
 
 template<int F>
 KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
-    constexpr int bits=F==41 ? 4 : F==61 ? 6 : F;
-    constexpr int elems=(F==41 || F==61) ? 256 : 32;
-    constexpr int bytes=F==41 ? 144 : F==61 ? 210 : F==4 ? 18 : 34;
+    constexpr int bits=(F==41 || F==42) ? 4 : (F==61 || F==62) ? 6 : F;
+    constexpr int elems=F>=40 ? 256 : 32;
+    constexpr int bytes=(F==41 || F==42) ? 144 : (F==61 || F==62) ? 210 : F==4 ? 18 : 34;
     Size idx=Size(blockIdx.x)*blockDim.x+threadIdx.x;
     if(idx>=Size(n)*(k/16)) return;
     int row=idx/(k/16),group=idx%(k/16);
     int start=idx%(elems/16)*16;
     const Byte *p=raw+(idx/(elems/16))*bytes;
     Byte *r=dst+Size(row)*(Size(k)*bits/8);
-    if constexpr(F==41) {
+    if constexpr(F==42) {
+        if(!start){
+            uint4 x=make_uint4(0,0,0,0);
+            x.x=unsigned(p[0])|(unsigned(p[1])<<8)|(unsigned(p[2])<<16)|(unsigned(p[3])<<24);
+            const Byte *s=p+4;
+            #pragma unroll
+            for(int g=0;g<8;g++){
+                unsigned sc=g<4 ? s[g]&63 : ((s[g+4]&15)|((s[g-4]>>6)<<4));
+                unsigned mn=g<4 ? s[g+4]&63 : ((s[g+4]>>4)|((s[g]>>6)<<4));
+                unsigned val=(sc|((mn&48)<<2))<<((g&3)*8);
+                if(g<4)x.y|=val; else x.z|=val;
+                x.w|=(mn&15)<<(4*g);
+            }
+            static_cast<uint4*>(meta)[idx/16]=x;
+        }
+    } else if constexpr(F==62) {
+        Byte* dest=static_cast<Byte*>(meta)+Size(row)*(k/256)*18;
+        dest[group]=p[192+start/16];
+        if(!start) {
+            dest[k/16+2*(group/16)]=p[208];
+            dest[k/16+2*(group/16)+1]=p[209];
+        }
+    } else if constexpr(F==41) {
         if (!(start&16)) {
             int g=start/32;
             const Byte* s=p+4;
@@ -36,9 +58,9 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
     for (int i=0;i<16;i++){
         int j=start+i;
         unsigned q;
-        if constexpr (F==41) {
+        if constexpr (F==41 || F==42) {
             q=(p[16+32*(j/64)+j%32]>>((j/32%2)*4))&15u;
-        } else if constexpr (F==61) {
+        } else if constexpr (F==61 || F==62) {
             unsigned ql=(p[(j/128)*64+j%64]>>((j/64%2)*4))&15u;
             unsigned qh=(p[128+(j/128)*32+j%32]>>((j/32%4)*2))&3u;
             q=ql|(qh<<4);
@@ -61,6 +83,8 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
     }
 }
 #define CONVERT(F) ENTRY void gguf_##F(const Byte *src,Byte *dst,void *meta,int n,int k) {convert_block<F>(src,dst,meta,n,k);}
+CONVERT(42)
+CONVERT(62)
 CONVERT(41)
 CONVERT(61)
 CONVERT(4)

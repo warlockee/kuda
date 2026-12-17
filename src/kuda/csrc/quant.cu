@@ -64,4 +64,6 @@ GEN(6)
 GEN(8)
 GEN(41)
 GEN(61)
+GEN(42)
+GEN(62)
 

@@ -104,3 +104,22 @@ def decode_attention(q,k,v,position,*,scale=None,splits=None):
         launch("attention",f"split_decode_{d}",(h,b,splits),256,(*args,stats,h,g,n,factor))
         launch("attention","merge_decode",b*h,128,(stats,out,splits,d))
     return out
+
+
+def decode_block(q,k,v,position):
+    """Verify up to four tentative tokens against the cache in parallel.
+
+    Each query j sees keys up through position[b]+j, with no host read
+    of the cache length. Position can change between graph replays.
+    """
+    b,h,m,d,g,n=_shape(q,k,v)
+    if not q.is_cuda or q.dtype!=torch.float16 or d not in DIMS or m>4:
+        raise ValueError("Expected one to four FP16 query tokens per sequence")
+    if position.dtype!=torch.int32 or position.shape!=(b,) or position.device!=q.device:
+        raise ValueError("Expected an int32 position vector on the query device")
+    if m>n:
+        raise ValueError("Query block exceeds capacity")
+    out=torch.empty(q.shape,device=q.device,dtype=q.dtype)
+    launch("attention",f"block_decode_{d}",(h,b,m),256,(_aligned(q),_aligned(k),_aligned(v),
+           position.contiguous(),out,h,g,n,d**-0.5))
+    return out

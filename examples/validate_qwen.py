@@ -1,7 +1,6 @@
 """Validate actual token generation, cached decoding and graph replay."""
 import argparse
 import gc
-import json
 from pathlib import Path
 import torch
 from tokenizers import Tokenizer

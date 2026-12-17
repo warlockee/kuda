@@ -7,18 +7,20 @@ from .quant import FORMATS,PackedWeight
 BLOCKS={"Q4_K":(41,256,144),"Q6_K":(61,256,210),"Q4_0":(4,32,18),"Q8_0":(8,32,34)}
 
 
-def repack(raw, kind, n, k):
+def repack(raw, kind, n, k, *, compact=True):
     """Reorder a GPU byte tensor from GGML weight blocks to KUDA registers."""
     if kind not in BLOCKS:
         raise ValueError(f"Unknown quantization type {kind}")
     f,group,block=BLOCKS[kind]
+    if compact and f in (41,61):
+        f+=1
     if n<1 or k<1 or k%group or max(n,k)>=2**30:
         raise ValueError("Invalid GGUF matrix dimensions")
     if raw.dtype!=torch.uint8 or not raw.is_cuda or raw.numel()!=n*(k//group)*block:
         raise ValueError("Invalid GGUF byte tensor")
     bits,width,dtype,terms=FORMATS[f]
     payload=torch.empty((n,k*bits//8),device=raw.device,dtype=torch.uint8)
-    shape=(n,k//width)+((2,) if terms==2 else ())
+    shape=(n,k//width)+((terms,) if terms>1 else ())
     meta=torch.empty(shape,device=raw.device,dtype=dtype)
     launch("gguf",f"gguf_{f}",(n*k+4095)//4096,256,(raw.contiguous(),payload,meta,n,k))
     return PackedWeight(payload,meta,f,k)
@@ -31,7 +33,7 @@ def _chunks(tensor):
     return shape[1] if len(shape)>1 else 1,shape[0]
 
 
-def load_tensor(tensor,device,*,rows=None):
+def load_tensor(tensor,device,*,rows=None,compact=True):
     """Use an explicit copy from the mapped file. The caller can close the mapping afterwards."""
     import numpy as np
     n,k=_chunks(tensor)
@@ -46,12 +48,13 @@ def load_tensor(tensor,device,*,rows=None):
     if kind not in BLOCKS:
         raise NotImplementedError(f"Unsupported GGUF tensor {tensor.name}: {kind}")
     raw=torch.from_numpy(np.array(tensor.data.reshape(n,-1)[:count],copy=True)).to(device)
-    return repack(raw,kind,count,k)
+    return repack(raw,kind,count,k,compact=compact)
 
 
 class Weights:
     """Single-file GGUF source. Conversion is per tensor to bound peak memory."""
-    def __init__(self,path,device="cuda"):
+    def __init__(self,path,device="cuda",*,compact=True):
+        self.compact=compact
         import gguf
         self.reader=gguf.GGUFReader(str(Path(path)))
         self.tensors={t.name:t for t in self.reader.tensors}
@@ -65,5 +68,5 @@ class Weights:
         return name in self.tensors
 
     def __getitem__(self,name):
-        return load_tensor(self.tensors[name],self.device)
+        return load_tensor(self.tensors[name],self.device,compact=self.compact)
 

@@ -4,12 +4,13 @@ __version__ = "0.2.0"
 # Loading the offline build tool should work without torch.
 def __getattr__(name):
     from importlib import import_module
-    groups = {"attention":["flash_attention","decode_attention"],
+    groups = {"attention":["flash_attention","decode_attention","decode_block"],
               "quant":["quantize","pack_codes","PackedWeight","linear"],
               "fusion":["rms_norm","swiglu","rotary_table","rope_cache","fused_qkv"],
               "bf16":["to_bf16","from_bf16","bf16_linear","bf16_swiglu","bf16_rms_norm"],
               "sdpa":["backend_for","sdpa_kernel","scaled_dot_product_attention"],
               "model":["Decoder","Session"],
+              "speculative":["speculative_generate"],
               "speech":["VitsSession","wave_gate","duration_inverse"],
               "whisper":["WhisperSession"],"vision":["ViTSession"],
               "_driver":["preload"]}

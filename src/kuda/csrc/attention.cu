@@ -139,16 +139,18 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
 
 // A different schedule for streaming autoregressive decoding. Each warp
 // processes a disjoint subset of the visible prefix, then merges its state.
-template<int D, typename Out> KD void decode(const H* q,const H* k,const H* v,const int *pos,
+template<int D, bool Multi=false, typename Out> KD void decode(const H* q,const H* k,const H* v,const int *pos,
                     Out *out,int heads,int kvheads,int capacity,float scale,
                     float (&partial)[8][D+2]) {
     int tid=threadIdx.x,lane=tid&31,warp=tid>>5, b=blockIdx.y,h=blockIdx.x;
+    const int j0=Multi?blockIdx.z:0;
     int last=pos[b];
-    Size out_base=Size(b*heads+h)*D;
+    if(Multi)last=(last>=0 && last<capacity-j0)?last+j0:-1;
+    const Size out_base=(Size(b*heads+h)*(Multi?gridDim.z:1)+j0)*D;
     Size cache=Size(b*kvheads+h/(heads/kvheads))*capacity*D;
     // Partition the keys by groups of eight. Interleaving balances work
     // even while the populated prefix is much shorter than the capacity.
-    const int start=blockIdx.z*8;
+    const int start=Multi?0:blockIdx.z*8;
     const Size dest=((out_base/D)*gridDim.z+blockIdx.z)*(D+2);
     if(last<start || last>=capacity){
         if constexpr(sizeof(Out)==4) {
@@ -161,7 +163,7 @@ template<int D, typename Out> KD void decode(const H* q,const H* k,const H* v,co
     #pragma unroll
     for(int j=0;j<R;j++) qr[j]=lane+32*j<D ? __half2float(q[out_base+lane+32*j]) : 0.f;
     float maximum=-CUDART_INF_F,den=0.f;
-    for(int idx=start+warp;idx<=last;idx+=8*gridDim.z) {
+    for(int idx=start+warp;idx<=last;idx+=Multi?8:8*gridDim.z) {
         float dot=0.f;
         Size p=cache+Size(idx)*D;
         #pragma unroll
@@ -214,6 +216,9 @@ ENTRY void merge_decode(const float *parts,H *out,int count,int d) {
 #define ATTENTION(D) \
 ENTRY void attn_##D(const H* q,const H* k,const H* v,H* out,float* lse,int nq,int nk,int h,int kv,int offset,float scale){ \
     __shared__ __align__(32) AttentionTile<D> tile; attention<D>(q,k,v,out,lse,nq,nk,h,kv,offset,scale,tile); \
+} \
+ENTRY void block_decode_##D(const H* q,const H* k,const H* v,const int* pos,H* out,int h,int kv,int n,float scale){ \
+    __shared__ float part[8][D+2];decode<D,true>(q,k,v,pos,out,h,kv,n,scale,part); \
 } \
 ENTRY void split_decode_##D(const H* q,const H* k,const H* v,const int* pos,float* out,int h,int kv,int n,float scale){ \
     __shared__ float part[8][D+2];decode<D>(q,k,v,pos,out,h,kv,n,scale,part); \

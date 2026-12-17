@@ -43,18 +43,27 @@ ENTRY void norm_fused(const H *x,const H *res,const float *w,H *out,H *sum,int k
     }
 }
 
-// Prepare the head-major tensors in a single pass. All sequences start at
-// position zero here. Decoding uses the separate per-example offsets below.
+// Rotate a whole prompt, or append several proposed tokens to a live
+// cache for verification. Only the query block uses relative indexing.
 ENTRY void rope_prefill(const H* packed,const float *cs,H *q,H *k,H *v,
-                        int m,int heads,int kv,int d,int capacity) {
-    int t=blockIdx.x, b=blockIdx.z, h=blockIdx.y, i=threadIdx.x;
+                        int m,int heads,int kv,int d,int capacity,const int* position) {
+    int j=blockIdx.x, b=blockIdx.z, h=blockIdx.y, i=threadIdx.x;
+    int start=position?position[b]:0;
+    if(start<0 || start>=capacity-j){
+        if(h<heads && i<d/2){
+            Size id=((Size(b)*heads+h)*m+j)*d+i;
+            q[id]=q[id+d/2]=__float2half_rn(0.f);
+        }
+        return;
+    }
+    int t=start+j;
     if(i>=d/2)return;
-    Size off=(Size(b)*m+t)*((heads+2*kv)*d)+h*d+i;
+    Size off=(Size(b)*m+j)*((heads+2*kv)*d)+h*d+i;
     float a=__half2float(packed[off]),z=__half2float(packed[off+d/2]);
     float c=cs[Size(t)*d+i],s=cs[Size(t)*d+i+d/2];
     float u=a*c-z*s,r=a*s+z*c;
     if(h<heads){
-        Size id=((Size(b)*heads+h)*m+t)*d+i;
+        Size id=((Size(b)*heads+h)*m+j)*d+i;
         q[id]=__float2half_rn(u);q[id+d/2]=__float2half_rn(r);
     } else {
         Size id=((Size(b)*kv+h-heads)*capacity+t)*d+i;
@@ -156,4 +165,7 @@ QKV(8,8)
 QKV(41,41)
 QKV(41,61)
 QKV(61,61)
+QKV(42,42)
+QKV(42,62)
+QKV(62,62)
 
