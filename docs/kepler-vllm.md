@@ -43,7 +43,7 @@ curl -fsS http://127.0.0.1:8000/v1/completions \
   -d '{"model":"kuda-kepler","prompt":"The capital of France is","temperature":0,"max_tokens":8}'
 ```
 
-For in-process applications, set `KUDA_KEPLER_VLLM=1` before importing vLLM. Pass `**kuda.kepler.vllm.engine_args("./hf", "./model.gguf", capacity=512)` to `vllm.LLM`. The plugin rejects simultaneous `KUDA_VLLM=1` and `KUDA_KEPLER_VLLM=1`.
+For in-process applications, set both `KUDA_KEPLER_VLLM=1` and `TRITON_DEFAULT_BACKEND=cpu` before importing vLLM. The launcher sets these in its child process. With a visible NVIDIA device, Triton can otherwise choose the GPU backend and call CUDA APIs in a CPU-only PyTorch process. Keep the GPU visible to the KUDA driver. Pass `**kuda.kepler.vllm.engine_args("./hf", "./model.gguf", capacity=512)` to `vllm.LLM`. The plugin rejects simultaneous `KUDA_VLLM=1` and `KUDA_KEPLER_VLLM=1`.
 
 ## What has been tested
 

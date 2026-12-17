@@ -43,7 +43,7 @@ curl -fsS http://127.0.0.1:8000/v1/completions \
   -d '{"model":"kuda-kepler","prompt":"The capital of France is","temperature":0,"max_tokens":8}'
 ```
 
-在 Python 应用中先设置 `KUDA_KEPLER_VLLM=1`，再导入 vLLM，向 `vllm.LLM` 传入 `**kuda.kepler.vllm.engine_args("./hf", "./model.gguf", capacity=512)`。插件拒绝同时设置 `KUDA_VLLM=1` 与 `KUDA_KEPLER_VLLM=1`。
+在 Python 应用中先设置 `KUDA_KEPLER_VLLM=1` 和 `TRITON_DEFAULT_BACKEND=cpu`，再导入 vLLM。启动器已为服务子进程设置这两个变量。机器有可见 NVIDIA 显卡时，Triton 的自动选择可能让 CPU 版 PyTorch 调用 CUDA 而启动失败。请保留 KUDA 驱动对显卡的可见性。向 `vllm.LLM` 传入 `**kuda.kepler.vllm.engine_args("./hf", "./model.gguf", capacity=512)`。插件拒绝同时设置 `KUDA_VLLM=1` 与 `KUDA_KEPLER_VLLM=1`。
 
 ## 验证范围
 

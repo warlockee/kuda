@@ -4,7 +4,7 @@ from pathlib import Path
 
 
 def engine_args(config, gguf, *, capacity=512, ordinal=0):
-    """Use with KUDA_KEPLER_VLLM=1, set before importing vLLM."""
+    """Set KUDA_KEPLER_VLLM=1 and TRITON_DEFAULT_BACKEND=cpu before importing vLLM."""
     path = Path(config).resolve(strict=True)
     weights = Path(gguf).resolve(strict=True)
     if not (path / "config.json").is_file() or not weights.is_file():

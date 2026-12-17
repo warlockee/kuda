@@ -22,6 +22,7 @@ def test_private_server(tmp_path):
     env, cmd, dry = command([*args, "--port", "8012", "--context", "128"])
     assert dry and env["HF_HUB_OFFLINE"] == env["KUDA_KEPLER_VLLM"] == "1"
     assert env["KUDA_VLLM"] == "0" and env["VLLM_PLUGINS"] == "kuda"
+    assert env["TRITON_DEFAULT_BACKEND"] == "cpu"
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
     assert cmd[cmd.index("--port") + 1] == "8012"
     assert cmd[cmd.index("--load-format") + 1] == "kuda-kepler"
@@ -88,9 +89,11 @@ def test_engine(tmp_path, monkeypatch, scalar):
     monkeypatch.setenv("KUDA_KEPLER_VLLM", "1")
     monkeypatch.delenv("KUDA_VLLM", raising=False)
     monkeypatch.setenv("VLLM_PLUGINS", "kuda")
+    monkeypatch.setenv("TRITON_DEFAULT_BACKEND", "cpu")
     monkeypatch.setenv("VLLM_ENABLE_V1_MULTIPROCESSING", "0")
     monkeypatch.setenv("HF_HUB_OFFLINE", "1")
     monkeypatch.setenv("VLLM_NO_USAGE_STATS", "1")
+    import triton
     import vllm
 
     from kuda.kepler import vllm_model
@@ -141,6 +144,7 @@ def test_engine(tmp_path, monkeypatch, scalar):
         out = llm.generate(
             [{"prompt_token_ids": tokens} for tokens in prompts], params, use_tqdm=False
         )
+        assert triton.runtime.driver.active.get_current_target().backend == "cpu"
         assert [list(x.outputs[0].token_ids) for x in out] == expected
         for ids, result in zip(prompts, out):
             assert len(result.prompt_logprobs) == len(ids)

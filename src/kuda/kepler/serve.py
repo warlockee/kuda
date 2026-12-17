@@ -63,6 +63,8 @@ def command(argv):
             cmd.extend(["--" + flag, json.dumps(value) if isinstance(value, dict) else str(value)])
     env = {
         "KUDA_KEPLER_VLLM": "1",
+        # The CPU sampler must stay on the CPU even when libcuda sees a GPU.
+        "TRITON_DEFAULT_BACKEND": "cpu",
         "KUDA_VLLM": "0",
         "VLLM_PLUGINS": "kuda",
         "VLLM_HOST_IP": "127.0.0.1",
