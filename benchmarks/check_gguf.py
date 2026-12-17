@@ -9,7 +9,7 @@ import gguf
 import numpy as np
 import torch
 
-from kuda.gguf import BLOCKS, repack
+from kuda.gguf import BLOCKS, _chunks, repack
 
 
 @torch.inference_mode()
@@ -20,9 +20,10 @@ def verify(path, samples):
         kind = t.tensor_type.name
         if kind in ("F16", "BF16", "F32"):
             continue
-        if kind not in BLOCKS or len(t.shape) != 2:
+        if kind not in BLOCKS:
             raise ValueError(f"Unsupported packed format for {t.name}")
-        k, n = map(int, t.shape)
+        # GGUF writers may pad matrices with two trailing singleton axes.
+        n, k = _chunks(t)
         rows = np.linspace(0, n - 1, min(samples, n), dtype=np.int64)
         raw = np.ascontiguousarray(t.data.reshape(n, -1)[rows])
         data = torch.from_numpy(raw).to("cuda")

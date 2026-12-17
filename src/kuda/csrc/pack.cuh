@@ -64,7 +64,11 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
         H2 quant = __hsub2(as_h2(base|u),as_h2(base+(center*0x00010001u)));
         if constexpr (F>=40) {
             float2 v=__half22float2(quant);
-            result.v[i]=__floats2half2_rn(v.x*a+b, v.y*a+b);
+            // Q6_K has no offset. Adding +0 loses the sign of exact -0.
+            if constexpr (Bits==6)
+                result.v[i]=__floats2half2_rn(v.x*a, v.y*a);
+            else
+                result.v[i]=__floats2half2_rn(v.x*a+b, v.y*a+b);
         } else {
             result.v[i]=__hmul2(quant,scale);
         }

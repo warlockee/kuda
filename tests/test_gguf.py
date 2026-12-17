@@ -33,3 +33,14 @@ def test_short():
         pytest.skip("CUDA required")
     with pytest.raises(ValueError):
         repack(torch.zeros((143,), device="cuda", dtype=torch.uint8), "Q4_K", 1, 256)
+
+
+@pytest.mark.parametrize("extra", [(), (1,), (1, 1)])
+def test_gguf_matrix_extents(extra):
+    from types import SimpleNamespace
+
+    from kuda.gguf import _chunks
+
+    assert _chunks(SimpleNamespace(shape=(3584, 152064, *extra))) == (152064, 3584)
+    with pytest.raises(ValueError):
+        _chunks(SimpleNamespace(shape=(3584, 152064, *extra, 2)))

@@ -71,9 +71,9 @@ class Weights:
     def __init__(self, path, device="cuda", *, compact=True, fp32_q4=False):
         self.compact = compact
         self.fp32_q4 = fp32_q4
-        import gguf
+        from ._index import ModelReader
 
-        self.reader = gguf.GGUFReader(str(Path(path)))
+        self.reader = ModelReader(str(Path(path)))
         self.tensors = {t.name: t for t in self.reader.tensors}
         self.device = device
 
