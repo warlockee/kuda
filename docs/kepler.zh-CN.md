@@ -56,6 +56,28 @@ CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_replay.py \
 
 完整复现时，CUDA 10.2 选择 compute_30、35、37，11.8 选择 compute_35、37。分别针对 sm_70、75 执行，选择对应的显卡编号。把十份 JSON 放在同一个空目录，再用 `python benchmarks/verify_replay.py --merge 目录 --record .local/replay.json` 汇总。每项测试都使用独立 CUDA 上下文。
 
+## 真实权重的逐词对照
+
+在 TITAN V 上执行由 CUDA 10.2 compute_30 PTX 重新汇编的程序。对每个[固定版本的 GGUF](../benchmarks/results/titan-v/manifest.json)，先验证文件大小和 SHA-256，输入同一组 128 个提示 token，之后固定输入 64 个后续 token。取提示词末尾及其后每个位置的首选 token，共 65 个，与[之前的 llama.cpp 和 KUDA 主路径记录](../benchmarks/results/titan-v/runs)对照。[原始结果](../benchmarks/results/targets/kepler-models)还包含对 64 个后续 token 计算的负对数似然（NLL）。
+
+| 模型 | 与 llama.cpp 一致 | 与 KUDA 一致 | 本次平均 NLL | llama.cpp 平均 NLL | KUDA 平均 NLL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-0.5B-Instruct-F16 | 65/65 | 64/65 | 1.552749 | 1.553003 | 1.552721 |
+| Qwen2.5-7B-Instruct-Q4_K_M | 63/65 | 65/65 | 1.032997 | 1.023622 | 1.033622 |
+| Qwen2.5-7B-Instruct-Q6_K | 65/65 | 65/65 | 1.046271 | 1.036689 | 1.046111 |
+| Qwen2.5-7B-Instruct-Q8_0 | 65/65 | 65/65 | 1.028058 | 1.019658 | 1.028032 |
+| Qwen3-8B-Q4_K_M | 63/65 | 65/65 | 1.314406 | 1.312733 | 1.314686 |
+| Qwen3-8B-Q6_K | 65/65 | 65/65 | 1.246793 | 1.249111 | 1.246067 |
+| TinyLlama-1.1B-Chat-v1.0-Q4_K_M | 64/65 | 65/65 | 0.751289 | 0.751279 | 0.751567 |
+
+合计与 llama.cpp 一致 450/455，与 KUDA 主路径一致 454/455。固定输入的一致率只能反映这些位置的选词，无法推断总体准确率、自由生成质量或 Kepler 的速度。第一条命令在 CPU 上核对现有记录，第二条在 TITAN V 上采集一个新结果。请保留模型的原始文件名。
+
+```bash
+python benchmarks/kepler_models.py
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_models.py \
+  --toolkit "$TK" --model ./Qwen2.5-7B-Instruct-Q4_K_M.gguf --directory .local/replay-models
+```
+
 ## 先估算显存
 
 ```bash

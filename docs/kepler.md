@@ -54,6 +54,28 @@ CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_replay.py \
 
 To reproduce the complete matrix, use compute_30, 35 and 37 for CUDA 10.2, plus compute_35 and 37 for 11.8. Run each with sm_70 and sm_75, selecting the matching physical device. Place the ten individual records in a new directory, then run `python benchmarks/verify_replay.py --merge DIR --record .local/replay.json`. Each GPU test uses a fresh context.
 
+## Token checks with real weights
+
+We ran the reassembled CUDA 10.2 compute_30 program on the TITAN V. For each [pinned GGUF](../benchmarks/results/titan-v/manifest.json) we checked the file length and SHA-256, consumed the same 128 input IDs, and fed the same 64 continuation IDs to the decoder. The last prompt prediction plus each subsequent position yields 65 top-1 IDs. We compared those IDs with the existing llama.cpp and main KUDA [measurements](../benchmarks/results/titan-v/runs). The [new records](../benchmarks/results/targets/kepler-models) also contain 64 negative log likelihoods (NLL) for the supplied continuation.
+
+| File | Matches with llama.cpp | Matches with KUDA | Replay mean NLL | llama.cpp mean NLL | KUDA mean NLL |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-0.5B-Instruct-F16 | 65/65 | 64/65 | 1.552749 | 1.553003 | 1.552721 |
+| Qwen2.5-7B-Instruct-Q4_K_M | 63/65 | 65/65 | 1.032997 | 1.023622 | 1.033622 |
+| Qwen2.5-7B-Instruct-Q6_K | 65/65 | 65/65 | 1.046271 | 1.036689 | 1.046111 |
+| Qwen2.5-7B-Instruct-Q8_0 | 65/65 | 65/65 | 1.028058 | 1.019658 | 1.028032 |
+| Qwen3-8B-Q4_K_M | 63/65 | 65/65 | 1.314406 | 1.312733 | 1.314686 |
+| Qwen3-8B-Q6_K | 65/65 | 65/65 | 1.246793 | 1.249111 | 1.246067 |
+| TinyLlama-1.1B-Chat-v1.0-Q4_K_M | 64/65 | 65/65 | 0.751289 | 0.751279 | 0.751567 |
+
+The totals are 450/455 with llama.cpp and 454/455 with the optimized KUDA path. These are agreement counts on fixed inputs. This small test cannot establish general model accuracy, unconstrained generation quality or Kepler throughput. The first command verifies all records on CPU. The second collects a single new measurement on a TITAN V. Use the original model filename.
+
+```bash
+python benchmarks/kepler_models.py
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_models.py \
+  --toolkit "$TK" --model ./Qwen2.5-7B-Instruct-Q4_K_M.gguf --directory .local/replay-models
+```
+
 ## Check memory before loading a model
 
 ```bash
