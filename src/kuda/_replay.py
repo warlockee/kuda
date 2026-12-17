@@ -1,4 +1,5 @@
 """Single-shape CUDA graph helper for deterministic inference subgraphs."""
+
 import torch
 
 
@@ -9,6 +10,7 @@ class Replay:
     on identical inputs, including the two uncaptured warmups. A session is
     private to one stream and one set of weights.
     """
+
     def __init__(self, enabled):
         self.enabled = enabled
         self.key = None

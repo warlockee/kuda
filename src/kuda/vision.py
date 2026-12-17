@@ -1,14 +1,22 @@
 """Reusable FP16 ViT classifier for a fixed image batch shape."""
+
 import torch
-from .sdpa import sdpa_kernel
+
 from ._replay import Replay
+from .sdpa import sdpa_kernel
 
 
 class ViTSession:
     """Single-stream, eval-only adapter for Transformers ViT."""
+
     def __init__(self, model, *, graph=True, native=True):
-        if (model.training or model.config.model_type != "vit" or model.dtype != torch.float16
-                or model.device.type != "cuda" or model.config._attn_implementation != "sdpa"):
+        if (
+            model.training
+            or model.config.model_type != "vit"
+            or model.dtype != torch.float16
+            or model.device.type != "cuda"
+            or model.config._attn_implementation != "sdpa"
+        ):
             raise ValueError("Use a CUDA FP16 ViTForImageClassification in eval and SDPA mode")
         self.model = model
         self.graph = Replay(graph)

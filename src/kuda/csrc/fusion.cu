@@ -169,3 +169,52 @@ QKV(42,42)
 QKV(42,62)
 QKV(62,62)
 
+
+QKV(43,43)
+QKV(43,62)
+
+// Qwen3 normalizes each Q and K head before rotary encoding. A warp
+// handles both halves of a head, including uneven tails. Reuse the
+// register values after reducing squares so there is no normalized QK
+// buffer. V bypasses both normalization and rotation.
+ENTRY void rope_norm(const H* packed,const float* cs,H *q,H *k,H *v,int m,
+                     int heads,int kv,int d,int capacity,const int* pos,
+                     const float* qweight,const float* kweight,float eps) {
+    int lane=threadIdx.x, b=blockIdx.z, h=blockIdx.y, j=blockIdx.x;
+    int start=pos?pos[b]:0;
+    int half_d=d/2;
+    Size qi=((Size(b)*heads+h)*m+j)*d;
+    if(start<0 || start>=capacity-j){
+        if(h<heads)for(int i=lane;i<d;i+=32)q[qi+i]=__float2half_rn(0.f);
+        return;
+    }
+    int t=start+j;
+    const H* src=packed+(Size(b)*m+j)*((heads+2*kv)*d)+h*d;
+    const float* weight=h<heads?qweight:kweight;
+    float a[4]={},z[4]={},ss=0.f;
+    #pragma unroll
+    for(int u=0;u<4;u++){
+        int i=lane+u*32;
+        if(i<half_d){
+            a[u]=__half2float(src[i]); z[u]=__half2float(src[i+half_d]);
+            ss=fmaf(a[u],a[u],fmaf(z[u],z[u],ss));
+        }
+    }
+    float scale=rsqrtf(warp_add(ss)/d+eps);
+    Size ki=h<heads?0:((Size(b)*kv+h-heads)*capacity+t)*d;
+    H* out=h<heads?q+qi:k+ki;
+    #pragma unroll
+    for(int u=0;u<4;u++){
+        int i=lane+u*32;
+        if(i<half_d){
+            float left=__half2float(__float2half_rn(a[u]*scale*weight[i]));
+            float right=__half2float(__float2half_rn(z[u]*scale*weight[i+half_d]));
+            float c=cs[Size(t)*d+i],s=cs[Size(t)*d+i+half_d];
+            out[i]=__float2half_rn(left*c-right*s);
+            out[i+half_d]=__float2half_rn(left*s+right*c);
+            if(h>=heads){
+                v[ki+i]=src[kv*d+i]; v[ki+i+half_d]=src[kv*d+i+half_d];
+            }
+        }
+    }
+}

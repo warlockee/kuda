@@ -1,4 +1,5 @@
 """KUDA driver bindings. Use the PyTorch primary context, stream and allocator."""
+
 import ctypes as C
 import functools
 import hashlib
@@ -7,9 +8,9 @@ import threading
 
 import torch
 
-from ._paths import target, bridge_path
+from ._paths import bridge_path, target
 
-P,I,U = C.c_void_p, C.c_int, C.c_uint
+P, Int32, U = C.c_void_p, C.c_int, C.c_uint
 _lock = threading.RLock()
 _modules = {}
 
@@ -24,105 +25,112 @@ def _lib():
     if not path.is_file():
         raise RuntimeError("Build the KUDA driver bridge first with python -m kuda.build")
     lib = C.CDLL(str(path))
-    for name, args in {"Init":[U], "CtxGetCurrent":[P], "ModuleLoadData":[P,P],
-                       "ModuleGetFunction":[P,P,C.c_char_p],"FuncGetAttribute":[P,I,P],
-                       "LaunchKernel":[P,U,U,U,U,U,U,U,P,P,P], "GetErrorString":[I,P]}.items():
-        fn = getattr(lib,"ku"+name)
-        fn.argtypes,fn.restype = args,I
-    _check(lib.kuInit(0),lib)
+    for name, args in {
+        "Init": [U],
+        "CtxGetCurrent": [P],
+        "ModuleLoadData": [P, P],
+        "ModuleGetFunction": [P, P, C.c_char_p],
+        "FuncGetAttribute": [P, Int32, P],
+        "LaunchKernel": [P, U, U, U, U, U, U, U, P, P, P],
+        "GetErrorString": [Int32, P],
+    }.items():
+        fn = getattr(lib, "ku" + name)
+        fn.argtypes, fn.restype = args, Int32
+    _check(lib.kuInit(0), lib)
     return lib
 
 
-def _check(err,lib):
+def _check(err, lib):
     if err:
-        msg=C.c_char_p()
-        lib.kuGetErrorString(err,C.byref(msg))
+        msg = C.c_char_p()
+        lib.kuGetErrorString(err, C.byref(msg))
         raise RuntimeError(f"KUDA driver error {err}: {(msg.value or b'unknown').decode()}")
 
 
 def capability(device):
-    a,b = torch.cuda.get_device_capability(device)
-    return 10*a+b
+    a, b = torch.cuda.get_device_capability(device)
+    return 10 * a + b
 
 
 def _module(lib, sm, name):
     ctx = P()
-    _check(lib.kuCtxGetCurrent(C.byref(ctx)),lib)
+    _check(lib.kuCtxGetCurrent(C.byref(ctx)), lib)
     if not ctx.value:
         # Autograd workers can inherit a CUDA stream without a current driver
         # context. Bind the runtime's primary context on this thread, never
         # create a private driver context for another allocator's tensors.
-        runtime=C.CDLL("libcudart.so.12")
-        runtime.cudaSetDevice.argtypes=[I]
-        runtime.cudaSetDevice.restype=I
-        status=runtime.cudaSetDevice(torch.cuda.current_device())
+        runtime = C.CDLL("libcudart.so.12")
+        runtime.cudaSetDevice.argtypes = [Int32]
+        runtime.cudaSetDevice.restype = Int32
+        status = runtime.cudaSetDevice(torch.cuda.current_device())
         if status:
             raise RuntimeError(f"Cannot activate the CUDA runtime context ({status})")
-        _check(lib.kuCtxGetCurrent(C.byref(ctx)),lib)
+        _check(lib.kuCtxGetCurrent(C.byref(ctx)), lib)
         if not ctx.value:
             raise RuntimeError("No CUDA primary context after cudaSetDevice")
-    key=(ctx.value,sm,name)
+    key = (ctx.value, sm, name)
     if key not in _modules:
         if torch.cuda.is_current_stream_capturing():
             raise RuntimeError("Warm up the KUDA operators before CUDA graph capture")
-        path = target(name,sm)
+        path = target(name, sm)
         if not path.is_file() or not path.with_suffix(".json").is_file():
             _missing(sm)
         data = path.read_bytes()
         meta = json.loads(path.with_suffix(".json").read_text())
-        if hashlib.sha256(data).hexdigest()!=meta["sha256"] or meta["arch"]!=sm:
+        if hashlib.sha256(data).hexdigest() != meta["sha256"] or meta["arch"] != sm:
             raise RuntimeError(f"Rebuild corrupted KUDA image {path.name}")
         mod = P()
-        _check(lib.kuModuleLoadData(C.byref(mod),C.c_char_p(data)),lib)
-        _modules[key]=(mod,{})
+        _check(lib.kuModuleLoadData(C.byref(mod), C.c_char_p(data)), lib)
+        _modules[key] = (mod, {})
     return _modules[key]
 
 
-def preload(device, modules=("quant","attention","fusion","prefill","gguf","bf16","speech")):
+def preload(device, modules=("quant", "attention", "fusion", "prefill", "gguf", "bf16", "speech")):
     with torch.cuda.device(device), _lock:
-        torch.empty(1,device="cuda")
+        torch.empty(1, device="cuda")
         for name in modules:
             _module(_lib(), capability(device), name)
 
 
 def launch(module, kernel, grid, block, args, shared=0):
     """Internal entry. Scalar ABI is int32 or FP32. Wrappers validate shape and dtype."""
-    tensors=[v for v in args if isinstance(v,torch.Tensor)]
+    tensors = [v for v in args if isinstance(v, torch.Tensor)]
     dev = tensors[0].device
-    if dev.type!="cuda" or any(t.device!=dev or not t.is_contiguous() for t in tensors):
+    if dev.type != "cuda" or any(t.device != dev or not t.is_contiguous() for t in tensors):
         raise ValueError("KUDA requires contiguous tensors on the same CUDA device")
     if any(t.requires_grad for t in tensors) and torch.is_grad_enabled():
         raise RuntimeError("Inference-only native operator. Use no_grad or the differentiable API.")
+
     def parameter(x):
-        if isinstance(x,torch.Tensor):
+        if isinstance(x, torch.Tensor):
             return P(x.data_ptr())
         if x is None:
             return P()
-        if isinstance(x,float):
+        if isinstance(x, float):
             return C.c_float(x)
-        if isinstance(x,int) and -(1<<31)<=x<1<<31:
-            return I(x)
+        if isinstance(x, int) and -(1 << 31) <= x < 1 << 31:
+            return Int32(x)
         raise ValueError(f"Invalid kernel scalar {x!r}")
-    with torch.cuda.device(dev):
-        sm=capability(dev)
-        lib=_lib()
-        with _lock:
-            mod,fns=_module(lib,sm,module)
-            if kernel not in fns:
-                fn=P()
-                _check(lib.kuModuleGetFunction(C.byref(fn),mod,kernel.encode("ascii")),lib)
-                version=I()
-                _check(lib.kuFuncGetAttribute(C.byref(version),6,fn),lib)
-                if version.value!=sm:
-                    raise RuntimeError(f"Expected sm_{sm}, got {version.value}")
-                fns[kernel]=fn
-            fn=fns[kernel]
-        values=[parameter(x) for x in args]
-        params=(P*len(values))(*(C.addressof(x) for x in values))
-        if isinstance(grid,int):
-            grid=(grid,1,1)
-        if isinstance(block,int):
-            block=(block,1,1)
-        stream=torch.cuda.current_stream(dev).cuda_stream
-        _check(lib.kuLaunchKernel(fn,*grid,*block,shared,stream,params,None),lib)
 
+    with torch.cuda.device(dev):
+        sm = capability(dev)
+        lib = _lib()
+        with _lock:
+            mod, fns = _module(lib, sm, module)
+            if kernel not in fns:
+                fn = P()
+                _check(lib.kuModuleGetFunction(C.byref(fn), mod, kernel.encode("ascii")), lib)
+                version = Int32()
+                _check(lib.kuFuncGetAttribute(C.byref(version), 6, fn), lib)
+                if version.value != sm:
+                    raise RuntimeError(f"Expected sm_{sm}, got {version.value}")
+                fns[kernel] = fn
+            fn = fns[kernel]
+        values = [parameter(x) for x in args]
+        params = (P * len(values))(*(C.addressof(x) for x in values))
+        if isinstance(grid, int):
+            grid = (grid, 1, 1)
+        if isinstance(block, int):
+            block = (block, 1, 1)
+        stream = torch.cuda.current_stream(dev).cuda_stream
+        _check(lib.kuLaunchKernel(fn, *grid, *block, shared, stream, params, None), lib)

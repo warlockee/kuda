@@ -1,4 +1,5 @@
 """Greedy, single-clip Whisper inference with a fixed KV cache on Volta."""
+
 import torch
 
 from ._driver import capability
@@ -15,14 +16,22 @@ class WhisperSession:
     each prefix and output token. Do not share a session across threads or
     change its model after capture.
     """
+
     @torch.inference_mode()
     def __init__(self, model, language="en", *, graph=True):
         c = model.config
         g = model.generation_config
-        if (model.training or c.model_type != "whisper" or c._attn_implementation != "sdpa"
-                or model.dtype != torch.float16 or model.device.type != "cuda"
-                or capability(model.device) not in (70, 75)):
-            raise ValueError("Use WhisperForConditionalGeneration in eval, FP16 and SDPA mode on sm_70/75")
+        if (
+            model.training
+            or c.model_type != "whisper"
+            or c._attn_implementation != "sdpa"
+            or model.dtype != torch.float16
+            or model.device.type != "cuda"
+            or capability(model.device) not in (70, 75)
+        ):
+            raise ValueError(
+                "Use WhisperForConditionalGeneration in eval, FP16 and SDPA mode on sm_70/75"
+            )
         if not g.is_multilingual or f"<|{language}|>" not in g.lang_to_id or c.scale_embedding:
             raise ValueError("Expected multilingual Whisper and a supported language code")
         self.model = model
@@ -36,18 +45,29 @@ class WhisperSession:
         self.mels = (1, c.num_mel_bins, 2 * self.pframes)
         self.eos = g.eos_token_id
         self.no_time = g.no_timestamps_token_id
-        prompt = [g.decoder_start_token_id, g.lang_to_id[f"<|{language}|>"],
-                  g.task_to_id["transcribe"], self.no_time]
+        prompt = [
+            g.decoder_start_token_id,
+            g.lang_to_id[f"<|{language}|>"],
+            g.task_to_id["transcribe"],
+            self.no_time,
+        ]
+
         def ids(seq):
             return torch.tensor(seq, dtype=torch.long, device=self.device)
+
         self.start = ids(prompt)
         self.blocked = ids(g.suppress_tokens or [])
         self.first = ids(g.begin_suppress_tokens or [])
         self.pos = torch.zeros((1,), device=self.device, dtype=torch.int32)
         self.audio_end = torch.full_like(self.pos, self.pframes - 1)
+
         def cache(n):
-            return torch.empty((c.decoder_layers, 2, 1, self.heads, n, self.dim),
-                               device=self.device, dtype=torch.float16)
+            return torch.empty(
+                (c.decoder_layers, 2, 1, self.heads, n, self.dim),
+                device=self.device,
+                dtype=torch.float16,
+            )
+
         self.audio = cache(self.pframes)
         self.kv = cache(self.capacity)
         self.encoder_graph = Replay(graph)
@@ -59,31 +79,37 @@ class WhisperSession:
         if mode.counts["kuda_flash"] != self.model.config.encoder_layers:
             raise RuntimeError("Whisper encoder bypassed KUDA attention")
         self.encoder_calls = mode.counts["kuda_flash"]
-        for layer, (k,v) in zip(self.model.model.decoder.layers, self.audio):
+        for layer, (k, v) in zip(self.model.model.decoder.layers, self.audio):
             a = layer.encoder_attn
             for cache, proj in ((k, a.k_proj), (v, a.v_proj)):
-                cache.copy_(proj(states).view(1, self.pframes, self.heads, self.dim).transpose(1,2))
+                cache.copy_(
+                    proj(states).view(1, self.pframes, self.heads, self.dim).transpose(1, 2)
+                )
 
     def _decode(self, token, pos):
         d = self.model.model.decoder
         idx = pos.long()
         x = d.embed_tokens(token) + d.embed_positions.weight.index_select(0, idx)
+
         def attend(a, z, keys, values, end):
             q = (a.q_proj(z) * a.scaling).view(1, self.heads, self.dim)
-            out = decode_attention(q, keys, values, end, scale=1.)
-            return a.out_proj(out.reshape(1,-1))
-        for layer, (k,v), (ak,av) in zip(d.layers, self.kv, self.audio):
+            out = decode_attention(q, keys, values, end, scale=1.0)
+            return a.out_proj(out.reshape(1, -1))
+
+        for layer, (k, v), (ak, av) in zip(d.layers, self.kv, self.audio):
             a = layer.self_attn
             z = layer.self_attn_layer_norm(x)
             k.index_copy_(2, idx, a.k_proj(z).view(1, self.heads, 1, self.dim))
             v.index_copy_(2, idx, a.v_proj(z).view(1, self.heads, 1, self.dim))
             x = x + attend(a, z, k, v, pos)
-            x = x + attend(layer.encoder_attn, layer.encoder_attn_layer_norm(x), ak, av, self.audio_end)
+            x = x + attend(
+                layer.encoder_attn, layer.encoder_attn_layer_norm(x), ak, av, self.audio_end
+            )
             x = x + layer.fc2(layer.activation_fn(layer.fc1(layer.final_layer_norm(x))))
         logits = self.model.proj_out(d.layer_norm(x)).view(-1)
         logits.index_fill_(0, self.blocked, -torch.inf)
         # Timestamp tokens follow <|notimestamps|> in the Whisper vocabulary.
-        logits[self.no_time + 1:].fill_(-torch.inf)
+        logits[self.no_time + 1 :].fill_(-torch.inf)
         return logits
 
     @torch.inference_mode()
@@ -105,7 +131,7 @@ class WhisperSession:
             if token.item() == self.eos:
                 break
             result.append(token)
-            if i+1 < max_new_tokens:
+            if i + 1 < max_new_tokens:
                 logits = self.decoder_graph(self._decode, token, self.pos)
                 self.pos.add_(1)
-        return torch.cat(result).view(1,-1) if result else self.start[:0].view(1,0)
+        return torch.cat(result).view(1, -1) if result else self.start[:0].view(1, 0)

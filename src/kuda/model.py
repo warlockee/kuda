@@ -1,397 +1,573 @@
-"""Small inference engine for Qwen2/2.5 and conventional split-half Llama blocks.
+"""Small inference engine for Qwen2/2.5/3 and conventional split-half Llama blocks.
 
 Model weights are immutable. Each Session owns a KV cache and optional CUDA graph.
 """
-from dataclasses import dataclass
+
 import json
 import math
+from dataclasses import dataclass
 from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 
-from .attention import DIMS,flash_attention,decode_attention,decode_block
-from .fusion import rotary_table,swiglu,rms_norm,rope_cache,fused_qkv
-from .quant import PackedWeight,quantize,concatenate
-from .gguf import Weights
 from ._replay import Replay
+from .attention import DIMS, decode_attention, decode_block, flash_attention
+from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
+from .gguf import Weights
+from .quant import PackedWeight, concatenate, quantize
 
 
 @dataclass(frozen=True)
 class Config:
-    width:int
-    intermediate:int
-    layers:int
-    heads:int
-    kv_heads:int
-    eps:float
-    theta:float
-    max_length:int
+    width: int
+    intermediate: int
+    layers: int
+    heads: int
+    kv_heads: int
+    eps: float
+    theta: float
+    max_length: int
+    head_dim: int | None = None
+    family: str = "qwen2"
+
+    @property
+    def attn_width(self):
+        return self.heads * self.dim
 
     @property
     def dim(self):
-        return self.width//self.heads
+        return self.width // self.heads if self.head_dim is None else self.head_dim
 
     def __post_init__(self):
-        if (min(self.width,self.intermediate,self.layers,self.heads,self.kv_heads,self.max_length)<1
-                or self.width%self.heads or self.heads%self.kv_heads or self.dim not in DIMS
-                or not 0 < self.eps < 1 or not math.isfinite(self.theta) or self.theta<=0):
+        if (
+            min(
+                self.width,
+                self.intermediate,
+                self.layers,
+                self.heads,
+                self.kv_heads,
+                self.max_length,
+            )
+            < 1
+            or (self.head_dim is None and self.width % self.heads)
+            or self.heads % self.kv_heads
+            or self.dim not in DIMS
+            or not 0 < self.eps < 1
+            or not math.isfinite(self.theta)
+            or self.theta <= 0
+        ):
             raise ValueError(f"Unsupported decoder geometry: {self}")
 
 
-def _split_half(w,heads):
+def _split_half(w, heads):
     # GGUF Llama stores adjacent rotary pairs. KUDA and HF rotate the
     # first half against the second. Only reorder output rows, including
     # their integer codes, group parameters and biases.
     def restore(t):
-        return t.reshape(heads,-1,2,*t.shape[1:]).transpose(1,2).reshape_as(t).contiguous()
-    if isinstance(w,PackedWeight):
-        return PackedWeight(restore(w.codes),restore(w.scales),w.format,w.k)
+        return t.reshape(heads, -1, 2, *t.shape[1:]).transpose(1, 2).reshape_as(t).contiguous()
+
+    if isinstance(w, PackedWeight):
+        return PackedWeight(restore(w.codes), restore(w.scales), w.format, w.k, w.fp32_q4)
     return restore(w)
 
 
-def _project(x,w,bias=None):
-    if isinstance(w,PackedWeight):
-        return w(x,bias)
-    return F.linear(x,w,None if bias is None else bias.to(dtype=x.dtype))
+def _project(x, w, bias=None):
+    if isinstance(w, PackedWeight):
+        return w(x, bias)
+    return F.linear(x, w, None if bias is None else bias.to(dtype=x.dtype))
 
 
 def _join(parts):
-    if all(isinstance(p,torch.Tensor) for p in parts):
-        return torch.cat(parts,dim=0)
-    if all(isinstance(p,PackedWeight) for p in parts) and len({p.format for p in parts})==1:
+    if all(isinstance(p, torch.Tensor) for p in parts):
+        return torch.cat(parts, dim=0)
+    if all(isinstance(p, PackedWeight) for p in parts) and len({p.format for p in parts}) == 1:
         return concatenate(*parts)
     return None
 
 
 def _weight_shape(w):
-    return (w.n,w.k) if isinstance(w,PackedWeight) else tuple(w.shape)
+    return (w.n, w.k) if isinstance(w, PackedWeight) else tuple(w.shape)
 
 
 @dataclass
 class Block:
-    norm:torch.Tensor
-    qkv:tuple
-    bias:torch.Tensor|None
-    output:object
-    post_norm:torch.Tensor
-    gate_up:object
-    down:object
-    can_fuse:bool
+    norm: torch.Tensor
+    qkv: tuple
+    bias: torch.Tensor | None
+    output: object
+    post_norm: torch.Tensor
+    gate_up: object
+    down: object
+    can_fuse: bool
+    qk_norm: tuple | None = None
 
-    def project(self,x):
-        if len(self.qkv)==1:
-            return _project(x,self.qkv[0],self.bias)
-        biases=(None,)*3 if self.bias is None else self.bias.split([_weight_shape(w)[0] for w in self.qkv])
-        return torch.cat([_project(x,w,b) for w,b in zip(self.qkv,biases)],dim=-1)
+    def project(self, x):
+        if len(self.qkv) == 1:
+            return _project(x, self.qkv[0], self.bias)
+        biases = (
+            (None,) * 3
+            if self.bias is None
+            else self.bias.split([_weight_shape(w)[0] for w in self.qkv])
+        )
+        return torch.cat([_project(x, w, b) for w, b in zip(self.qkv, biases)], dim=-1)
 
 
 class _HF:
     """Local safetensors only, one mapped tensor at a time. No remote code."""
-    def __init__(self,path,device,bits):
+
+    def __init__(self, path, device, bits):
         from safetensors import safe_open
-        self.open=safe_open
-        self.path=Path(path)
-        cfg=json.loads((self.path/"config.json").read_text())
-        family=cfg["model_type"]
-        if family not in ("qwen2","llama") or cfg.get("rope_scaling") or cfg.get("use_sliding_window") or cfg.get("sliding_window") and family=="llama":
-            raise ValueError("Only dense Qwen2/2.5 or unscaled, non-sliding Llama checkpoints are supported")
-        self.cfg=Config(cfg["hidden_size"],cfg["intermediate_size"],cfg["num_hidden_layers"],
-                        cfg["num_attention_heads"],cfg.get("num_key_value_heads",cfg["num_attention_heads"]),
-                        cfg["rms_norm_eps"],cfg.get("rope_theta",10000.),cfg["max_position_embeddings"])
-        if cfg.get("head_dim",self.cfg.dim)!=self.cfg.dim or cfg.get("hidden_act","silu")!="silu" or cfg.get("mlp_bias"):
+
+        self.open = safe_open
+        self.path = Path(path)
+        cfg = json.loads((self.path / "config.json").read_text())
+        family = cfg["model_type"]
+        if (
+            family not in ("qwen2", "qwen3", "llama")
+            or cfg.get("rope_scaling")
+            or cfg.get("use_sliding_window")
+            or cfg.get("sliding_window")
+            and family == "llama"
+        ):
+            raise ValueError(
+                "Only dense Qwen2/2.5/3 or unscaled, non-sliding Llama checkpoints are supported"
+            )
+        self.cfg = Config(
+            cfg["hidden_size"],
+            cfg["intermediate_size"],
+            cfg["num_hidden_layers"],
+            cfg["num_attention_heads"],
+            cfg.get("num_key_value_heads", cfg["num_attention_heads"]),
+            cfg["rms_norm_eps"],
+            cfg.get("rope_theta", 10000.0),
+            cfg["max_position_embeddings"],
+            cfg.get("head_dim"),
+            family,
+        )
+        if (
+            cfg.get("head_dim", self.cfg.dim) != self.cfg.dim
+            or cfg.get("hidden_act", "silu") != "silu"
+            or cfg.get("mlp_bias")
+        ):
             raise ValueError("Unsupported attention width or activation")
-        self.bits=bits
-        self.device=device
-        self.index={}
+        self.bits = bits
+        self.device = device
+        self.index = {}
         for f in sorted(self.path.glob("*.safetensors")):
-            with self.open(str(f),framework="pt",device="cpu") as stream:
-                for name in stream.keys():
+            with self.open(str(f), framework="pt", device="cpu") as stream:
+                names = stream.keys()
+                for name in names:
                     if name in self.index:
                         raise ValueError(f"Duplicate weight {name}")
-                    self.index[name]=f
+                    self.index[name] = f
         if not self.index:
             raise FileNotFoundError(f"No safetensors in {self.path}")
 
-    def __contains__(self,key):
+    def __contains__(self, key):
         return self.map(key) in self.index
 
     @staticmethod
     def map(key):
-        names={"token_embd.weight":"model.embed_tokens.weight","output.weight":"lm_head.weight",
-               "output_norm.weight":"model.norm.weight"}
+        names = {
+            "token_embd.weight": "model.embed_tokens.weight",
+            "output.weight": "lm_head.weight",
+            "output_norm.weight": "model.norm.weight",
+        }
         if key in names:
             return names[key]
-        _,i,layer,kind=key.split(".")
-        mapped={"attn_q":"self_attn.q_proj","attn_k":"self_attn.k_proj","attn_v":"self_attn.v_proj",
-                "attn_output":"self_attn.o_proj","ffn_gate":"mlp.gate_proj","ffn_up":"mlp.up_proj",
-                "ffn_down":"mlp.down_proj","attn_norm":"input_layernorm",
-                "ffn_norm":"post_attention_layernorm"}[layer]
+        _, i, layer, kind = key.split(".")
+        mapped = {
+            "attn_q": "self_attn.q_proj",
+            "attn_k": "self_attn.k_proj",
+            "attn_v": "self_attn.v_proj",
+            "attn_q_norm": "self_attn.q_norm",
+            "attn_k_norm": "self_attn.k_norm",
+            "attn_output": "self_attn.o_proj",
+            "ffn_gate": "mlp.gate_proj",
+            "ffn_up": "mlp.up_proj",
+            "ffn_down": "mlp.down_proj",
+            "attn_norm": "input_layernorm",
+            "ffn_norm": "post_attention_layernorm",
+        }[layer]
         return f"model.layers.{i}.{mapped}.{kind}"
 
-    def __getitem__(self,key):
-        name=self.map(key)
-        with self.open(str(self.index[name]),framework="pt",device="cpu") as stream:
-            t=stream.get_tensor(name)
-            if t.ndim==1:
-                return t.to(device=self.device,dtype=torch.float32)
-            if self.bits and t.shape[1]%32==0:
-                return quantize(t.to(self.device),self.bits)
-            return t.to(device=self.device,dtype=torch.float16)
+    def __getitem__(self, key):
+        name = self.map(key)
+        with self.open(str(self.index[name]), framework="pt", device="cpu") as stream:
+            t = stream.get_tensor(name)
+            if t.ndim == 1:
+                return t.to(device=self.device, dtype=torch.float32)
+            if self.bits and t.shape[1] % 32 == 0:
+                return quantize(t.to(self.device), self.bits)
+            return t.to(device=self.device, dtype=torch.float16)
 
 
 class Decoder:
-    """Load a local GGUF or safetensors checkpoint once. All layers stay on this GPU."""
+    """In-memory GGUF or local safetensors model. Optional two-device layer split."""
+
     @classmethod
     @torch.inference_mode()
-    def load(cls,path,*,device="cuda",bits=None,compact=True):
-        if bits not in (None,4,6,8):
+    def load(cls, path, *, device="cuda", bits=None, compact=True, fp32_q4=True, split=None):
+        """Load a checkpoint, optionally placing layers from a cut onward on a second GPU.
+
+        split=(first_layer_on_secondary, "cuda:1") leaves embedding and head on device.
+        fp32_q4 expands compact Q4_K weights directly in FP32 during narrow projections.
+        """
+        if bits not in (None, 4, 6, 8):
             raise ValueError("Use bits=None, 4, 6, or 8")
-        device=torch.device(device)
-        if device.type!="cuda":
+        device = torch.device(device)
+        if device.type != "cuda":
             raise ValueError("The KUDA decoder requires CUDA")
         if device.index is None:
-            device=torch.device("cuda",torch.cuda.current_device())
-        permuted=False
+            device = torch.device("cuda", torch.cuda.current_device())
+        permuted = False
         if Path(path).is_dir():
-            source=_HF(path,device,bits)
-            cfg=source.cfg
+            source = _HF(path, device, bits)
+            cfg = source.cfg
         else:
             if bits is not None:
-                raise ValueError("Use the GGUF's original quantization. bits only applies to safetensors.")
-            source=Weights(path,device,compact=compact)
-            family=source.field("general.architecture")
-            if family not in ("qwen2","llama"):
+                raise ValueError(
+                    "Use the GGUF's original quantization. bits only applies to safetensors."
+                )
+            source = Weights(path, device, compact=compact, fp32_q4=fp32_q4)
+            family = source.field("general.architecture")
+            if family not in ("qwen2", "qwen3", "llama"):
                 raise ValueError(f"Unsupported decoder {family}")
-            permuted=family=="llama"
-            def field(k,default=None):
-                return source.field(f"{family}.{k}",default)
-            if field("rope.scaling.type","none") not in ("none","") or field("attention.sliding_window",0):
-                raise ValueError("Unsupported GGUF RoPE scaling or sliding window")
-            cfg=Config(int(field("embedding_length")), int(field("feed_forward_length")),
-                       int(field("block_count")),int(field("attention.head_count")),
-                       int(field("attention.head_count_kv",field("attention.head_count"))),
-                       float(field("attention.layer_norm_rms_epsilon",1e-6)),
-                       float(field("rope.freq_base",10000.)),int(field("context_length")))
-            if field("rope.dimension_count",cfg.dim)!=cfg.dim or "rope_freqs.weight" in source:
-                raise ValueError("Unsupported partial or rescaled GGUF rotary encoding")
-        return cls(source,cfg,device,permuted=permuted)
+            permuted = family == "llama"
 
-    def __init__(self,source,cfg,device,*,permuted=False):
-        self.cfg=cfg
-        self.device=device
-        self.blocks=[]
-        self.embedding=source["token_embd.weight"]
-        if isinstance(self.embedding,torch.Tensor):
-            self.embedding=self.embedding.half()
-        self.head=source["output.weight"] if "output.weight" in source else self.embedding
-        if isinstance(self.head,torch.Tensor):
-            self.head=self.head.half()
-        self.vocab,width=_weight_shape(self.embedding)
-        if width!=cfg.width or _weight_shape(self.head)!=(self.vocab,cfg.width):
+            def field(k, default=None):
+                return source.field(f"{family}.{k}", default)
+
+            if field("rope.scaling.type", "none") not in ("none", "") or field(
+                "attention.sliding_window", 0
+            ):
+                raise ValueError("Unsupported GGUF RoPE scaling or sliding window")
+            cfg = Config(
+                int(field("embedding_length")),
+                int(field("feed_forward_length")),
+                int(field("block_count")),
+                int(field("attention.head_count")),
+                int(field("attention.head_count_kv", field("attention.head_count"))),
+                float(field("attention.layer_norm_rms_epsilon", 1e-6)),
+                float(field("rope.freq_base", 10000.0)),
+                int(field("context_length")),
+                int(
+                    field(
+                        "attention.key_length",
+                        int(field("embedding_length")) // int(field("attention.head_count")),
+                    )
+                ),
+                family,
+            )
+            if (
+                field("rope.dimension_count", cfg.dim) != cfg.dim
+                or "rope_freqs.weight" in source
+                or field("attention.value_length", cfg.dim) != cfg.dim
+            ):
+                raise ValueError("Unsupported partial or rescaled GGUF rotary encoding")
+        if split is not None:
+            cut, other = split
+            other = torch.device(other)
+            if (
+                not isinstance(cut, int)
+                or not 0 < cut < cfg.layers
+                or other.type != "cuda"
+                or other.index is None
+                or other == device
+                or other.index >= torch.cuda.device_count()
+            ):
+                raise ValueError("Expected a valid layer cut and a second explicit CUDA device")
+            split = (cut, other)
+        return cls(source, cfg, device, permuted=permuted, split=split)
+
+    def __init__(self, source, cfg, device, *, permuted=False, split=None):
+        self.split = split
+        self.cfg = cfg
+        self.device = device
+        self.blocks = []
+        self.embedding = source["token_embd.weight"]
+        if isinstance(self.embedding, torch.Tensor):
+            self.embedding = self.embedding.half()
+        self.head = self.embedding
+        if "output.weight" in source:
+            self.head = source["output.weight"]
+        if isinstance(self.head, torch.Tensor):
+            self.head = self.head.half()
+        self.vocab, width = _weight_shape(self.embedding)
+        if width != cfg.width or _weight_shape(self.head) != (self.vocab, cfg.width):
             raise ValueError("Unexpected embedding or head shape")
-        self.final_norm=source["output_norm.weight"].float()
+        self.final_norm = source["output_norm.weight"].float()
         for i in range(cfg.layers):
-            p=f"blk.{i}."
-            def mat(name):
-                value=source[p+name+".weight"]
-                if isinstance(value,torch.Tensor):
+            if split is not None and i == split[0]:
+                # Load directly on the destination. Never build the complete
+                # model on the first GPU before slicing it.
+                source.device = split[1]
+            p = f"blk.{i}."
+
+            def mat(name, p=p):
+                value = source[p + name + ".weight"]
+                if isinstance(value, torch.Tensor):
                     return value.half()
                 return value
-            def norm(name):
-                return source[p+name+".weight"].float()
-            qkv=tuple(mat(x) for x in ("attn_q","attn_k","attn_v"))
-            kv=cfg.kv_heads*cfg.dim
-            if [_weight_shape(w) for w in qkv]!=[(width,width),(kv,width),(kv,width)]:
+
+            def norm(name, p=p):
+                return source[p + name + ".weight"].float()
+
+            qkv = tuple(mat(x) for x in ("attn_q", "attn_k", "attn_v"))
+            kv = cfg.kv_heads * cfg.dim
+            if [_weight_shape(w) for w in qkv] != [
+                (cfg.attn_width, width),
+                (kv, width),
+                (kv, width),
+            ]:
                 raise ValueError("Expected grouped-query split projections")
             if permuted:
-                qkv=(_split_half(qkv[0],cfg.heads),_split_half(qkv[1],cfg.kv_heads),qkv[2])
-            bias=None
-            if p+"attn_q.bias" in source:
-                qa,ka,va=[source[p+x+".bias"].float() for x in ("attn_q","attn_k","attn_v")]
+                qkv = (_split_half(qkv[0], cfg.heads), _split_half(qkv[1], cfg.kv_heads), qkv[2])
+            bias = None
+            if p + "attn_q.bias" in source:
+                qa, ka, va = [
+                    source[p + x + ".bias"].float() for x in ("attn_q", "attn_k", "attn_v")
+                ]
                 if permuted:
-                    qa,ka=_split_half(qa,cfg.heads),_split_half(ka,cfg.kv_heads)
-                bias=torch.cat((qa,ka,va))
-            if all(isinstance(t,torch.Tensor) for t in qkv):
-                qkv=(_join(qkv),)
-            can_fuse=False
-            if len(qkv)==3 and all(isinstance(t,PackedWeight) for t in qkv):
-                a,b,c=[t.format for t in qkv]
-                can_fuse=a==b and (a==c or (a,c) in ((41,61),(42,62))) and width<=8192
-            gate,up=mat("ffn_gate"),mat("ffn_up")
-            if any(_weight_shape(w)!=(cfg.intermediate,width) for w in (gate,up)):
+                    qa, ka = _split_half(qa, cfg.heads), _split_half(ka, cfg.kv_heads)
+                bias = torch.cat((qa, ka, va))
+            qk_norm = None
+            if cfg.family == "qwen3":
+                qk_norm = (norm("attn_q_norm"), norm("attn_k_norm"))
+                if any(t.shape != (cfg.dim,) for t in qk_norm):
+                    raise ValueError("Unexpected per-head Q/K scales")
+            if qk_norm and all(isinstance(t, PackedWeight) for t in qkv):
+                joined = _join(qkv)
+                if joined is not None:
+                    qkv = (joined,)
+            if all(isinstance(t, torch.Tensor) for t in qkv):
+                qkv = (_join(qkv),)
+            can_fuse = False
+            if len(qkv) == 3 and all(isinstance(t, PackedWeight) for t in qkv):
+                a, b, c = [t.format for t in qkv]
+                can_fuse = a == b and (a == c or (a, c) in ((41, 61), (42, 62))) and width <= 8192
+            gate, up = mat("ffn_gate"), mat("ffn_up")
+            if any(_weight_shape(w) != (cfg.intermediate, width) for w in (gate, up)):
                 raise ValueError("Incompatible gate or up projection")
-            gu=_join((gate,up))
+            gu = _join((gate, up))
             if gu is None:
-                gu=(gate,up)
-            del gate,up
-            block=Block(norm("attn_norm"),qkv,bias,mat("attn_output"),norm("ffn_norm"),
-                        gu,mat("ffn_down"),can_fuse)
-            if (_weight_shape(block.output)!=(width,width)
-                    or _weight_shape(block.down)!=(width,cfg.intermediate)
-                    or any(t.shape!=(width,) for t in (self.final_norm,block.norm,block.post_norm))):
+                gu = (gate, up)
+            del gate, up
+            block = Block(
+                norm("attn_norm"),
+                qkv,
+                bias,
+                mat("attn_output"),
+                norm("ffn_norm"),
+                gu,
+                mat("ffn_down"),
+                can_fuse and qk_norm is None,
+                qk_norm,
+            )
+            if (
+                _weight_shape(block.output) != (width, cfg.attn_width)
+                or _weight_shape(block.down) != (width, cfg.intermediate)
+                or any(t.shape != (width,) for t in (self.final_norm, block.norm, block.post_norm))
+            ):
                 raise ValueError(f"Incompatible layer {i} weights")
             self.blocks.append(block)
 
-    def session(self,capacity=512,batch=1,*,graph=True,fused=True,prefill_graph=False):
-        return Session(self,capacity,batch,graph=graph,fused=fused,prefill_graph=prefill_graph)
+    def session(self, capacity=512, batch=1, *, graph=True, fused=True, prefill_graph=False):
+        if self.split is not None:
+            from .split import SplitSession
 
-    def embed(self,tokens):
-        if isinstance(self.embedding,PackedWeight):
+            return SplitSession(
+                self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph
+            )
+        return Session(self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph)
+
+    def embed(self, tokens):
+        if isinstance(self.embedding, PackedWeight):
             return self.embedding.gather(tokens)
-        valid=(tokens>=0)&(tokens<self.vocab)
-        return F.embedding(tokens.clamp(0,self.vocab-1),self.embedding)*valid.unsqueeze(-1)
+        valid = (tokens >= 0) & (tokens < self.vocab)
+        return F.embedding(tokens.clamp(0, self.vocab - 1), self.embedding) * valid.unsqueeze(-1)
 
 
 class Session:
     """Fixed-capacity cache for equal-length prompts. A session is not thread-safe."""
-    @torch.inference_mode()
-    def __init__(self,model,capacity,batch,*,graph,fused,prefill_graph=False):
-        self.model=model
-        cfg=model.cfg
-        if not 0<capacity<=cfg.max_length or not 1<=batch<=4:
-            raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
-        self.device=model.device
-        self.capacity=capacity
-        self.batch=batch
-        self.cache=torch.empty((cfg.layers,2,batch,cfg.kv_heads,capacity,cfg.dim),
-                               device=self.device,dtype=torch.float16)
-        self.cs=rotary_table(capacity,cfg.dim,cfg.theta,self.device)
-        self.position=torch.zeros((batch,),device=self.device,dtype=torch.int32)
-        self.token=torch.zeros((batch,),device=self.device,dtype=torch.int32)
-        self.fused=fused
-        self.use_graph=graph
-        self.graph=None
-        self.prefill_graph=Replay(prefill_graph)
-        self.extend_graph=Replay(graph)
-        self.length=0
 
-    def _layers(self,x,prompt,verify=False):
-        cfg=self.model.cfg
-        for layer,(k,v) in zip(self.model.blocks,self.cache):
+    @torch.inference_mode()
+    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph=False):
+        self.model = model
+        cfg = model.cfg
+        if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
+            raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
+        self.device = model.device
+        self.capacity = capacity
+        self.batch = batch
+        self.cache = torch.empty(
+            (cfg.layers, 2, batch, cfg.kv_heads, capacity, cfg.dim),
+            device=self.device,
+            dtype=torch.float16,
+        )
+        self.cs = rotary_table(capacity, cfg.dim, cfg.theta, self.device)
+        self.position = torch.zeros((batch,), device=self.device, dtype=torch.int32)
+        self.token = torch.zeros((batch,), device=self.device, dtype=torch.int32)
+        self.fused = fused
+        self.use_graph = graph
+        self.graph = None
+        self.prefill_graph = Replay(prefill_graph)
+        self.extend_graph = Replay(graph)
+        self.length = 0
+
+    def _blocks(self, x, prompt, verify=False):
+        cfg = self.model.cfg
+        for layer, (k, v) in zip(self.model.blocks, self.cache):
             if prompt or verify:
-                m=x.size(1)
-                packed=layer.project(rms_norm(x,layer.norm,cfg.eps))
-                q=rope_cache(packed,self.cs,k,v,self.position if verify else None)
+                m = x.size(1)
+                packed = layer.project(rms_norm(x, layer.norm, cfg.eps))
+                q = rope_cache(
+                    packed,
+                    self.cs,
+                    k,
+                    v,
+                    self.position if verify else None,
+                    qk_norm=layer.qk_norm,
+                    eps=cfg.eps,
+                )
                 if verify:
-                    a=decode_block(q,k,v,self.position)
+                    a = decode_block(q, k, v, self.position)
                 else:
-                    a=flash_attention(q,k[:,:,:m],v[:,:,:m],causal=True)
-                a=a.transpose(1,2).reshape(self.batch,m,cfg.width)
+                    a = flash_attention(q, k[:, :, :m], v[:, :, :m], causal=True)
+                a = a.transpose(1, 2).reshape(self.batch, m, cfg.attn_width)
             else:
                 if self.fused and layer.can_fuse:
-                    q=fused_qkv(x,layer.norm,layer.qkv,layer.bias,self.cs,self.position,k,v,cfg.eps)
+                    q = fused_qkv(
+                        x, layer.norm, layer.qkv, layer.bias, self.cs, self.position, k, v, cfg.eps
+                    )
                 else:
-                    packed=layer.project(rms_norm(x,layer.norm,cfg.eps))
-                    q=rope_cache(packed,self.cs,k,v,self.position)
-                a=decode_attention(q,k,v,self.position).reshape(self.batch,cfg.width)
-            ff,x=rms_norm(_project(a,layer.output),layer.post_norm,cfg.eps,residual=x)
-            if isinstance(layer.gate_up,tuple):
-                y=swiglu(*[_project(ff,w) for w in layer.gate_up])
+                    packed = layer.project(rms_norm(x, layer.norm, cfg.eps))
+                    q = rope_cache(
+                        packed, self.cs, k, v, self.position, qk_norm=layer.qk_norm, eps=cfg.eps
+                    )
+                a = decode_attention(q, k, v, self.position).reshape(self.batch, cfg.attn_width)
+            ff, x = rms_norm(_project(a, layer.output), layer.post_norm, cfg.eps, residual=x)
+            if isinstance(layer.gate_up, tuple):
+                y = swiglu(*[_project(ff, w) for w in layer.gate_up])
             else:
-                y=swiglu(_project(ff,layer.gate_up))
-            x=x+_project(y,layer.down)
-        if prompt:
-            x=x[:,-1].contiguous()
-        return _project(rms_norm(x,self.model.final_norm,cfg.eps),self.model.head)
+                y = swiglu(_project(ff, layer.gate_up))
+            x = x + _project(y, layer.down)
+        return x
 
-    def _prompt(self,ids):
-        return self._layers(self.model.embed(ids),True)
+    def _finish(self, x):
+        return _project(rms_norm(x, self.model.final_norm, self.model.cfg.eps), self.model.head)
+
+    def _layers(self, x, prompt, verify=False):
+        x = self._blocks(x, prompt, verify)
+        return self._finish(x[:, -1].contiguous() if prompt else x)
+
+    def _prompt(self, ids):
+        return self._layers(self.model.embed(ids), True)
 
     @torch.inference_mode()
-    def prefill(self,tokens):
-        if tokens.ndim!=2 or tokens.shape[0]!=self.batch or not 0<tokens.size(1)<=self.capacity:
+    def prefill(self, tokens):
+        if (
+            tokens.ndim != 2
+            or tokens.shape[0] != self.batch
+            or not 0 < tokens.size(1) <= self.capacity
+        ):
             raise ValueError("Provide a nonempty [batch,prompt] tensor within capacity")
-        if tokens.dtype not in (torch.int32,torch.int64):
+        if tokens.dtype not in (torch.int32, torch.int64):
             raise ValueError("Integer prompt required")
-        if tokens.numel()>65535:
+        if tokens.numel() > 65535:
             raise ValueError("Prompt exceeds the embedding launch limit")
-        self.length=0
-        ids=tokens.to(self.device)
+        self.length = 0
+        ids = tokens.to(self.device)
         self.position.fill_(tokens.shape[1])
-        result=self.prefill_graph(self._prompt,ids)
+        result = self.prefill_graph(self._prompt, ids)
         if self.prefill_graph.enabled:
-            result=result.clone()
-        self.length=tokens.size(1)
+            result = result.clone()
+        self.length = tokens.size(1)
         return result
 
-    def _verify(self,ids):
-        return self._layers(self.model.embed(ids),False,verify=True)
+    def _verify(self, ids):
+        return self._layers(self.model.embed(ids), False, verify=True)
 
     @torch.inference_mode()
-    def extend(self,tokens):
+    def extend(self, tokens):
         """Consume [batch,1..4] tokens and return all next-token logits."""
-        if (tokens.ndim!=2 or tokens.size(0)!=self.batch or not 1<=tokens.size(1)<=4
-                or tokens.dtype not in (torch.int32,torch.int64) or not self.length
-                or self.length+tokens.size(1)>self.capacity):
+        if (
+            tokens.ndim != 2
+            or tokens.size(0) != self.batch
+            or not 1 <= tokens.size(1) <= 4
+            or tokens.dtype not in (torch.int32, torch.int64)
+            or not self.length
+            or self.length + tokens.size(1) > self.capacity
+        ):
             raise ValueError("Prefill first and provide a block of 1..4 tokens within capacity")
-        out=self.extend_graph(self._verify,tokens.to(device=self.device,dtype=torch.int32))
-        self.length+=tokens.size(1)
+        out = self.extend_graph(self._verify, tokens.to(device=self.device, dtype=torch.int32))
+        self.length += tokens.size(1)
         self.position.add_(tokens.size(1))
         return out.clone() if self.extend_graph.enabled else out
 
     @torch.inference_mode()
-    def rewind(self,length):
+    def rewind(self, length):
         """Discard tentative tokens. Unused cache entries remain inaccessible."""
-        if not isinstance(length,int) or not 0<length<=self.length:
+        if not isinstance(length, int) or not 0 < length <= self.length:
             raise ValueError("Can only rewind to a populated, nonempty prefix")
         self.position.fill_(length)
-        self.length=length
+        self.length = length
 
     def _decode(self):
-        return self._layers(self.model.embed(self.token),False)
+        return self._layers(self.model.embed(self.token), False)
 
     def _capture(self):
         # No advancement during warmup or capture. The first replay writes
         # the same cache slot, then step() advances the position exactly once.
         with torch.cuda.device(self.device):
-            stream=torch.cuda.Stream(device=self.device)
+            stream = torch.cuda.Stream(device=self.device)
             stream.wait_stream(torch.cuda.current_stream())
             with torch.cuda.stream(stream):
                 for _ in range(2):
                     self._decode()
             stream.synchronize()
-            graph=torch.cuda.CUDAGraph()
-            with torch.cuda.graph(graph,stream=stream):
-                self._output=self._decode()
-            self.graph=graph
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=stream):
+                self._output = self._decode()
+            self.graph = graph
 
     @torch.inference_mode()
-    def step(self,ids,*,copy=True):
+    def step(self, ids, *, copy=True):
         """Consume one token per sequence. copy=False returns reusable graph storage."""
-        if not 0<self.length<self.capacity:
+        if not 0 < self.length < self.capacity:
             raise ValueError("Call prefill first or start a new prompt when the cache is full")
-        if ids.shape!=(self.batch,) or ids.dtype not in (torch.int32,torch.int64):
+        if ids.shape != (self.batch,) or ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("Expected [batch] token ids")
         self.token.copy_(ids)
         if self.use_graph:
             if self.graph is None:
                 self._capture()
             self.graph.replay()
-            logits=self._output.clone() if copy else self._output
+            logits = self._output.clone() if copy else self._output
         else:
-            logits=self._decode()
+            logits = self._decode()
         self.position.add_(1)
-        self.length+=1
+        self.length += 1
         return logits
 
     @torch.inference_mode()
-    def generate(self,tokens,max_new_tokens,stop=()):
+    def generate(self, tokens, max_new_tokens, stop=()):
         """Greedy decoding. stop applies to a single sequence only."""
-        if max_new_tokens<1 or tokens.size(-1)+max_new_tokens-1>self.capacity:
+        if max_new_tokens < 1 or tokens.size(-1) + max_new_tokens - 1 > self.capacity:
             raise ValueError("Generation does not fit this cache")
-        if stop and self.batch!=1:
+        if stop and self.batch != 1:
             raise ValueError("Use equal-length batched decoding or a single sequence with stop ids")
-        if not tokens.numel() or tokens.dtype not in (torch.int32,torch.int64):
+        if not tokens.numel() or tokens.dtype not in (torch.int32, torch.int64):
             raise ValueError("Expected a nonempty integer prompt")
-        if not ((tokens>=0)&(tokens<self.model.vocab)).all().item():
+        if not ((tokens >= 0) & (tokens < self.model.vocab)).all().item():
             raise ValueError("Token outside the embedding vocabulary")
-        logits=self.prefill(tokens)
-        result=[]
+        logits = self.prefill(tokens)
+        result = []
         for i in range(max_new_tokens):
-            nxt=logits.argmax(-1)
+            nxt = logits.argmax(-1)
             result.append(nxt)
-            if (stop and nxt.item() in stop) or i+1==max_new_tokens:
+            if (stop and nxt.item() in stop) or i + 1 == max_new_tokens:
                 break
-            logits=self.step(nxt,copy=False)
-        return torch.stack(result,dim=1)
-
+            logits = self.step(nxt, copy=False)
+        return torch.stack(result, dim=1)

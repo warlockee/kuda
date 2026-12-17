@@ -1,6 +1,6 @@
 # KUDA-Volta 与 PyTorch 2.15 的混合构建
 
-本项目面向仍在使用 TITAN V 的 CUDA C++ 开发者，目标是在 WSL2 中从源码构建 PyTorch、保留原生 `sm_70` 内核，并验证一部分较新的设备端 C++ 代码。也为 `sm_75` 生成了独立机器码。本地评审包不含 NVIDIA 二进制、预编译 PyTorch 或本机访问凭据。材料来源见 [SOURCES.md](SOURCES.md)。
+本项目面向仍在使用 TITAN V 的 CUDA C++ 开发者，目标是在 WSL2 中从源码构建 PyTorch、保留原生 `sm_70` 内核，并验证一部分较新的设备端 C++ 代码。也为 `sm_75` 生成了独立机器码。本仓库不含 NVIDIA 二进制、预编译 PyTorch 或本机访问凭据。材料来源见 [SOURCES.md](SOURCES.md)。
 
 ## 哪些部分用了新工具链
 
@@ -18,10 +18,10 @@ PyTorch 的 Git 检出不需要改动。Threshold 单元单独使用两份构建
 
 目标系统为 x86-64 Ubuntu 24.04、Python 3.12 和 Bash。需要 Git、curl、dpkg-deb、GCC/G++ 13、binutils、python3-venv、libpython3.12、libnuma1、libllvm20，以及可用的 WSL CUDA 驱动。使用普通 Linux 用户，在 Linux 文件系统的独立目录中解压，选择不含空格的目录。默认 16 个并行任务，内存较少时可通过 `VOLTATORCH_JOBS` 降低并行度。
 
-在新环境中进入解压后的根目录，在阅读上游条款后运行以下命令。已有匹配的 KUDA-Volta 1.0 时可跳过第一行。
+在新环境中进入仓库根目录，在阅读上游条款后运行以下命令。已有匹配的 KUDA-Volta 1.0 时可跳过第一行。
 
 ```bash
-(cd kuda-volta-1.0 && python3 install.py)
+python3 toolchain/install.py
 cd pytorch-volta
 VOLTATORCH_JOBS=16 bash full-build.sh
 ```
