@@ -2,7 +2,7 @@
 
 [简体中文](serving.zh-CN.md) · [Operator contracts](operators.md) · [Serving measurements](../benchmarks/SERVING.md)
 
-Kepler users can try the [standalone GGUF decoder](kepler.md). The serving plugin and FlashAttention adapters below require the modern PyTorch stack.
+Kepler users can try the [standalone GGUF decoder](kepler.md) or the [vLLM CPU host](kepler-vllm.md). The serving plugin and FlashAttention adapters below require the modern PyTorch stack.
 
 ## Choose the runtime
 

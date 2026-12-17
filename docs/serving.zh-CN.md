@@ -2,7 +2,7 @@
 
 [英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md)
 
-Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)。下文的 vLLM 插件和 FlashAttention 接口依赖现代 PyTorch 环境。
+Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)或 [vLLM CPU 调度路径](kepler-vllm.zh-CN.md)。下文的 vLLM 插件和 FlashAttention 接口依赖现代 PyTorch 环境。
 
 ## 先看自己的显卡
 

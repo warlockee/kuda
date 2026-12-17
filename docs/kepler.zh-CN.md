@@ -112,4 +112,6 @@ python -m kuda.kepler.generate ./model.gguf --device 0 \
 
 权重支持 F32、F16、BF16、Q4_0、Q4_K、Q6_K 和 Q8_0。按需解包后以 FP32 做矩阵向量乘、RMSNorm、RoPE、分组查询在线 softmax 和 SwiGLU。提示词逐 token 输入，推理器使用连续 KV 缓存。单独的 `kuda.kepler.ops.attention` 也支持分页 KV 和 THD 布局查询，NumPy 接口包含主机与显卡间的数据传输。`bf16_bits` 按最近偶数舍入到 BF16 存储格式。Kepler 没有原生 BF16 或 Tensor Core。
 
-这条路径尚不覆盖 PyTorch 扩展、vLLM、上游 FlashAttention-3、训练、滑动窗口、缩放 RoPE、MoE、语音或视觉。提交实机报告时请附设备、驱动、编译器版本、映像哈希、通过与跳过的测试、模型摘要、提示词和输出 token ID。
+需要 OpenAI 兼容本地接口时，可试用 [vLLM CPU 调度路径](kepler-vllm.zh-CN.md)。它将请求排队，一次执行一条序列。
+
+这条路径尚不覆盖 PyTorch CUDA 扩展、上游 FlashAttention-3、训练、滑动窗口、缩放 RoPE、MoE、语音或视觉。提交实机报告时请附设备、驱动、编译器版本、映像哈希、通过与跳过的测试、模型摘要、提示词和输出 token ID。

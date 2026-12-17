@@ -19,6 +19,13 @@ def gguf_model_class(path):
 
 def register():
     """vLLM general plugin entry point. Remains inert unless opted in."""
+    if os.environ.get("KUDA_KEPLER_VLLM") == "1":
+        if os.environ.get("KUDA_VLLM") == "1":
+            raise RuntimeError("Select either the Kepler or the modern CUDA vLLM plugin")
+        from .kepler.vllm_model import register as register_kepler
+
+        register_kepler()
+        return
     if os.environ.get("KUDA_VLLM") != "1":
         return
     from vllm.v1.attention.backends.registry import AttentionBackendEnum, register_backend

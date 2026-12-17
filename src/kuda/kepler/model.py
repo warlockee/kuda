@@ -217,6 +217,7 @@ class Session:
 
     def reset(self):
         self.position = 0
+        self._last_hidden = None
 
     def _project(self, name, x, out, residual=False):
         weight_name = name + ".weight"
@@ -241,17 +242,62 @@ class Session:
             "kp_rms", rows, x, self.vectors[name + ".weight"], out, rows, width, self.model.eps
         )
 
+    def _gather(self, token):
+        token = index(token)
+        if not 0 <= token < self.model.vocab:
+            raise ValueError("Token outside model vocabulary")
+        emb = self.weights["token_embd.weight"]
+        w = self.model.width
+        self.device._launch("kp_gather", w, emb.data, self.buffers["x"], emb.kind, token, w)
+
+    def embedding(self, token):
+        """Read a single token's embedding without advancing the KV cache."""
+        self._gather(token)
+        return self.device.read(self.buffers["x"], self.model.width)
+
+    def _normalized(self):
+        b = self.buffers
+        self._rms("output_norm", b["x"], b["norm"], 1, self.model.width)
+        return b["norm"]
+
+    def _logits(self, hidden):
+        out = self.buffers["logits"]
+        self._project("output", hidden, out)
+        scores = self.device.read(out, self.model.vocab)
+        if not np.isfinite(scores).all():
+            raise FloatingPointError("Nonfinite Kepler logits")
+        return scores
+
+    def step_hidden(self, token):
+        """Return the final normalized hidden row for a host-managed sampler."""
+        self.step(token, logits=False)
+        row = self.device.read(self._normalized(), self.model.width)
+        # vLLM selects the last prompt row and every decode row. Retain an
+        # immutable copy so caller mutations can never reuse stale GPU data.
+        self._last_hidden = row.tobytes()
+        return row
+
+    def project_hidden(self, hidden):
+        """Project a selected host row without mutating the KV cache."""
+        x = np.ascontiguousarray(hidden, dtype=np.float32)
+        if x.shape != (self.model.width,) or not np.isfinite(x).all():
+            raise ValueError("Expected one finite hidden row")
+        if self._last_hidden is not None and x.tobytes() == self._last_hidden:
+            return self._logits(self.buffers["norm"])
+        addr = self.device.upload(x)
+        try:
+            return self._logits(addr)
+        finally:
+            self.device._release(addr)
+
     def step(self, token, *, logits=True):
         c, b, run = self.model, self.buffers, self.device._launch
-        token = index(token)
-        if not 0 <= token < c.vocab:
-            raise ValueError("Token outside model vocabulary")
         if self.position >= self.capacity:
             raise ValueError("KV capacity exceeded")
+        self._last_hidden = None
+        self._gather(token)
         w, h, g, d = c.width, c.heads, c.groups, c.dim
-        emb = self.weights["token_embd.weight"]
         x, norm = b["x"], b["norm"]
-        run("kp_gather", w, emb.data, x, emb.kind, token, w)
         for i, (keys, values) in enumerate(self.kv):
             p = f"blk.{i}."
             self._rms(p + "attn_norm", x, norm, 1, w)
@@ -301,12 +347,7 @@ class Session:
             self._project(p + "ffn_down", b["gate"], x, True)
         self.position += 1
         if logits:
-            self._rms("output_norm", x, norm, 1, w)
-            self._project("output", norm, b["logits"])
-            scores = self.device.read(b["logits"], c.vocab)
-            if not np.isfinite(scores).all():
-                raise FloatingPointError("Nonfinite Kepler logits")
-            return scores
+            return self._logits(self._normalized())
 
     def generate(self, tokens, max_new_tokens, stop=()):
         tokens = [index(t) for t in tokens]

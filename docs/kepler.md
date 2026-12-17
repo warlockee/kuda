@@ -110,4 +110,6 @@ The decoder accepts dense Qwen2, Qwen2.5, Qwen3 and conventional Llama with full
 
 Weight formats include F32, F16, BF16, Q4_0, Q4_K, Q6_K and Q8_0. The decoder unpacks in registers, performs FP32 GEMV, RMSNorm, RoPE, grouped-query online softmax and SwiGLU, and returns greedy tokens. Prompt ingestion is sequential. The decoder uses contiguous KV storage. The standalone `kuda.kepler.ops.attention` also accepts a page table, THD queries and paged K/V. Its NumPy adapter copies inputs and outputs. `bf16_bits` converts to BF16 storage with round-to-nearest-even. Kepler has no native BF16 instruction or Tensor Core path.
 
-The scope excludes PyTorch extensions, vLLM scheduling, upstream FlashAttention-3, training, sliding windows, scaled RoPE, MoE, speech and vision. Please include the exact device, driver, toolkit, image hash, passing and skipped tests, model digest, prompt and token IDs with hardware reports.
+For an OpenAI-compatible local endpoint, see the [experimental vLLM CPU host](kepler-vllm.md). It queues requests and runs one sequence at a time.
+
+The scope excludes PyTorch CUDA extensions, upstream FlashAttention-3, training, sliding windows, scaled RoPE, MoE, speech and vision. Please include the exact device, driver, toolkit, image hash, passing and skipped tests, model digest, prompt and token IDs with hardware reports.

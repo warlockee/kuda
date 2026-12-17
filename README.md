@@ -6,7 +6,7 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 
 **0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70) and RTX 2080 (sm_75) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
 
-**Kepler has a [separate experimental decoder](docs/kepler.md).** It runs independently of PyTorch and vLLM. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing and Ampere.
+**Kepler has a [separate experimental decoder](docs/kepler.md).** It runs standalone or with an optional [vLLM CPU scheduler](docs/kepler-vllm.md) and a private GPU cache. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing and Ampere.
 
 ## What works
 
