@@ -139,15 +139,21 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
 
 // A different schedule for streaming autoregressive decoding. Each warp
 // processes a disjoint subset of the visible prefix, then merges its state.
-template<int D> KD void decode(const H* q,const H* k,const H* v,const int *pos,
-                    H *out,int heads,int kvheads,int capacity,float scale,
+template<int D, typename Out> KD void decode(const H* q,const H* k,const H* v,const int *pos,
+                    Out *out,int heads,int kvheads,int capacity,float scale,
                     float (&partial)[8][D+2]) {
     int tid=threadIdx.x,lane=tid&31,warp=tid>>5, b=blockIdx.y,h=blockIdx.x;
     int last=pos[b];
     Size out_base=Size(b*heads+h)*D;
     Size cache=Size(b*kvheads+h/(heads/kvheads))*capacity*D;
-    if(last<0 || last>=capacity){
-        if(tid<D)out[out_base+tid]=__float2half_rn(0.f);
+    // Partition the keys by groups of eight. Interleaving balances work
+    // even while the populated prefix is much shorter than the capacity.
+    const int start=blockIdx.z*8;
+    const Size dest=((out_base/D)*gridDim.z+blockIdx.z)*(D+2);
+    if(last<start || last>=capacity){
+        if constexpr(sizeof(Out)==4) {
+            if(tid<D+2) out[dest+tid]=(tid==D ? -CUDART_INF_F : 0.f);
+        } else if(tid<D) out[out_base+tid]=__float2half_rn(0.f);
         return;
     }
     constexpr int R=(D+31)/32;
@@ -155,7 +161,7 @@ template<int D> KD void decode(const H* q,const H* k,const H* v,const int *pos,
     #pragma unroll
     for(int j=0;j<R;j++) qr[j]=lane+32*j<D ? __half2float(q[out_base+lane+32*j]) : 0.f;
     float maximum=-CUDART_INF_F,den=0.f;
-    for(int idx=warp;idx<=last;idx+=8) {
+    for(int idx=start+warp;idx<=last;idx+=8*gridDim.z) {
         float dot=0.f;
         Size p=cache+Size(idx)*D;
         #pragma unroll
@@ -182,13 +188,35 @@ template<int D> KD void decode(const H* q,const H* k,const H* v,const int *pos,
             float a=__expf(partial[i][D]-maxall);
             num+=partial[i][tid]*a; total+=partial[i][D+1]*a;
         }
-        out[out_base+tid]=__float2half_rn(num/total);
+        if constexpr(sizeof(Out)==4) {
+            out[dest+tid]=num;
+            if(tid==0){out[dest+D]=maxall;out[dest+D+1]=total;}
+        } else out[out_base+tid]=__float2half_rn(num/total);
     }
+}
+
+ENTRY void merge_decode(const float *parts,H *out,int count,int d) {
+    const int j=threadIdx.x;
+    if(j>=d)return;
+    parts+=Size(blockIdx.x)*count*(d+2);
+    float maximum=-CUDART_INF_F;
+    for(int i=0;i<count;i++)maximum=fmaxf(maximum,parts[i*(d+2)+d]);
+    float den=0.f,num=0.f;
+    for(int i=0;i<count;i++,parts+=d+2) {
+        if(parts[d+1]==0.f)continue;
+        float a=__expf(parts[d]-maximum);
+        den=fmaf(a,parts[d+1],den);
+        num=fmaf(a,parts[j],num);
+    }
+    out[Size(blockIdx.x)*d+j]=__float2half_rn(den ? num/den : 0.f);
 }
 
 #define ATTENTION(D) \
 ENTRY void attn_##D(const H* q,const H* k,const H* v,H* out,float* lse,int nq,int nk,int h,int kv,int offset,float scale){ \
     __shared__ __align__(32) AttentionTile<D> tile; attention<D>(q,k,v,out,lse,nq,nk,h,kv,offset,scale,tile); \
+} \
+ENTRY void split_decode_##D(const H* q,const H* k,const H* v,const int* pos,float* out,int h,int kv,int n,float scale){ \
+    __shared__ float part[8][D+2];decode<D>(q,k,v,pos,out,h,kv,n,scale,part); \
 } \
 ENTRY void decode_##D(const H* q,const H* k,const H* v,const int* pos,H* out,int h,int kv,int n,float scale){ \
     __shared__ float part[8][D+2];decode<D>(q,k,v,pos,out,h,kv,n,scale,part); \

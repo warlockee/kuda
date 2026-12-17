@@ -59,3 +59,17 @@ def test_noncontiguous_and_large(dev):
     with pytest.raises(ValueError):
         flash_attention(q,k,v,offset=1)
 
+
+
+@pytest.mark.parametrize("dev",devices)
+@pytest.mark.parametrize("d",DIMS)
+def test_partitioned_cache(dev,d):
+    torch.manual_seed(2026)
+    q=torch.randn(4,6,d,device=dev,dtype=torch.float16)
+    k,v=torch.randn(2,4,2,1500,d,device=dev,dtype=q.dtype)
+    for ids in ([0,6,8,1499],[-1,1500,713,1010]):
+        pos=torch.tensor(ids,device=dev,dtype=torch.int32)
+        x=decode_attention(q,k,v,pos,splits=1)
+        for splits in [None,2,32]:
+            y=decode_attention(q,k,v,pos,splits=splits)
+            torch.testing.assert_close(x,y,rtol=.001,atol=.0006)

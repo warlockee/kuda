@@ -10,6 +10,8 @@ def __getattr__(name):
               "bf16":["to_bf16","from_bf16","bf16_linear","bf16_swiglu","bf16_rms_norm"],
               "sdpa":["backend_for","sdpa_kernel","scaled_dot_product_attention"],
               "model":["Decoder","Session"],
+              "speech":["VitsSession","wave_gate","duration_inverse"],
+              "whisper":["WhisperSession"],"vision":["ViTSession"],
               "_driver":["preload"]}
     for module,names in groups.items():
         if name in names:

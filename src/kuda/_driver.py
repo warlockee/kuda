@@ -78,7 +78,7 @@ def _module(lib, sm, name):
     return _modules[key]
 
 
-def preload(device, modules=("quant","attention","fusion","prefill")):
+def preload(device, modules=("quant","attention","fusion","prefill","gguf","bf16","speech")):
     with torch.cuda.device(device), _lock:
         torch.empty(1,device="cuda")
         for name in modules:

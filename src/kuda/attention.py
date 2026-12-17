@@ -76,7 +76,7 @@ def flash_attention(q,k,v,*,causal=False,offset=0,scale=None):
     return _Attn.apply(_aligned(q),_aligned(k),_aligned(v),offset if causal else -1,factor)
 
 
-def decode_attention(q,k,v,position,*,scale=None):
+def decode_attention(q,k,v,position,*,scale=None,splits=None):
     """Single-query FP16 GQA over a cache. The inclusive positions are per example.
 
     Invalid GPU positions produce zeros without a host sync. No gradients.
@@ -92,7 +92,15 @@ def decode_attention(q,k,v,position,*,scale=None):
     if not math.isfinite(factor) or abs(factor)>1e10:
         raise ValueError("Invalid scale")
     out=torch.empty(q.shape,device=q.device,dtype=q.dtype)
-    launch("attention",f"decode_{d}",(h,b,1),256,(_aligned(q),_aligned(k),_aligned(v),
-                                                 position.contiguous(),out,h,g,n,factor))
+    if splits is None:
+        splits = min(16,(n+127)//128) if n>=1024 and b*h<=64 else 1
+    if not isinstance(splits,int) or not 1<=splits<=32:
+        raise ValueError("splits must be an integer from 1 to 32")
+    args=(_aligned(q),_aligned(k),_aligned(v),position.contiguous())
+    if splits==1:
+        launch("attention",f"decode_{d}",(h,b,1),256,(*args,out,h,g,n,factor))
+    else:
+        stats=torch.empty((b,h,splits,d+2),device=q.device,dtype=torch.float32)
+        launch("attention",f"split_decode_{d}",(h,b,splits),256,(*args,stats,h,g,n,factor))
+        launch("attention","merge_decode",b*h,128,(stats,out,splits,d))
     return out
-

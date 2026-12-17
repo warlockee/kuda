@@ -37,3 +37,6 @@ pytorch-volta/threshold-include/
 pytorch-volta/kv-objects.*
 pytorch-volta/cuda_nvml_dev-*/
 
+
+data/
+.local/
