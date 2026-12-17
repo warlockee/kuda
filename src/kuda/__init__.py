@@ -1,4 +1,4 @@
-"""Offline inference kernels for NVIDIA Volta, Turing and Ampere."""
+"""Offline inference kernels with an independent experimental Kepler decoder."""
 
 __version__ = "0.3.0"
 

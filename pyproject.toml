@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kuda-volta"
 version = "0.3.0"
-description = "Offline CUDA inference kernels for NVIDIA Volta, Turing and Ampere"
+description = "CUDA inference for Volta, Turing and Ampere with an experimental Kepler decoder"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -16,6 +16,7 @@ dependencies = []
 models = ["safetensors>=0.5", "tokenizers>=0.22.2,<0.23", "huggingface-hub>=0.34,<1", "numpy>=1.26"]
 media = ["transformers==4.57.6", "soundfile>=0.12", "scipy>=1.11", "Pillow>=10", "numpy>=1.26"]
 gguf = ["gguf==0.19.0"]
+kepler = ["gguf==0.19.0", "numpy>=1.26", "tokenizers>=0.22.2,<0.23"]
 test = ["pytest>=8", "numpy>=1.26", "gguf==0.19.0"]
 bench = ["faster-whisper==1.2.1", "ctranslate2==4.9.3"]
 [project.entry-points."vllm.general_plugins"]
@@ -25,7 +26,7 @@ kuda = "kuda.vllm_plugin:register"
 Repository = "https://github.com/warlockee/kuda"
 
 [tool.setuptools]
-packages = ["kuda", "kuda.csrc", "kuda._bridge", "kuda._headers"]
+packages = ["kuda", "kuda.kepler", "kuda.csrc", "kuda._bridge", "kuda._headers"]
 
 [tool.setuptools.package-dir]
 kuda = "src/kuda"
@@ -33,6 +34,7 @@ kuda = "src/kuda"
 "kuda._headers" = "toolchain/include"
 
 [tool.setuptools.package-data]
+"kuda.kepler" = ["*.cu"]
 "kuda.csrc" = ["*.cuh", "*.cu", "*.c"]
 "kuda._bridge" = ["kuda.c"]
 "kuda._headers" = ["kuda.h"]

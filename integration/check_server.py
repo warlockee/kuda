@@ -31,6 +31,7 @@ def chat(port, stream):
         "model": NAME,
         "temperature": 0,
         "stream": stream,
+        "chat_template_kwargs": {"enable_thinking": False},
         "max_tokens": 16,
         "messages": [
             {"role": "user", "content": "What is the capital of France? Reply with one word."}
@@ -86,13 +87,22 @@ def check(port, process, timeout):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
+    p.add_argument("--tokenizer", type=Path, help="Supply a local tokenizer for KUDA GGUF")
+    p.add_argument("--prefix-cache", action="store_true")
     p.add_argument("--timeout", type=int, default=360)
     p.add_argument("--memory", type=float, default=0.80)
     p.add_argument("--eager", action="store_true")
     p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
     args = p.parse_args()
-    cfg = json.loads((args.model / "config.json").read_text())
-    quant = (cfg.get("quantization_config") or {}).get("quant_method")
+    if args.model.is_file() and args.model.suffix.lower() == ".gguf":
+        if not args.tokenizer or not args.tokenizer.is_dir():
+            p.error("A GGUF needs a local --tokenizer directory")
+        quant = "GGUF"
+    else:
+        if args.tokenizer:
+            p.error("Use --tokenizer only with GGUF")
+        cfg = json.loads((args.model / "config.json").read_text())
+        quant = (cfg.get("quantization_config") or {}).get("quant_method")
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -113,6 +123,10 @@ def main():
         "--memory",
         str(args.memory),
     ]
+    if args.tokenizer:
+        cmd.extend(["--tokenizer", str(args.tokenizer), "--gguf-projections"])
+    if args.prefix_cache:
+        cmd.extend(["--prefix-cache", "--chunk", "32"])
     if args.eager:
         cmd.append("--eager")
     with tempfile.TemporaryFile(mode="w+t") as log:

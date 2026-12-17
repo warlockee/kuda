@@ -2,6 +2,8 @@
 
 The tested machine uses Ubuntu 24.04 x86-64, Python 3.12, GCC/G++ 13, a TITAN V and an RTX 2080. All commands below run in Bash. In WSL2 use the Windows-provided NVIDIA driver interface and a checkout on the Linux filesystem. A native Linux driver should expose the same CUDA Driver API, but this release has only been measured on WSL2.
 
+Use the [standalone Kepler guide](kepler.md) for sm_3x. The main build targets sm_70 and later.
+
 ## 1. Check the GPU and PyTorch
 
 ```bash
@@ -39,14 +41,14 @@ Use `--offline` only when all pinned archives are already in the selected cache.
 
 | Command | Device side | Host side and final target |
 | --- | --- | --- |
-| `nvcc-volta` | NVIDIA NVCC 12.9.86 | CUDA 12.9.2, `sm_70` or `sm_75` |
-| `kvcc` | Clang 23.1.8, selected CUDA 13.5.1 headers, CCCL 3.5, libdevice, PTX 8.8 | CUDA 12.9 assembler, headers and runtime, `sm_70` or `sm_75` |
+| `nvcc-volta` | NVIDIA NVCC 12.9.86 | CUDA 12.9.2, `sm_70`, `sm_75`, `sm_80`, `sm_86` or `sm_87` |
+| `kvcc` | Clang 23.1.8, selected CUDA 13.5.1 headers, CCCL 3.5, libdevice, PTX 8.8 | CUDA 12.9 assembler, headers and runtime, `sm_70`, `sm_75`, `sm_80`, `sm_86` or `sm_87` |
 
 `kvcc` uses explicit device and host include trees and an older PTX target. The Clang version used here identifies CUDA 13.2 as its latest known version. The suite exercises a selected feature set with 13.5.1 headers. Do not pass types with differing device/host layouts through the kernel ABI. Separate device linking, dynamic parallelism and the full NVCC option set are outside this experiment. See [the toolchain notes](../toolchain/README.md) and [NVIDIA's target support explanation](https://developer.nvidia.com/blog/navigating-gpu-architecture-support-a-guide-for-nvidia-cuda-developers/).
 
 ## 3. Optional PyTorch build from source
 
-Skip this step with a working Volta-capable PyTorch install. A full framework build needs substantial storage, memory and time. Start from a fresh Linux checkout in a path without spaces. Install the default KUDA suite above first. The recipe targets Ubuntu 24.04 and also checks for Git, Python 3.12 venv support, libpython3.12, libnuma1, libLLVM20 and the WSL driver. See [the exact recipe](../pytorch-volta/README.md) and [sources](../pytorch-volta/SOURCES.md).
+Skip this step if PyTorch already works on the target device. A full framework build needs substantial storage, memory and time. Start from a fresh Linux checkout in a path without spaces. Install the default KUDA suite above first. The recipe targets Ubuntu 24.04 and also checks for Git, Python 3.12 venv support, libpython3.12, libnuma1, libLLVM20 and the WSL driver. See [the exact recipe](../pytorch-volta/README.md) and [sources](../pytorch-volta/SOURCES.md).
 
 ```bash
 (cd pytorch-volta && VOLTATORCH_JOBS=16 bash full-build.sh)
@@ -54,7 +56,15 @@ source "$HOME/.local/opt/pytorch-volta-2.15.0/env.sh"
 python "$VOLTATORCH_HOME/tests/smoke.py"
 ```
 
-Lower `VOLTATORCH_JOBS` on memory-constrained systems. The recipe produces a reference wheel and a hybrid build of [PyTorch v2.15.0](https://github.com/pytorch/pytorch/releases/tag/v2.15.0). The latter replaces 15 ATen activation translation units with `kvcc` objects and retains the NVCC baseline for other CUDA sources. Both builds use native images for the two targets. PyTorch reports CUDA 12.9. The source build retains memory-efficient attention and disables upstream FlashAttention. KUDA supplies a separate opt-in implementation. Compatibility with all Triton or Inductor workflows has not been established.
+For a second prefix with Volta, Turing and Ampere images, use a **separate, clean recipe directory** for the five-target CMake and ATen objects. Either build profile can use a non-default installation by exporting `VOLTATORCH_TOOLCHAIN` as an absolute path before the build.
+
+```bash
+(cd pytorch-volta && VOLTATORCH_TARGETS=all VOLTATORCH_JOBS=12 bash full-build.sh)
+source "$HOME/.local/opt/pytorch-kuda-2.15.0/env.sh"
+python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list())'
+```
+
+Lower `VOLTATORCH_JOBS` on memory-constrained systems. The recipe produces a reference wheel and a hybrid build of [PyTorch v2.15.0](https://github.com/pytorch/pytorch/releases/tag/v2.15.0). The latter replaces 15 ATen activation translation units with `kvcc` objects and retains the NVCC baseline for other CUDA sources. The default profile builds native images for Volta and Turing. PyTorch reports CUDA 12.9. The source build retains memory-efficient attention and disables upstream FlashAttention. KUDA supplies a separate opt-in implementation. Compatibility with all Triton or Inductor workflows has not been established.
 
 To use a separate package environment over that build, create a venv using the same Python minor version and expose the existing PyTorch site directory via a `.pth` file. This preserves the framework build's pinned dependencies.
 
@@ -76,9 +86,31 @@ On subsequent shells source the framework's `env.sh`, then `.venv/bin/activate`.
 
 ```bash
 python -m pip install ".[models,gguf,media,test]"
-python -m kuda.build --arch 70,75 --jobs 4
+python -m kuda.build --arch native --jobs 4
+python -m kuda.doctor
 python -m pytest -q tests
 ```
+
+### Choosing a target
+
+| Flag | Scope |
+| --- | --- |
+| `--arch native` | Detect supported visible devices through PyTorch. Fail if there are none. |
+| `--arch 70,75` | Compile for the TITAN V and RTX 2080 used for development |
+| `--arch ampere` | Compile sm_80, sm_86 and sm_87 without requiring an Ampere device |
+| `--arch all` | Compile all five targets. A single SM such as `--arch 86` also works. |
+
+The [NVIDIA capability table](https://developer.nvidia.com/cuda/gpus) identifies which target matches a device. For example, the A100 uses sm_80, the RTX 3090 uses sm_86 and Orin uses sm_87. A Linux x86-64 wheel or compiler installation cannot be copied directly to an Arm Jetson host. This release only checks the sm_87 device code offline.
+
+```bash
+python -m kuda.build --compiler nvcc --arch ampere --jobs 4
+python benchmarks/verify_arch.py --arch ampere
+# Run these two commands only on a machine with Ampere hardware.
+python -m kuda.doctor --require ampere
+python -m pytest -q tests
+```
+
+The verifier checks the exact source fingerprint, image digest, CUDA ELF target, kernel symbols and FP32-accumulating HMMA instructions at all five attention widths. On Ampere it requires the BF16 instruction variant as well. Compare [the saved reports](../benchmarks/results/targets) by target, symbols and opcodes. Paths and compiler options can affect binary digests. The hardware check compares dense and paged attention, first derivatives and W4/W6/W8 projections against FP32 references. Limit visibility to the tested GPUs before running the suite if other targets have no cached images.
 
 Use `--arch 70` and expose the TITAN V alone with `CUDA_VISIBLE_DEVICES` for a single-card install. The default compiler is `nvcc-volta` when available, otherwise `nvcc`. The `bench` extra adds faster-whisper and CTranslate2 for comparisons. Build a wheel with `python -m pip wheel . --no-deps -w dist`. It contains the Python, C and CUDA sources for the inference package. The toolchain and PyTorch recipes live in the source checkout.
 

@@ -40,7 +40,7 @@ for name in (sys.argv[1:] or sorted(available)):
             path.parent.mkdir(parents=True,exist_ok=True)
             path.write_text(header.replace(token,token+' || (defined(__clang__) && defined(KUDA_VOLTA_SPLIT))'))
         args.insert(0,'-I'+str(shadow))
-    cmd = ['kvcc','--arch=both','-O3','-std=c++20','-fPIC','-c',*args,unit['file'],'-o',str(obj)]
+    cmd = ['kvcc','--arch='+os.environ.get('VOLTATORCH_TARGETS','both'),'-O3','-std=c++20','-fPIC','-c',*args,unit['file'],'-o',str(obj)]
     with log.open('w') as fp:
         ret = subprocess.run(cmd,cwd=unit['directory'],stdout=fp,stderr=subprocess.STDOUT)
     print(name,'kvcc',ret.returncode,'log',log.stat().st_size)

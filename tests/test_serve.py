@@ -18,10 +18,15 @@ def test_local_server(tmp_path, method):
     assert graph["cudagraph_mode"] == "FULL_DECODE_ONLY"
     if method:
         assert "kuda_" + method in cmd and env["KUDA_VLLM_INT4"] == "1"
+        auto, alternative, _ = command([str(tmp_path), "--engine-projections"])
+        assert auto["KUDA_VLLM_INT4"] == "0" and "--quantization" not in alternative
+        assert auto["KUDA_VLLM"] == "1" and "CUSTOM" in alternative
         with pytest.raises(SystemExit):
             command([str(tmp_path), "--dtype", "bfloat16"])
     else:
         assert "--quantization" not in cmd and env["KUDA_VLLM_INT4"] == "0"
+        with pytest.raises(SystemExit):
+            command([str(tmp_path), "--engine-projections"])
 
 
 def test_gguf_server(tmp_path):
@@ -34,10 +39,28 @@ def test_gguf_server(tmp_path):
     assert not dry and "--enforce-eager" in cmd and "--compilation-config" not in cmd
     assert cmd[cmd.index("--tokenizer") + 1] == str(tmp_path.resolve())
 
-    env, cmd, _ = command([str(path), "--tokenizer", str(tmp_path), "--gguf-projections"])
+
+@pytest.mark.parametrize("arch", ["qwen2", "qwen3", "llama", "qwen3moe"])
+def test_gguf_projection_routing(tmp_path, arch):
+    import numpy as np
+
+    gguf = pytest.importorskip("gguf")
+    path = tmp_path / "unnamed.gguf"
+    writer = gguf.GGUFWriter(path, arch=arch)
+    writer.add_tensor("matrix", np.ones((16, 32), dtype=np.float16))
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    args = [str(path), "--tokenizer", str(tmp_path), "--gguf-projections"]
+    if arch not in ("qwen2", "qwen3"):
+        with pytest.raises(SystemExit):
+            command(args)
+        return
+    env, cmd, _ = command(args)
     assert env["KUDA_VLLM_GGUF"] == "1"
     assert json.loads(cmd[cmd.index("--hf-overrides") + 1]) == {
-        "architectures": ["KudaQwen2ForCausalLM"]
+        "architectures": [f"Kuda{arch.capitalize()}ForCausalLM"]
     }
 
 

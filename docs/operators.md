@@ -63,11 +63,34 @@ out.float().square().mean().backward()
 print(mode.counts, q.grad.shape)
 ```
 
-The FP16 implementation follows the [FlashAttention online-softmax approach](https://arxiv.org/abs/2205.14135). It streams K/V tiles past a query tile, tracks the softmax maximum and normalization in FP32, and avoids writing a full sequence-by-sequence matrix. Its backward pass recomputes tile probabilities from row statistics. It is an independent implementation for the Volta instruction set. It does not require FlashAttention-2, `cp.async`, or a global change to PyTorch.
+The FP16 and Ampere BF16 kernels follow the [FlashAttention online-softmax approach](https://arxiv.org/abs/2205.14135). Each kernel streams K/V tiles past a query tile, tracks the softmax maximum and normalization in FP32, and avoids writing a full sequence-by-sequence matrix. Its backward pass recomputes tile probabilities from row statistics. The implementation uses WMMA and works without FlashAttention-2, `cp.async` or a global change to PyTorch.
 
-- `kuda.flash_attention(q, k, v, causal=True, offset=0)` takes FP16 `[B,H,S,D]`. Head width `D` can be 32, 64, 80, 96 or 128. Query heads must be an integer multiple of KV heads. With `offset=p`, query `i` may see key indices through `p+i`, inclusive. Use `p=K_len-Q_len` for a prefix cache with `K_len >= Q_len`. First derivatives of Q, K and V are supported.
+- `kuda.flash_attention(q, k, v, causal=True, offset=0)` takes FP16 or, on Ampere, BF16 `[B,H,S,D]`. Head width `D` can be 32, 64, 80, 96 or 128. Query heads must be an integer multiple of KV heads. With `offset=p`, query `i` may see key indices through `p+i`, inclusive. Use `p=K_len-Q_len` for a prefix cache with `K_len >= Q_len`. First derivatives of Q, K and V are supported.
 - `kuda.decode_attention(q, k, v, position)` takes `[B,H,D]` and two `[B,G,capacity,D]` caches. `position` is an int32 vector on the same GPU giving the last visible index per example. Invalid positions produce zeros. Long or under-occupied workloads can partition by KV length, then merge row statistics. `splits=1` disables this. `kuda.decode_block` verifies up to four candidates. The cache paths are inference only.
-- The scoped mode intercepts functional SDPA calls in the current thread. Ask `kuda.backend_for(...)` which path a call selects, or inspect `mode.counts`. Attention masks, dropout, unsupported FP16 widths and incompatible layouts normally delegate to PyTorch. `strict=True` raises if delegation would be required. Eligible BF16 inputs use `bf16_fp32` with FP32 PyTorch attention and BF16 output. Its allocation behavior depends on the underlying PyTorch backend.
+- The scoped mode intercepts functional SDPA calls in the current thread. Ask `kuda.backend_for(...)` which path a call selects, or inspect `mode.counts`. Attention masks, dropout, unsupported FP16 widths and incompatible layouts normally delegate to PyTorch. `strict=True` raises if delegation would be required. Eligible BF16 inputs use `bf16_native` on Ampere. On Volta and Turing they use `bf16_fp32` with FP32 PyTorch attention and BF16 output. Its allocation behavior depends on the underlying PyTorch backend.
+
+### Paged attention and compatibility imports
+
+`kuda.cache_write` scatters matching [tokens, heads, width] keys and values into logical [physical blocks, page size, KV heads, width] tensors. The two views may share a larger interleaved allocation. Slots are unique flat physical indices and -1 skips a padded token. The scheduler must give writers exclusive slots and copy shared prefix pages before modifying them.
+
+`kuda.paged_attention` accepts a query of shape [total tokens, query heads, width], the two caches, a per-request block table, cumulative query offsets and sequence lengths **including the new tokens**. All three index tensors must be int32 on the same GPU. The causal diagonal is aligned to the end of each sequence. `return_lse=True` also returns FP32 row statistics in [tokens, heads] order. Use `validate=False` only with trusted scheduler metadata or after checking a CUDA graph's input invariants. The public defaults synchronize for validation. Cache operations are inference only.
+
+```python
+import torch
+from kuda import cache_write, paged_attention
+
+k, v = torch.zeros(2, 4, 16, 2, 64, dtype=torch.half, device="cuda")
+x = torch.randn(3, 2, 64, device="cuda", dtype=k.dtype)
+q = torch.randn(3, 8, 64, device="cuda", dtype=k.dtype)
+def ids(values):
+    return torch.tensor(values, dtype=torch.int32, device="cuda")
+
+cache_write(x, -x, k, v, ids([48, 49, 16]))
+out = paged_attention(q, k, v, ids([[3], [1]]), ids([0, 2, 3]), ids([2, 1]),
+                      max_query_len=2)
+```
+
+A query bound of up to four selects short decode. Sparse batches with long contexts partition the keys and combine FP32 maxima, denominators and value sums. The schedule depends on capacity, so graph replays can change valid lengths. `splits=1` disables this optimization. A larger bound selects tiled WMMA prefill with per-request offsets. See [vLLM and FlashAttention interfaces](serving.md) for the adapters, unsupported arguments and server setup.
 
 ## BF16 compatibility
 
@@ -85,6 +108,8 @@ print(tiles.tolist())  # WMMA, FP32 fallback
 `to_bf16` uses round-to-nearest-even and `from_bf16` widens the stored BF16 bits. The storage tests enumerate all 65,536 codes and probe rounding boundaries, including NaNs and subnormals.
 
 `bf16_linear` selects a power-of-two scale per activation row and output channel across 16 K values. A tile uses FP16 WMMA only when both inputs survive a round trip exactly. The output partials are rescaled in FP32. A rejected tile uses FP32 multiply-add. The two device-side counters are optional. Reading them with `.tolist()` synchronizes the GPU. A lossless input conversion still permits rounding differences in the accumulation. FP32 intermediate overflow, nonfinite input and the final BF16 rounding remain possible.
+
+On Ampere, eligible BF16 SDPA calls select `bf16_native` and execute KUDA WMMA with FP32 accumulators. The scoped BF16 linear adapter uses PyTorch's native linear operation when all input types match. Explicit `bf16_linear` remains the checked software operator described above. On Volta and Turing, BF16 SDPA widens inputs to FP32 and rounds the result back to BF16.
 
 For BF16 linear and last-dimension RMSNorm through PyTorch functions, use `with kuda.bf16_kernel() as mode:` and inspect `mode.counts`. This scope can be nested with `kuda.sdpa_kernel()`. Explicit `bf16_rms_norm` scales the input before squaring to handle large magnitudes. `bf16_swiglu` evaluates its gate in FP32. These operators include first-order gradients. The package does not change `torch.cuda.is_bf16_supported()` or the platform's autocast policy.
 

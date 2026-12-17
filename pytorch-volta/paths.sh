@@ -1,8 +1,6 @@
-export P="$HOME/.local/opt/pytorch-volta-2.15.0"
-export KUDA_HOME="$HOME/.local/opt/kuda-volta"
+source "$(dirname "${BASH_SOURCE[0]}")/targets.sh" || return $?
 export CUDA_HOME="$P/cuda"
 export CUDA_PATH="$CUDA_HOME"
-export TORCH_CUDA_ARCH_LIST="7.0;7.5"
 export D="$P/deps/usr"
 export DEPLIB="$D/lib/x86_64-linux-gnu"
 export BLASDIR="$DEPLIB/openblas-pthread"

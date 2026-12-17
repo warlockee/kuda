@@ -6,13 +6,34 @@
 
 | 层 | 实际实现 |
 | --- | --- |
-| 框架基线 | [PyTorch v2.15.0](https://github.com/pytorch/pytorch/releases/tag/v2.15.0)，由 KUDA-Volta 附带的 NVCC 12.9.86 构建 CUDA 部分。两个原生目标是 `sm_70` 和 `sm_75`。 |
+| 框架基线 | [PyTorch v2.15.0](https://github.com/pytorch/pytorch/releases/tag/v2.15.0)，由 KUDA-Volta 附带的 NVCC 12.9.86 构建 CUDA 部分。默认生成 `sm_70` 和 `sm_75`，五架构配置额外生成 `sm_80`、`sm_86`、`sm_87`。 |
 | 混合版本 | `kvcc` 重新编译 ATen 的 15 个 `Activation*Kernel.cu` 文件，含 GELU、SiLU、GLU、Mish、Threshold 等。CMake 在链接 `libtorch_cuda.so` 时将相应原对象换为这些结果。其余 CUDA 文件沿用基线构建。 |
 | 设备编译 | Clang 23.1.8 配合 CUDA 13.5.1 的设备端头文件、CCCL 3.5 和 libdevice，先生成 PTX 8.8，再用 12.9 的 ptxas 离线汇编。 |
 | 主机运行 | CUDA 12.9.2，cuDNN 9.10.2，NCCL 2.30.7，WSL 注入的 NVIDIA 驱动。运行时 `torch.version.cuda` 应为 `12.9`。 |
 | 独立扩展 | `volta_ops` 提供 KUDA 的向量加法、Tensor Core 半精度矩阵乘法和 `kvcc` 编译的 SwiGLU。都在 PyTorch 当前设备和流中读写张量。 |
 
 PyTorch 的 Git 检出不需要改动。Threshold 单元单独使用两份构建时生成的头文件副本。它们只扩大 `c10::guts::apply` 的适用条件，使 Clang 能为仅限设备端的函数对象展开参数。原始和兼容头文件的哈希记录在构建清单中。没有为整套工具链伪造 HIP 宏。
+
+## 五架构构建
+
+默认 `VOLTATORCH_TARGETS=both` 保留 sm_70、sm_75 的构建。设置 `VOLTATORCH_TARGETS=all` 会同时生成 sm_80、sm_86 和 sm_87，在独立目录 `~/.local/opt/pytorch-kuda-2.15.0` 安装。请从独立的干净源码目录开始，避免两个构建共用 CMake 缓存或 ATen 对象。若工具链安装在非默认目录，提前设置 `VOLTATORCH_TOOLCHAIN` 为实际路径。
+
+```bash
+VOLTATORCH_TARGETS=all VOLTATORCH_JOBS=12 bash full-build.sh
+source ~/.local/opt/pytorch-kuda-2.15.0/env.sh
+python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list())'
+```
+
+`audit.py` 检查 15 个 ATen 对象内每个架构的设备符号，并在混合 wheel 的共享库中逐个核对 fatbin。运行测试只能证明实际可见 GPU 上的行为。构建环境仍为 Linux x86-64，sm_87 的离线设备代码不代表已验证 Jetson 主机。
+
+完成两套 wheel 验收后，在构建目录执行下列命令，生成可分享的记录。脚本从每个 wheel 解出 `libtorch_cuda.so`，与安装时记录的哈希逐一比较，再检查每个架构的原生 cubin 数量和混合版本中 15 段设备代码的偏移与哈希。报告中单列了实际跑过数值测试的 GPU。
+
+```bash
+source paths.sh
+python wheel_evidence.py wheel-evidence.json
+```
+
+两个配置均保留 `USE_MEM_EFF_ATTENTION=1` 和 `USE_FLASH_ATTENTION=0`。KUDA 的 [FlashAttention Python 适配器](../docs/serving.zh-CN.md) 需要显式导入，不会替代 PyTorch 进程的全局后端。vLLM 使用独立环境和版本匹配的 PyTorch。
 
 ## 构建
 

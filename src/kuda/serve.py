@@ -16,7 +16,12 @@ def command(argv):
     p.add_argument(
         "--gguf-projections",
         action="store_true",
-        help="Use KUDA to repack and multiply dense Qwen2/2.5 GGUF projections",
+        help="Use KUDA to repack and multiply dense Qwen2/2.5 or Qwen3 GGUF projections",
+    )
+    p.add_argument(
+        "--engine-projections",
+        action="store_true",
+        help="Keep the engine's AWQ or GPTQ projections and use KUDA attention",
     )
     p.add_argument("--name", default="kuda")
     p.add_argument("--port", type=int, default=8000)
@@ -49,7 +54,7 @@ def command(argv):
     if a.gguf_projections and (
         not model.is_file() or model.suffix.lower() != ".gguf" or a.dtype != "half"
     ):
-        p.error("KUDA GGUF projections need a local Qwen2/2.5 GGUF and FP16 activations")
+        p.error("KUDA GGUF projections need a local Qwen2/2.5 or Qwen3 GGUF and FP16 activations")
     extra = []
     method = None
     if model.is_file() and model.suffix.lower() == ".gguf":
@@ -57,9 +62,13 @@ def command(argv):
             p.error("A GGUF needs --tokenizer pointing to its local Hugging Face directory")
         extra = ["--tokenizer", str(a.tokenizer.expanduser().resolve())]
         if a.gguf_projections:
-            extra.extend(
-                ["--hf-overrides", json.dumps({"architectures": ["KudaQwen2ForCausalLM"]})]
-            )
+            from .vllm_plugin import gguf_model_class
+
+            try:
+                name = gguf_model_class(model)
+            except ValueError as exc:
+                p.error(str(exc))
+            extra.extend(["--hf-overrides", json.dumps({"architectures": [name]})])
     elif model.is_dir() and (model / "config.json").is_file():
         if a.tokenizer:
             p.error("The model directory must include its own tokenizer")
@@ -68,9 +77,12 @@ def command(argv):
             method = quant.get("quant_method")
             if method not in ("awq", "gptq") or a.dtype != "half":
                 p.error("Packed checkpoints require AWQ/GPTQ INT4 and --dtype half")
-            extra = ["--quantization", "kuda_" + method]
+            if not a.engine_projections:
+                extra = ["--quantization", "kuda_" + method]
     else:
         p.error("Expected a local model directory with config.json or a GGUF file")
+    if a.engine_projections and method is None:
+        p.error("--engine-projections requires a local AWQ or GPTQ directory")
     if a.eager:
         extra.append("--enforce-eager")
     else:
@@ -90,7 +102,7 @@ def command(argv):
     env = {
         "KUDA_VLLM": "1",
         "KUDA_VLLM_GGUF": str(int(a.gguf_projections)),
-        "KUDA_VLLM_INT4": str(int(method is not None)),
+        "KUDA_VLLM_INT4": str(int(method is not None and not a.engine_projections)),
         "KUDA_VLLM_TRACE": str(int(a.trace)),
         "VLLM_HOST_IP": "127.0.0.1",
         "VLLM_NO_USAGE_STATS": "1",

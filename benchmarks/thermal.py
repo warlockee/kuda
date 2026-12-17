@@ -10,7 +10,10 @@ import sys
 import tempfile
 from pathlib import Path
 
-from report import stats
+if __package__:
+    from .report import stats
+else:
+    from report import stats
 
 FIELDS = (
     "temperature.gpu,power.draw,clocks.sm,"

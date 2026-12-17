@@ -6,10 +6,67 @@ import json
 from ._arch import AMPERE, SUPPORTED, parse_archs
 
 
-def check_device(index):
+def attention_check(device, dtype, width, context, rand):
     import torch
 
-    from . import cache_write, flash_attention, paged_attention, preload, quantize
+    from . import cache_write, flash_attention, paged_attention
+
+    q = rand(1, 4, 17, width, dtype=dtype).requires_grad_()
+    k, v = [rand(1, 2, context, width, dtype=dtype).requires_grad_() for _ in range(2)]
+    scores = q.float() @ k.float().repeat_interleave(2, dim=1).mT / width**0.5
+    offset = context - 17
+    mask = torch.ones((17, context), dtype=torch.bool, device=device).triu(offset + 1)
+    expected = scores.masked_fill(mask, -torch.inf).softmax(-1) @ v.float().repeat_interleave(
+        2, dim=1
+    )
+    out = flash_attention(q, k, v, causal=True, offset=offset)
+    tol = 0.003 if dtype == torch.float16 else 0.02
+    errors = {}
+
+    def compare(name, result, ref, factor=1):
+        torch.testing.assert_close(
+            result.float(), ref.float(), atol=tol * factor, rtol=tol * factor
+        )
+        errors[name] = (result.float() - ref.float()).detach().abs().max().item()
+
+    compare("dense", out, expected)
+    grad = rand(*out.shape, dtype=dtype)
+    got = torch.autograd.grad(out, (q, k, v), grad)
+    wanted = torch.autograd.grad(expected, (q, k, v), grad.float())
+    for key, result, ref in zip(("dq", "dk", "dv"), got, wanted):
+        compare(key, result, ref, 2)
+
+    with torch.inference_mode():
+        # Invert the physical page order, including a partial final page.
+        pages = (context + 15) // 16
+        kc, vc = torch.zeros(2, pages, 16, 2, width, dtype=dtype, device=device).unbind()
+        table = torch.arange(pages - 1, -1, -1, dtype=torch.int32, device=device)[None]
+        indices = torch.arange(context, device=device)
+        slots = table[0, indices // 16].long() * 16 + indices % 16
+        cache_write(k[0].transpose(0, 1), v[0].transpose(0, 1), kc, vc, slots)
+        for n in (17, 1):
+            result = paged_attention(
+                q[0, :, -n:].transpose(0, 1),
+                kc,
+                vc,
+                table,
+                torch.tensor([0, n], device=device, dtype=torch.int32),
+                torch.tensor([context], device=device, dtype=torch.int32),
+                max_query_len=n,
+            )
+            compare(
+                "paged_prefill" if n == 17 else "paged_decode",
+                result.transpose(0, 1),
+                expected[0, :, -n:],
+            )
+    return {"width": width, "kv_tokens": context, "max_abs_error": errors}
+
+
+def check_device(index, full=False):
+    import torch
+
+    from . import preload, quantize
+    from .attention import DIMS
 
     device = torch.device("cuda", index)
     major, minor = torch.cuda.get_device_capability(device)
@@ -35,41 +92,11 @@ def check_device(index):
             raise RuntimeError("Invalid result from PyTorch CUDA")
         preload(device)
         for dtype in [torch.float16] + ([torch.bfloat16] if sm in AMPERE else []):
-            q = rand(1, 4, 17, 64, dtype=dtype).requires_grad_()
-            k, v = [rand(1, 2, 21, 64, dtype=dtype).requires_grad_() for _ in range(2)]
-            scores = q.float() @ k.float().repeat_interleave(2, dim=1).mT / 8
-            mask = torch.ones((17, 21), dtype=torch.bool, device=device).triu(5)
-            expected = scores.masked_fill(mask, -torch.inf).softmax(
-                -1
-            ) @ v.float().repeat_interleave(2, dim=1)
-            out = flash_attention(q, k, v, causal=True, offset=4)
-            tol = 0.003 if dtype == torch.float16 else 0.02
-            torch.testing.assert_close(out.float(), expected, atol=tol, rtol=tol)
-            grad = rand(*out.shape, dtype=dtype)
-            got = torch.autograd.grad(out, (q, k, v), grad)
-            wanted = torch.autograd.grad(expected, (q, k, v), grad.float())
-            for result, ref in zip(got, wanted):
-                torch.testing.assert_close(result, ref, atol=2 * tol, rtol=2 * tol)
-            with torch.inference_mode():
-                # A 21-token context crosses a non-contiguous page boundary.
-                kc, vc = torch.zeros(2, 3, 16, 2, 64, dtype=dtype, device=device).unbind()
-                table = torch.tensor([[2, 0]], dtype=torch.int32, device=device)
-                slots = torch.arange(21, device=device)
-                slots = slots + (slots < 16) * 32 - (slots >= 16) * 16
-                cache_write(k[0].transpose(0, 1), v[0].transpose(0, 1), kc, vc, slots)
-                for n in (17, 1):
-                    result = paged_attention(
-                        q[0, :, -n:].transpose(0, 1),
-                        kc,
-                        vc,
-                        table,
-                        torch.tensor([0, n], device=device, dtype=torch.int32),
-                        torch.tensor([21], device=device, dtype=torch.int32),
-                    )
-                    torch.testing.assert_close(
-                        result.transpose(0, 1).float(), expected[0, :, -n:], atol=tol, rtol=tol
-                    )
-                report["attention"][str(dtype)] = "dense, backward, paged prefill and decode passed"
+            report["attention"][str(dtype)] = [
+                attention_check(device, dtype, width, context, rand)
+                for width in (DIMS if full else [64])
+                for context in ([21, 1027] if full else [21])
+            ]
         for bits in (4, 6, 8):
             packed = quantize(rand(128, 256) * 0.025, bits)
             x = rand(7, 256)
@@ -88,6 +115,9 @@ def main():
 
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--require", default="all", help="Only test matching GPUs. Fail if none match.")
+    p.add_argument(
+        "--full", action="store_true", help="All five attention widths, short and split contexts"
+    )
     args = p.parse_args()
     try:
         accepted = parse_archs(args.require)
@@ -105,7 +135,8 @@ def main():
             {
                 "torch": str(torch.__version__),
                 "cuda": torch.version.cuda,
-                "devices": [check_device(i) for i in indices],
+                "torch_archs": torch.cuda.get_arch_list(),
+                "devices": [check_device(i, args.full) for i in indices],
             },
             indent=2,
         )

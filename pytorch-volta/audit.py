@@ -10,6 +10,7 @@ from pathlib import Path
 import re
 import subprocess as sp
 
+TARGETS = [70,75,80,86,87] if os.environ.get("VOLTATORCH_TARGETS") == "all" else [70,75]
 HERE = Path(__file__).resolve().parent
 SRC = HERE/"pytorch"
 NATIVE = SRC/"aten/src/ATen/native/cuda"
@@ -32,12 +33,12 @@ def inspect(src):
     obj = HERE / (src.name + ".kv.o")
     cuobjdump = str(Path(os.environ["CUDA_HOME"])/"bin/cuobjdump")
     images = sp.check_output([cuobjdump,"--list-elf",obj],text=True)
-    if sorted(re.findall(r"\.sm_(\d+)\.cubin",images)) != ["70","75"]:
+    if sorted(re.findall(r"\.sm_(\d+)\.cubin",images)) != list(map(str,TARGETS)):
         raise RuntimeError("Unexpected device code in "+obj.name)
     names = set(section(obj, ".rodata.str1.1").split(b"\0"))
     lines = sp.check_output([cuobjdump,"--dump-elf-symbols",obj]).splitlines()
     gpu = Counter(row.split()[-1] for row in lines if b"STO_ENTRY" in row)
-    if not gpu or set(gpu.values()) != {2} or set(gpu) - names:
+    if not gpu or set(gpu.values()) != {len(TARGETS)} or set(gpu) - names:
         raise RuntimeError(f"Host and device disagree in {obj.name}")
     fatbin = section(obj, ".nv_fatbin")
     return {"source": str(src.relative_to(SRC)), "source_sha256": digest(src.read_bytes()),
@@ -68,7 +69,7 @@ def generate(partial):
             raise RuntimeError("Unexpected compatibility header: "+src)
         overlays.append({"source":src, "original_sha256":digest(original),
                          "overlay_sha256":digest(changed), "applies_to":"ActivationThresholdKernel.cu"})
-    manifest = {"pytorch_git":EXPECTED, "sm":[70,75], "kernels":data,
+    manifest = {"pytorch_git":EXPECTED, "sm":TARGETS, "kernels":data,
                 "threshold_headers":overlays}
     (HERE/"kv-objects.json").write_text(json.dumps(manifest, indent=2)+"\n")
     rows = [f'  "{d["source"]}|{d["source_sha256"]}|{d["object_sha256"]}"' for d in data]

@@ -180,3 +180,27 @@ def test_bf16_lse_backward(device, m, n, d):
     reference = torch.autograd.grad(target, (q, k, v), grad.float())
     for x, y in zip(actual, reference):
         torch.testing.assert_close(x, y, atol=0.035, rtol=0.04)
+
+
+@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("width", [32, 64, 80, 96, 128])
+def test_bf16_range_and_gqa(device, width):
+    """Balanced powers of two expose accidental BF16 to FP16 narrowing."""
+    torch.manual_seed(817 + width)
+    bound = 2.0**24
+    q = torch.randn(1, 19, 4, width, device=device).bfloat16() * bound
+    k = torch.randn(1, 37, 2, width, device=device).bfloat16() / bound
+    v = torch.randn_like(k) * bound
+    assert not q.half().isfinite().all() and not v.half().isfinite().all()
+    q, k, v = [t.requires_grad_() for t in (q, k, v)]
+    got, stats = f3.flash_attn_func(q, k, v, 0.143, True, return_attn_probs=True)
+    want, lse = ref(q, k, v)
+    assert torch.isfinite(got).all() and torch.isfinite(stats).all()
+    torch.testing.assert_close(got.float() / bound, want / bound, atol=0.02, rtol=0.02)
+    torch.testing.assert_close(stats, lse, atol=3e-5, rtol=1e-5)
+    delta = torch.randn_like(got) / bound
+    actual = torch.autograd.grad(got, (q, k, v), delta)
+    expected = torch.autograd.grad(want, (q, k, v), delta.float())
+    for x, y, factor in zip(actual, expected, (bound, 1 / bound, bound)):
+        assert torch.isfinite(x).all()
+        torch.testing.assert_close(x.float() * factor, y.float() * factor, atol=0.035, rtol=0.04)

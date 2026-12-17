@@ -1,18 +1,21 @@
-# 在 Volta 上使用 KUDA
+# 在 Volta、Turing 和 Ampere 上使用 KUDA
 
-[English](README.md) · [实测数据与复现方法](benchmarks/README.md) · [算子接口](docs/operators.md) · [编译指南](docs/build.md)
+[English](README.md) · [实测数据与复现方法](benchmarks/README.md) · [vLLM 与注意力](docs/serving.zh-CN.md) · [算子接口](docs/operators.md) · [编译指南](docs/build.md)
 
 这个项目让 12 GB 的 NVIDIA TITAN V 可以直接运行量化 Qwen、Llama、短语音识别、单说话人语音合成和图像分类。代码包括离线编译的推理算子、PyTorch 接口、Linux 版 KUDA 驱动桥接层、实验编译器和 PyTorch 2.15.0 源码构建脚本。
 
-**实验版 0.2.0。** 已在 WSL2 的 Ubuntu 24.04 上用 TITAN V（`sm_70`）和 RTX 2080（`sm_75`）验证。除标明双卡的测试，性能数据都来自 TITAN V。V100 等其他型号尚未实测。
+**0.3.0 开发快照。** 已在 WSL2 的 Ubuntu 24.04 上实测 TITAN V（sm_70）和 RTX 2080（sm_75）。Ampere 的 sm_80、sm_86、sm_87 均通过 NVCC 和 kvcc 交叉编译与[指令检查](benchmarks/results/targets)。Ampere 的数值正确性、性能及 Jetson 主机环境仍待真机验证。源码包不含权重或 GPU 二进制。
+
+**Kepler 请看[独立推理指南](docs/kepler.zh-CN.md)。** 这条实验路径不依赖 PyTorch 或 vLLM。已检查 sm_30、sm_32、sm_35、sm_37 的六份原生二进制，标量实现通过 NumPy 对照。尚无 Kepler 真机验证。下文的 CUDA 12.9 安装与功能说明适用于 Volta、Turing 和 Ampere。
 
 ## 能力和限制
 
 | 场景 | 已实现 | 适用范围 |
 | --- | --- | --- |
-| 本地模型和路由 | 直接读取 GGUF，Q4、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
-| 低显存注意力 | 在线 softmax、分组查询、因果偏移及一阶反向传播 | FP16 头维度 32、64、80、96、128。超出范围的 FP16 SDPA 调用可交回 PyTorch。 |
-| BF16 兼容 | 保留 BF16 存储，矩阵乘按块缩放后检查能否无损转成 FP16，不满足时回退 FP32。注意力使用 FP32 运算。 | Volta 没有原生 BF16 Tensor Core。兼容路径按算子启用，精度和开销需单独验证。 |
+| 本地模型和路由 | 直接读取 GGUF、AWQ GEMM 和 GPTQ INT4，Q4、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
+| [vLLM 服务](docs/serving.zh-CN.md) | V1 插件、分页 KV 缓存、连续批处理、混合请求长度、解码图和可选的 KUDA 投影 | 单卡因果解码器，已在 vLLM 0.19.1 和 1Cat-vLLM 1.6.1 实测。 |
+| 低显存注意力 | 在线 softmax、分组查询、因果偏移及一阶反向传播 | 支持 32、64、80、96、128 维。所有目标支持 FP16，Ampere 增加 BF16。提供部分 FlashAttention 2 和 3 的 Python 接口。 |
+| BF16 | Volta 和 Turing 使用缩放检查或 FP32 兼容路径。Ampere 的普通与分页注意力使用原生 BF16 矩阵指令和 FP32 累加。 | 保持设备能力和自动混合精度策略不变。接口子集不包含 Hopper 专用的 FlashAttention-3 内核和 FP8。 |
 | 语音和图像 | Whisper 多语种识别、MMS-TTS 英语合成和 ViT 分类 | 每段 ASR 最长 30 秒，无时间戳。合成示例为单说话人。变长输入可能触发重新捕获。 |
 
 ## 安装与验证
@@ -22,11 +25,12 @@
 ```bash
 python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list(), torch.cuda.get_device_name(0))'
 python -m pip install ".[gguf,models,test]"
-python -m kuda.build --arch 70 --jobs 4
+python -m kuda.build --arch native --jobs 4
+python -m kuda.doctor
 python -m pytest -q tests
 ```
 
-如果两张卡都对测试进程可见，编译时使用 `--arch 70,75`。默认缓存位于 `~/.cache/kuda-volta/kernels`，可通过 `KUDA_CACHE` 更改。每个 CUDA 上下文按需加载离线生成的机器码，KUDA 推理过程中不会调用编译器。
+`native` 自动选择当前可见且受支持的 GPU。使用 `--arch ampere` 可交叉编译三个 Ampere 目标，`--arch all` 包含全部五个目标。默认缓存位于 `~/.cache/kuda-volta/kernels`，可通过 `KUDA_CACHE` 更改。每个 CUDA 上下文按需加载离线生成的机器码，KUDA 推理过程中不会调用编译器。
 
 ## 在单卡上跑 8B
 

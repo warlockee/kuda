@@ -6,7 +6,8 @@ Start with [the setup guide](docs/build.md). Reproduce a bug on a small input an
 
 ```bash
 python -m pip install ".[test,models,gguf]" ruff
-python -m kuda.build --arch 70,75 --jobs 4
+python -m kuda.build --arch native --jobs 4
+python -m kuda.doctor
 python -m pytest -q tests
 python -m ruff check src/kuda examples benchmarks tests
 python -m ruff format --check src/kuda examples benchmarks tests

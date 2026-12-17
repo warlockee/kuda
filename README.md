@@ -1,18 +1,21 @@
-# KUDA for Volta
+# KUDA for Volta, Turing and Ampere
 
-[简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
+[简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [vLLM and attention](docs/serving.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
 
 Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and a source recipe for PyTorch 2.15.0.
 
-**Experimental release 0.2.0.** Tested on Ubuntu 24.04 under WSL2 with a TITAN V (`sm_70`) and an RTX 2080 (`sm_75`). Performance results are for the TITAN V unless specified. Other Volta and Turing products remain unverified. There are no packaged GPU binaries or model weights.
+**0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70) and RTX 2080 (sm_75) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
+
+**Kepler has a [separate experimental decoder](docs/kepler.md).** It runs independently of PyTorch and vLLM. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. Hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing and Ampere.
 
 ## What works
 
 | Workload | Implementation | Boundaries |
 | --- | --- | --- |
-| Local language models | Compact GGUF weights, fused W4/W6/W8 × FP16 decode, FP16 WMMA prompt processing with FP32 accumulation, GPU KV cache and graph replay | Dense Qwen2/2.5/3 and conventional Llama with compatible RoPE. Equal-length batches of 1–4, greedy generation. No MoE or scaled RoPE. |
-| PyTorch attention | Tiled online softmax, grouped-query attention, causal offsets and first-order backward | FP16 head dimensions 32, 64, 80, 96 and 128. The scoped SDPA mode delegates unsupported FP16 calls to PyTorch. |
-| BF16 compatibility | BF16 storage, checked power-of-two scaling into FP16 WMMA, per-tile FP32 fallback and FP32 attention | Software path with explicit operators. Volta has no native BF16 Tensor Core instructions. Verify accuracy and cost for your data. |
+| Local language models | GGUF, AWQ GEMM and GPTQ INT4 checkpoints, fused W4/W6/W8 × FP16 decode, FP16 WMMA prompt processing with FP32 accumulation, GPU KV cache and graph replay | Dense Qwen2/2.5/3 and conventional Llama with compatible RoPE. Equal-length batches of 1–4, greedy generation. No MoE or scaled RoPE. |
+| [vLLM serving](docs/serving.md) | V1 plugin, paged KV cache, mixed request lengths, continuous batching, decode graphs and optional KUDA projections | One GPU, causal decoder attention. Tested with vLLM 0.19.1 and 1Cat-vLLM 1.6.1. |
+| PyTorch attention | Tiled online softmax, grouped-query attention, causal offsets and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 on all targets, BF16 kernels on Ampere. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
+| BF16 | Volta and Turing use checked scaling or FP32. Ampere has a native BF16 dense and paged attention path with FP32 accumulation. | KUDA leaves the device capability and autocast policy unchanged. Hopper-only FlashAttention-3 kernels and FP8 are outside the API subset. |
 | Speech and images | Multilingual Whisper short-clip transcription, FP32 MMS-TTS and FP16 ViT classification | Greedy ASR up to 30 seconds per clip, single-speaker synthesis, one image per example. Graph capture depends on shape. |
 
 ## Quick start
@@ -22,11 +25,12 @@ Use Linux x86-64 with a working NVIDIA driver, a PyTorch installation that can a
 ```bash
 python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list(), torch.cuda.get_device_name(0))'
 python -m pip install ".[gguf,models,test]"
-python -m kuda.build --arch 70 --jobs 4
+python -m kuda.build --arch native --jobs 4
+python -m kuda.doctor
 python -m pytest -q tests
 ```
 
-Compile `--arch 70,75` if both devices are visible during testing. The build stores native cubins and a shared driver bridge under `~/.cache/kuda-volta/kernels` or `$KUDA_CACHE`. Inference loads the images into the current CUDA context. There is no runtime compilation of KUDA operators.
+Choose `--arch ampere` for the three Ampere targets or `--arch all` for all five. The `native` option selects visible supported GPUs. The build stores native cubins and a shared driver bridge under `~/.cache/kuda-volta/kernels` or `$KUDA_CACHE`. Inference loads the images into the current CUDA context. There is no runtime compilation of KUDA operators.
 
 ### Generate from a public 8B checkpoint
 

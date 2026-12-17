@@ -2,7 +2,7 @@
 set -euo pipefail
 export B="$(cd "$(dirname "$0")" && pwd -P)"
 source "$B/config.sh"
-export PYTORCH_BUILD_VERSION=2.15.0+ku129.volta.kv135
+export PYTORCH_BUILD_VERSION="$VOLTATORCH_VERSION.kv135"
 export CMAKE_ARGS="$CMAKE_ARGS -DCMAKE_PROJECT_torch_INCLUDE=$B/hybrid.cmake"
 echo "Hybrid build started at $(date -u)"
 git rev-parse HEAD

@@ -3,8 +3,8 @@ set -euo pipefail
 cd "$(dirname "$0")"
 source paths.sh
 case "${1-}" in
-    reference) version=2.15.0+ku129.volta ;;
-    hybrid) version=2.15.0+ku129.volta.kv135 ;;
+    reference) version=$VOLTATORCH_VERSION ;;
+    hybrid) version=$VOLTATORCH_VERSION.kv135 ;;
     *) printf '%s\n' 'Usage: bash select.sh reference|hybrid' >&2; exit 1 ;;
 esac
 wheels=("$P/wheels/torch-$version"-cp312-cp312-*.whl)

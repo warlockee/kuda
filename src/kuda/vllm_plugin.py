@@ -2,6 +2,20 @@
 
 import os
 
+GGUF_CLASSES = {"qwen2": "KudaQwen2ForCausalLM", "qwen3": "KudaQwen3ForCausalLM"}
+
+
+def gguf_model_class(path):
+    """Use the embedded architecture regardless of the local file name."""
+    from ._index import ModelReader
+
+    try:
+        reader = ModelReader(str(path))
+        model = reader.fields["general.architecture"].contents()
+        return GGUF_CLASSES[model]
+    except (KeyError, ValueError, IndexError) as error:
+        raise ValueError("Expected a dense Qwen2/2.5 or Qwen3 GGUF") from error
+
 
 def register():
     """vLLM general plugin entry point. Remains inert unless opted in."""
@@ -16,9 +30,9 @@ def register():
     if os.environ.get("KUDA_VLLM_GGUF") == "1":
         from vllm import ModelRegistry
 
-        name = "KudaQwen2ForCausalLM"
-        if name not in ModelRegistry.get_supported_archs():
-            ModelRegistry.register_model(name, "kuda.vllm_gguf:" + name)
+        for name in GGUF_CLASSES.values():
+            if name not in ModelRegistry.get_supported_archs():
+                ModelRegistry.register_model(name, "kuda.vllm_gguf:" + name)
     slot = AttentionBackendEnum.CUSTOM
     path = "kuda.vllm_backend.KudaBackend"
     if slot.is_overridden():

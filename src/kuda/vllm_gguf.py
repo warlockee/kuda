@@ -1,4 +1,4 @@
-"""Model-scoped KUDA methods for Qwen2/2.5 GGUF weights in vLLM V1.
+"""Model-scoped KUDA methods for Qwen2/2.5 and Qwen3 GGUF weights in vLLM V1.
 
 The normal GGUF loader resolves names and records fused projection shards.
 Repack raw bytes once after loading, keeping heterogeneous shards separate.
@@ -16,6 +16,7 @@ from vllm.model_executor.layers.quantization.gguf import (
     GGUFLinearMethod,
 )
 from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM
+from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM
 
 from .gguf import repack
 from .quant import PackedWeight, _mixed_qkv, concatenate
@@ -109,18 +110,29 @@ class _Config(GGUFConfig):
         return default
 
 
+def _config(vllm_config, family, mapping):
+    config = copy.copy(vllm_config)
+    base = config.quant_config
+    if (
+        not isinstance(base, GGUFConfig)
+        or config.model_config.dtype != torch.half
+        or config.parallel_config.tensor_parallel_size != 1
+        or config.parallel_config.pipeline_parallel_size != 1
+        or config.model_config.hf_config.model_type != family
+    ):
+        raise ValueError(f"Expected single GPU, dense {family} GGUF and FP16 activations")
+    config.quant_config = _Config(unquantized_modules=list(base.unquantized_modules))
+    config.quant_config.packed_modules_mapping = mapping
+    return config
+
+
 class KudaQwen2ForCausalLM(Qwen2ForCausalLM):
     def __init__(self, *, vllm_config, prefix=""):
-        config = copy.copy(vllm_config)
-        base = config.quant_config
-        if (
-            not isinstance(base, GGUFConfig)
-            or config.model_config.dtype != torch.half
-            or config.parallel_config.tensor_parallel_size != 1
-            or config.parallel_config.pipeline_parallel_size != 1
-            or config.model_config.hf_config.model_type != "qwen2"
-        ):
-            raise ValueError("Expected single GPU, dense Qwen2/2.5 GGUF and FP16 activations")
-        config.quant_config = _Config(unquantized_modules=list(base.unquantized_modules))
-        config.quant_config.packed_modules_mapping = self.packed_modules_mapping
+        config = _config(vllm_config, "qwen2", self.packed_modules_mapping)
+        super().__init__(vllm_config=config, prefix=prefix)
+
+
+class KudaQwen3ForCausalLM(Qwen3ForCausalLM):
+    def __init__(self, *, vllm_config, prefix=""):
+        config = _config(vllm_config, "qwen3", self.packed_modules_mapping)
         super().__init__(vllm_config=config, prefix=prefix)

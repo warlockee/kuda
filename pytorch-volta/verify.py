@@ -21,11 +21,15 @@ def setup():
     print("Toolkit",torch.version.cuda, "cuDNN",torch.backends.cudnn.version(),
           "NCCL",torch.cuda.nccl.version(), "GPU targets", torch.cuda.get_arch_list())
     assert Path(torch.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
-    assert str(torch.__version__) in ("2.15.0+ku129.volta","2.15.0+ku129.volta.kv135")
+    version = os.environ.get("VOLTATORCH_VERSION", "2.15.0+ku129.volta")
+    assert str(torch.__version__) in (version, version+".kv135")
     assert torch.version.git_version == PIN and torch.version.cuda == "12.9"
     assert torch.cuda.is_available() and torch.backends.cudnn.is_available()
     assert torch.backends.cudnn.version() == 91002
-    assert {"sm_70","sm_75"} <= set(torch.cuda.get_arch_list())
+    required = {"sm_70","sm_75"}
+    if os.environ.get("VOLTATORCH_TARGETS") == "all":
+        required.update({"sm_80","sm_86","sm_87"})
+    assert required <= set(torch.cuda.get_arch_list())
     assert torch.distributed.is_available() and torch.distributed.is_nccl_available()
     assert torch.cuda.nccl.version()[:3] == (2,30,7)
 
@@ -227,7 +231,7 @@ def main():
     for i in range(torch.cuda.device_count()):
         dev = torch.device("cuda",i)
         sm = torch.cuda.get_device_capability(i)
-        if sm not in ((7,0),(7,5)):
+        if sm not in ((7,0),(7,5),(8,0),(8,6),(8,7)):
             continue
         found.add(sm)
         with torch.cuda.device(i):
@@ -240,7 +244,7 @@ def main():
             tensor_cores(dev)
             train(dev)
             torch.cuda.synchronize(i)
-    assert found and (not args.both or found=={(7,0),(7,5)})
+    assert found and (not args.both or {(7,0),(7,5)} <= found)
     loaded()
     print("PASS source build verification")
 

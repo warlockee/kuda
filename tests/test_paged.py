@@ -139,11 +139,19 @@ def test_page_bounds_and_sharing(device):
             kuda.paged_attention(q, k, v, table, bad, lengths)
 
 
-@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize(
+    "device,dtype",
+    [
+        (dev, dtype)
+        for dev in devices
+        for dtype in [torch.half, torch.bfloat16]
+        if dtype == torch.half or torch.cuda.get_device_capability(dev)[0] == 8
+    ],
+)
 @pytest.mark.parametrize("splits", [1, 5, 32])
-def test_paged_graph(device, splits):
+def test_paged_graph(device, dtype, splits):
     with torch.cuda.device(device), torch.cuda.stream(torch.cuda.Stream(device=device)):
-        q = torch.randn(2, 2, 64, dtype=torch.float16, device=device)
+        q = torch.randn(2, 2, 64, dtype=dtype, device=device)
         k, v = torch.zeros(2, 3, 16, 2, 64, device=device, dtype=q.dtype)
         table = torch.tensor([[0], [1]], dtype=torch.int32, device=device)
         starts = torch.arange(3, dtype=torch.int32, device=device)

@@ -4,6 +4,16 @@
 
 **适用范围是有源码的 CUDA C++ 程序与本包提供的 KUDA 算子。** GPU 端可使用 CUDA 13.5.1 头文件、CCCL 3.5 和 libdevice。主机 API 和运行时停留在 CUDA 12.9.2。程序不会宣称驱动支持 CUDA 13，也没有更换 Windows 驱动或 WSL 中的系统工具链。
 
+## Ampere 编译目标
+
+`kvcc --arch=sm_80`、`--arch=sm_86` 和 `--arch=sm_87` 分别生成单一 Ampere 目标。`--arch=ampere` 生成包含这三个目标的主机程序，`--arch=all` 还会加入 sm_70 和 sm_75。`--arch=both` 保留原来的双卡语义，未指定架构时默认 sm_70。单个 cubin 或 PTX 文件一次只能指定一个目标。五种机器码均经过离线检查，硬件实测为 TITAN V 和 RTX 2080。
+
+```bash
+kvcc -O3 --arch=all "$KUDA_HOME/examples/saxpy.cu" -o saxpy
+"$KUDA_HOME/toolchain/12.9.2/bin/cuobjdump" --list-elf saxpy
+kuda-check --all --full
+```
+
 ## 直接在本机使用
 
 在 PowerShell 运行以下命令，以安装工具包的 Linux 用户进入 Ubuntu。
@@ -66,7 +76,7 @@ nvcc-volta -std=c++20 -O3 "$KUDA_HOME/examples/saxpy.cu" -o saxpy12
 ## 使用 KUDA 库
 
 - `include/kuda.h` 沿用上游头文件，`lib/libkuda.so` 实现其 60 个 `ku*` 导出。它通过 WSL 提供的 `libcuda.so.1` 执行真实 GPU 调用。上下文遵守 NVIDIA 驱动的线程规则，错误消息沿用 NVIDIA 名称。`kuGraphAddKernelNode` 仅支持 `extra == NULL`。
-- `share/ops.sm_70.cubin` 和 `share/ops.sm_75.cubin` 各有 86 个入口。`src/ops.txt` 是入口清单，`share/ops.json` 由 PTX 参数表生成。`ops/` 保存 52 个 CUDA 源文件。调度参数、数据排布和尺寸约束见各内核源码，以及 `tests/numerics.py`、`tests/quant.py` 和 `tests/cross.py` 的示例。
+- `share/ops.sm_XX.cubin` 分别覆盖 70、75、80、86、87，每个文件有 86 个入口。`src/ops.txt` 是入口清单，`share/ops.json` 由 PTX 参数表生成。`ops/` 保存 52 个 CUDA 源文件。调度参数、数据排布和尺寸约束见各内核源码，以及 `tests/numerics.py`、`tests/quant.py` 和 `tests/cross.py` 的示例。
 - `python/kuda_volta.py` 使用 Python 标准库。`Session` 在当前线程持有独立上下文，退出 `with` 后释放该上下文占用的资源。`run` 会校验参数个数和类型，缓冲区长度、内核的形状及对齐要求由调用方保证。只加载可信的模块。
 - C/C++ 调用范例见 `tests/driver.cpp`。使用 `-I"$KUDA_HOME/include" -L"$KUDA_HOME/lib" -Wl,-rpath,"$KUDA_HOME/lib" -lkuda`。上游 `kuda.h` 与 NVIDIA `cuda.h` 重用了类型名，应用应分别放在不同的编译单元中。
 

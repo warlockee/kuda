@@ -1,11 +1,13 @@
-# Bash configuration used only by the optional local Windows launcher.
+# Bash configuration used only by an optional local launcher.
 if [[ -r "$HOME/.bashrc" ]]; then
     source "$HOME/.bashrc"
 fi
-if ! source "$HOME/.local/opt/pytorch-volta-2.15.0/env.sh"; then
-    printf '%s\n' 'Unable to activate PyTorch Volta.' >&2
+_kuda_prefix="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
+if ! source "$_kuda_prefix/env.sh"; then
+    printf '%s\n' 'Unable to activate the KUDA PyTorch environment.' >&2
     exit 1
 fi
-PS1='(PyTorch Volta) \u@\h:\w\$ '
-printf '%s\n' 'PyTorch Volta shell | python = both GPUs | titan-python = TITAN V only'
+unset _kuda_prefix
+PS1='(KUDA PyTorch) \u@\h:\w\$ '
+printf 'PyTorch %s | targets %s | titan-python selects TITAN V only\n' "$VOLTATORCH_VERSION" "$TORCH_CUDA_ARCH_LIST"
 printf '%s\n' 'Run the training check with  python "$VOLTATORCH_HOME/tests/smoke.py"'

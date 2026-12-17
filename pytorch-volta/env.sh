@@ -1,9 +1,11 @@
 # Source from Bash inside Ubuntu. Applies only to the current shell.
 export VOLTATORCH_HOME="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd -P)"
 export CUDA_HOME="$VOLTATORCH_HOME/cuda" CUDA_PATH="$VOLTATORCH_HOME/cuda"
-export TORCH_CUDA_ARCH_LIST='7.0;7.5' PYTHONNOUSERSITE=1
-source "$HOME/.local/opt/kuda-volta/env.sh"
+source "$VOLTATORCH_HOME/targets.sh" || return $?
+export PYTHONNOUSERSITE=1
+# Activating another venv restores its saved PATH. Select the compiler afterwards.
 source "$VOLTATORCH_HOME/venv/bin/activate"
+source "$KUDA_HOME/env.sh"
 _volta_prepend_path() {
     local key="$1" value="$2" old="${!1-}"
     case ":$old:" in

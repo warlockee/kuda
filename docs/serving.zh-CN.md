@@ -1,0 +1,56 @@
+# 在 Volta、Turing 和 Ampere 上运行 KUDA
+
+[英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md)
+
+Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)。下文的 vLLM 插件和 FlashAttention 接口依赖现代 PyTorch 环境。
+
+## 先看自己的显卡
+
+| 架构 | GPU 路径 | 已验证的范围 |
+| --- | --- | --- |
+| Volta `sm_70` | FP16 注意力与 KV，FP32 累加 | TITAN V 上跑通 Qwen2.5-7B、官方 vLLM 0.19.1 和 1Cat-vLLM 1.6.1 |
+| Turing `sm_75` | FP16 注意力与 KV，FP32 累加 | RTX 2080 上跑通并发聊天、流式响应、分块预填充和共享前缀 |
+| Ampere `sm_80/86/87` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | NVCC 和 kvcc 已离线编译，检查了机器码。尚无 Ampere 实机数值或吞吐结果。`sm_87` 仅覆盖设备代码，未测试 Jetson 主机环境 |
+
+KUDA 提供常用的 FlashAttention 2 和 3 Python 调用，包括稠密、变长、GQA、缓存追加、RoPE 和部分反向传播。用 `from kuda import flash_attn as fa2, flash_attn_3 as fa3` 显式导入。[上游 FlashAttention-3](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) 依赖 Hopper 硬件。这里使用 KUDA 自己的实现。FP8、dropout、局部窗口、ALiBi、softcap 和专用调度参数均未覆盖。
+
+## 启动本地服务
+
+在仓库根目录使用 Linux x86-64、Python 3.12、GCC 和 CUDA 12.9 开发工具。为 vLLM 单独创建环境，避免与独立推理、语音和图像示例的 Transformers 4 依赖冲突。选择对应的 GPU 序号。下载脚本会联网获取固定版本的模型，已有本地权重可以跳过。
+
+```bash
+python3.12 -m venv ~/venvs/kuda-vllm
+source ~/venvs/kuda-vllm/bin/activate
+python -m pip install 'vllm==0.19.1' 'transformers==5.5.4' 'gguf==0.19.0' pytest
+python -m pip install --no-deps .
+export CUDA_VISIBLE_DEVICES=0
+python -m kuda.build --compiler nvcc --arch native
+python -m kuda.doctor
+python examples/fetch_inputs.py qwen7awq
+python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ --trace
+```
+
+另开终端发送请求。服务只监听本机，按 Ctrl+C 停止。它不会自动随系统启动。
+
+```bash
+curl -sS --noproxy '*' http://127.0.0.1:8000/v1/chat/completions \
+  -H 'Content-Type: application/json' \
+  -d '{"model":"kuda","messages":[{"role":"user","content":"请用一句话解释什么是前缀缓存。"}],"temperature":0,"max_tokens":64}'
+```
+
+- 默认上下文 2,048 个 token，最多四路并发，占用预算为显存的 80%。`--memory` 可以下调预算。`--eager` 关闭 CUDA Graph。`--prefix-cache --chunk 32` 启用共享前缀，每步预填充预算为 32 个 token。
+- AWQ GEMM 和连续分组的 GPTQ INT4 自动启用 KUDA 投影，使用 FP16 激活。GPTQ 排序分组、AWQ GEMV、分片权重和量化输出头尚未支持。7B 的全 FP16 权重已超过 12 GB。
+- 对 Qwen2/2.5 GGUF，先用 `python -m kuda.normalize_gguf original.gguf normalized.gguf` 单独生成形状规范化的文件，保留原件。启动 `python -m kuda.serve normalized.gguf --tokenizer models/Qwen2.5-7B-Instruct --gguf-projections --trace`。去掉 `--gguf-projections` 可以只换注意力后端。
+- vLLM 负责排队、连续批处理和缓存页分配。KUDA 负责写入 KV、分块预填充、解码和可选的低比特投影。当前限单 GPU、全局因果自注意力和 32/64/80/96/128 维注意力头。vLLM 0.35.0 仅做过 CPU 侧接口检查。
+
+## 在 Ampere 实机验收
+
+```bash
+python -m kuda.doctor --require ampere
+KUDA_TEST_CUDA=1 python -m pytest -q integration/test_vllm.py
+python examples/fetch_inputs.py qwen05b
+python integration/check_prefix.py models/Qwen2.5-0.5B-Instruct --dtype bfloat16
+python integration/check_server.py models/Qwen2.5-0.5B-Instruct --dtype bfloat16
+```
+
+第一步必须检测到真实的 Ampere GPU。后两步使用未量化模型，分别检查冷启动与共享前缀的逐 token 一致性，以及四路并发的普通和流式响应。请在汇报结果时注明 GPU、驱动、PyTorch、引擎版本和所用编译器。

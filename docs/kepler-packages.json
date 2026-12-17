@@ -1,0 +1,61 @@
+{
+  "packages": [
+    {
+      "name": "cuda-cuobjdump-10-2",
+      "version": "10.2.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-cuobjdump-10-2_10.2.89-1_amd64.deb",
+      "bytes": 88516,
+      "sha256": "cac1735363c20460400b9896b0e9f324858d0829910aeb0bb743bd8ad005b8cf"
+    },
+    {
+      "name": "cuda-cuobjdump-11-8",
+      "version": "11.8.86-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-cuobjdump-11-8_11.8.86-1_amd64.deb",
+      "bytes": 164562,
+      "sha256": "e7c8fbfd2d0f515ddf9b98aac9ac43da9c126ee3d0ab9f14789e86f4cd654655"
+    },
+    {
+      "name": "cuda-nvcc-10-2",
+      "version": "10.2.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvcc-10-2_10.2.89-1_amd64.deb",
+      "bytes": 37443924,
+      "sha256": "15889be8f16e85eb57133b901c56f55714ddb6124091b0636d866dea741104b7"
+    },
+    {
+      "name": "cuda-nvcc-11-8",
+      "version": "11.8.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvcc-11-8_11.8.89-1_amd64.deb",
+      "bytes": 43522508,
+      "sha256": "f72fcab60e94ae2ffbf7c24bedde5329fd7f3ca8fd07b6a5e92fd85759ecabdf"
+    },
+    {
+      "name": "cuda-nvdisasm-10-2",
+      "version": "10.2.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvdisasm-10-2_10.2.89-1_amd64.deb",
+      "bytes": 22216112,
+      "sha256": "d7bf9b5506ca030b71c6f1e612e4063609d0f8940aa43644d07942bebda647e9"
+    },
+    {
+      "name": "cuda-nvdisasm-11-8",
+      "version": "11.8.86-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvdisasm-11-8_11.8.86-1_amd64.deb",
+      "bytes": 50770442,
+      "sha256": "81989cf87650ae3126693309f831fbe4332d415a5dc63c25ebb149eed562af70"
+    },
+    {
+      "name": "cuda-nvrtc-10-2",
+      "version": "10.2.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvrtc-10-2_10.2.89-1_amd64.deb",
+      "bytes": 6413000,
+      "sha256": "adfdaecdbd5a3fdf5490c618be05187dc8c2c56b9203d4ad8c3e74ba98e22a79"
+    },
+    {
+      "name": "cuda-nvrtc-11-8",
+      "version": "11.8.89-1",
+      "url": "https://developer.download.nvidia.com/compute/cuda/repos/ubuntu1804/x86_64/cuda-nvrtc-11-8_11.8.89-1_amd64.deb",
+      "bytes": 16443616,
+      "sha256": "6f083fcd63b7f8ef7478bfb7b8aba938d8ca0b5684d610df1243302b12a54f06"
+    }
+  ],
+  "signer": "EB693B3035CD5710E231E123A4B469963BF863CC"
+}

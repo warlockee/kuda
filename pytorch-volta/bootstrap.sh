@@ -3,9 +3,8 @@
 set -euo pipefail
 export B="$(cd "$(dirname "$0")" && pwd -P)"
 cd "$B"
-export P="$HOME/.local/opt/pytorch-volta-2.15.0"
+source "$B/targets.sh"
 export GIT_TERMINAL_PROMPT=0 PYTHONNOUSERSITE=1 PIP_DISABLE_PIP_VERSION_CHECK=1
-export KUDA_HOME="$HOME/.local/opt/kuda-volta"
 unset PYTHONPATH
 test -x "$KUDA_HOME/bin/kvcc" || { echo 'Install KUDA-Volta 1.0 first.' >&2; exit 1; }
 [[ "$(uname -m)" = x86_64 ]]

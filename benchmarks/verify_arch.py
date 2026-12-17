@@ -56,8 +56,9 @@ def attention_check(sm, entries):
     forward = {}
     for tag in ["f16", "bf16"] if sm in AMPERE else ["f16"]:
         prefix = "attn_bf16" if tag == "bf16" else "attn"
-        expected.add(prefix + "_delta")
+        expected.update((prefix + "_delta", "paged_merge_" + tag))
         for width in DIMS:
+            expected.add(f"paged_split_{tag}_{width}")
             expected.update(
                 (f"{prefix}_dq_{width}", f"{prefix}_dkv_{width}", f"paged_decode_{tag}_{width}")
             )

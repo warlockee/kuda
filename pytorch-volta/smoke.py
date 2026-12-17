@@ -8,7 +8,7 @@ print("torch",torch.__version__, "CUDA",torch.version.cuda, "cuDNN",torch.backen
 torch.manual_seed(123)
 count = 0
 for i in range(torch.cuda.device_count()):
-    if torch.cuda.get_device_capability(i) not in [(7,0),(7,5)]:
+    if torch.cuda.get_device_capability(i) not in [(7,0),(7,5),(8,0),(8,6),(8,7)]:
         continue
     dev = torch.device("cuda",i)
     x = torch.randn(128,64,device=dev)

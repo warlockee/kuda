@@ -10,6 +10,7 @@ Run the following commands inside the checkout, in an environment with the `mode
 | --- | --- |
 | `qwen3tokenizer`, `qwen3q4`, `qwen3q6` | Tokenizer from Qwen3-8B and single-file Q4_K_M or Q6_K from the official GGUF repository |
 | `qwen05b`, `qwen7b`, `qwen3small` | Qwen2.5-0.5B-Instruct, Qwen2.5-7B-Instruct and Qwen3-0.6B safetensors |
+| `qwen7awq`, `qwen7gptq` | Qwen2.5-7B-Instruct AWQ GEMM and GPTQ INT4, group size 128 |
 | `tinyllama` | TinyLlama-1.1B-Chat-v1.0 |
 | `asr`, `tts`, `vision` | Whisper small, MMS-TTS English, ViT base patch16 at 224 pixels |
 | `samples` | Two short speech samples and a COCO image. Each file is checked against a SHA-256 digest. |
