@@ -1,0 +1,126 @@
+"""Model-scoped KUDA methods for Qwen2/2.5 GGUF weights in vLLM V1.
+
+The normal GGUF loader resolves names and records fused projection shards.
+Repack raw bytes once after loading, keeping heterogeneous shards separate.
+"""
+
+import copy
+import os
+from math import prod
+
+import torch
+from gguf import GGMLQuantizationType
+from vllm.model_executor.layers.quantization.gguf import (
+    GGUFConfig,
+    GGUFEmbeddingMethod,
+    GGUFLinearMethod,
+)
+from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM
+
+from .gguf import repack
+from .quant import PackedWeight, _mixed_qkv, concatenate
+
+_seen = set()
+
+
+def _loaded_weights(layer):
+    packed = layer.qweight
+    n, k = packed.tensor_shape
+    types = layer.qweight_type
+    shards = packed.shard_id_map
+    if shards:
+        order = ("q", "k", "v") if "q" in shards else tuple(sorted(shards))
+        if set(order) != set(shards):
+            raise ValueError("Expected Q, K and V in the fused projection")
+        raw = [
+            (packed.data_container[shards[name]], types.shard_weight_type[name]) for name in order
+        ]
+    else:
+        raw = [(packed, types.weight_type)]
+    weights = []
+    for chunk, code in raw:
+        kind = GGMLQuantizationType(int(code)).name
+        weights.append(repack(chunk.to(types.device), kind, chunk.size(0), k))
+    if sum(w.n for w in weights) != n:
+        raise ValueError(f"Expected {n} loaded GGUF rows")
+    if len(weights) > 1 and len({w.format for w in weights}) == 1:
+        weights = [concatenate(*weights)]
+    return weights
+
+
+class _PackedMethod:
+    def process_weights_after_loading(self, layer):
+        weights = _loaded_weights(layer)
+        self.formats = tuple(w.format for w in weights)
+        self.input_size = weights[0].k
+        self.trace = os.environ.get("KUDA_VLLM_TRACE") == "1"
+        del layer.qweight, layer.qweight_type
+        for i, w in enumerate(weights):
+            layer.register_parameter(
+                f"kuda_codes_{i}", torch.nn.Parameter(w.codes, requires_grad=False)
+            )
+            layer.register_parameter(
+                f"kuda_scales_{i}", torch.nn.Parameter(w.scales, requires_grad=False)
+            )
+
+    def _parts(self, layer):
+        return [
+            PackedWeight(
+                getattr(layer, f"kuda_codes_{i}"),
+                getattr(layer, f"kuda_scales_{i}"),
+                fmt,
+                self.input_size,
+            )
+            for i, fmt in enumerate(self.formats)
+        ]
+
+    def apply(self, layer, x, bias=None):
+        weights = self._parts(layer)
+        if len(weights) == 1:
+            out = weights[0](x, bias)
+        elif self.formats == (42, 42, 62) and 1 <= prod(x.shape[:-1]) <= 4:
+            out = _mixed_qkv(x, weights, bias.float() if bias is not None else None)
+        else:
+            pieces = (None,) * len(weights) if bias is None else bias.split([w.n for w in weights])
+            out = torch.cat([w(x, b) for w, b in zip(weights, pieces)], dim=-1)
+        if self.trace and self.formats not in _seen:
+            _seen.add(self.formats)
+            print(f"KUDA GGUF projection executed, formats={self.formats}", flush=True)
+        return out
+
+
+class _Projection(_PackedMethod, GGUFLinearMethod):
+    pass
+
+
+class _Embedding(_PackedMethod, GGUFEmbeddingMethod):
+    def embedding(self, layer, x):
+        (weight,) = self._parts(layer)
+        return weight.gather(x)
+
+
+class _Config(GGUFConfig):
+    def get_quant_method(self, layer, prefix):
+        default = super().get_quant_method(layer, prefix)
+        if isinstance(default, GGUFEmbeddingMethod):
+            return _Embedding(self)
+        if isinstance(default, GGUFLinearMethod):
+            return _Projection(self)
+        return default
+
+
+class KudaQwen2ForCausalLM(Qwen2ForCausalLM):
+    def __init__(self, *, vllm_config, prefix=""):
+        config = copy.copy(vllm_config)
+        base = config.quant_config
+        if (
+            not isinstance(base, GGUFConfig)
+            or config.model_config.dtype != torch.half
+            or config.parallel_config.tensor_parallel_size != 1
+            or config.parallel_config.pipeline_parallel_size != 1
+            or config.model_config.hf_config.model_type != "qwen2"
+        ):
+            raise ValueError("Expected single GPU, dense Qwen2/2.5 GGUF and FP16 activations")
+        config.quant_config = _Config(unquantized_modules=list(base.unquantized_modules))
+        config.quant_config.packed_modules_mapping = self.packed_modules_mapping
+        super().__init__(vllm_config=config, prefix=prefix)

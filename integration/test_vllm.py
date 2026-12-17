@@ -75,7 +75,11 @@ def test_decoder_contract():
     out = torch.empty_like(q)
     assert impl.forward(None, q, None, None, None, None, out) is out
     assert not out.any()
-    for args in ({"sliding_window": 256}, {"kv_cache_dtype": "fp8"}, {"alibi_slopes": [1.0]}):
+    for args in (
+        {"sliding_window": 256},
+        {"kv_cache_dtype": "fp8"},
+        {"alibi_slopes": [1.0]},
+    ):
         with pytest.raises(NotImplementedError):
             KudaImpl(4, 64, 0.125, 2, **args)
 
@@ -93,6 +97,8 @@ def test_cache_and_attention(mode, width):
         shape = (5, 2, 16, 2, width) if mode == "interleaved" else (5, 2, 16, 2 * width)
         cache = torch.zeros(shape, device=device, dtype=dtype)
         table = torch.tensor([[3, 1], [4, 0]], dtype=torch.int32, device=device)
+        # Leave the tail unassigned. The final decode uses the split schedule.
+        table = torch.nn.functional.pad(table, (0, 62), value=-1)
         q = torch.randn(35, 6, width, device=device, dtype=dtype)
         k, v = torch.randn(2, 35, 2, width, device=device, dtype=dtype)
         for start, lengths, seqs in [(0, [18, 15], [18, 15]), (33, [1, 1], [19, 16])]:
@@ -154,3 +160,52 @@ def test_int4_plugin(method):
     for bad in [{"bits": 8}, {"group_size": 0}, {"group_size": 40}]:
         with pytest.raises(ValueError):
             cls.from_config({**config, **bad})
+
+
+@pytest.mark.skipif(os.environ.get("KUDA_TEST_CUDA") != "1", reason="set KUDA_TEST_CUDA=1")
+@pytest.mark.parametrize("qkv", [True, False])
+def test_gguf_shard_order(qkv):
+    # Deliberately load shards out of order, as a sharded state dict can do.
+    import gguf
+    import numpy as np
+
+    from kuda.gguf import BLOCKS
+    from kuda.vllm_gguf import _PackedMethod
+
+    rng = np.random.default_rng(223)
+    k = 256
+    widths = {"q": 32, "k": 16, "v": 16} if qkv else {0: 32, 1: 32}
+    kinds = {}
+    data = {}
+    dense = []
+    for name, n in widths.items():
+        fmt = "Q6_K" if name == "v" else "Q4_K"
+        _, block, size = BLOCKS[fmt]
+        raw = rng.integers(0, 256, (n * k // block, size), dtype=np.uint8)
+        for pos in [208] if fmt == "Q6_K" else [0, 2]:
+            raw[:, pos : pos + 2] = (
+                rng.uniform(-0.0003, 0.0003, (len(raw), 1)).astype("<f2").view(np.uint8)
+            )
+        kinds[name] = getattr(gguf.GGMLQuantizationType, fmt)
+        data[name] = torch.from_numpy(raw.reshape(n, -1))
+        dense.append(torch.from_numpy(gguf.quants.dequantize(raw, kinds[name]).reshape(n, k)))
+    layer = torch.nn.Module()
+    meta = layer.qweight_type = torch.nn.Parameter(
+        torch.zeros(1, device="cuda"), requires_grad=False
+    )
+    meta.shard_weight_type = kinds
+    parts = layer.qweight = torch.nn.Parameter(torch.empty(0), requires_grad=False)
+    parts.tensor_shape = (sum(widths.values()), k)
+    parts.shard_id_map = {name: i for i, name in enumerate(reversed(widths))}
+    parts.data_container = [data[name] for name in reversed(widths)]
+    method = _PackedMethod()
+    method.process_weights_after_loading(layer)
+    assert method.formats == ((42, 42, 62) if qkv else (42,))
+    assert not hasattr(layer, "qweight")
+    reference = torch.cat(dense).cuda().half().float()
+    x = torch.randn(9, k, device="cuda", dtype=torch.float16)
+    bias = torch.randn(reference.size(0), device="cuda", dtype=torch.float16)
+    for m in (1, 4, 9):
+        out = method.apply(layer, x[:m], bias)
+        expected = x[:m].float() @ reference.T + bias.float()
+        torch.testing.assert_close(out.float(), expected, rtol=0.002, atol=0.005)

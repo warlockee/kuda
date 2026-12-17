@@ -369,12 +369,19 @@ ENTRY void cache_write(const H* k, const H* v, H* keys, H* values, const long lo
     }
 }
 
-template<int D, class T>
+template<int D, bool Split=false, class T>
 KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageMap map,
-                   int row, int end, int heads, int groups, float scale, float (&state)[8][D+2]) {
+                   int row, int end, int heads, int groups, float scale, float (&state)[8][D+2],
+                   float *parts=nullptr, int splits=1) {
     const int tid=threadIdx.x, lane=tid&31, warp=tid/32;
     const int h=blockIdx.y, b=blockIdx.z, g=h/(heads/groups);
     const Size dest=Size(row)*heads+h;
+    const int partition=Split ? blockIdx.x%splits : 0;
+    const Size slot=(dest*splits+partition)*(D+2);
+    if constexpr(Split) {
+        // Scratch starts at zero. A zero denominator marks an empty shard.
+        if(8*partition>=end)return;
+    }
     constexpr int R=(D+31)/32;
     float qr[R], sums[R]={};
     #pragma unroll
@@ -384,7 +391,7 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
     }
     float maximum=-CUDART_INF_F,den=0.f;
     bool bad=false;
-    for(int idx=warp;idx<end;idx+=8) {
+    for(int idx=8*partition+warp;idx<end;idx+=8*splits) {
         int block=map.physical(b,idx);
         if(unsigned(block)>=unsigned(map.count)){bad=true;break;}
         Size off=map.address(block,idx,g);
@@ -407,7 +414,10 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
     #pragma unroll
     for(int i=0;i<R;i++)if(lane+32*i<D)state[warp][lane+32*i]=sums[i];
     if(!lane){state[warp][D]=maximum;state[warp][D+1]=den;}
-    if(__syncthreads_or(bad))return;
+    if(__syncthreads_or(bad)) {
+        if constexpr(Split) if(!tid)parts[slot+D+1]=-1.f;
+        return;
+    }
     if(tid<D) {
         float m=-CUDART_INF_F;
         #pragma unroll
@@ -419,8 +429,41 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
             z=fmaf(a,state[w][D+1],z);
             sum=fmaf(a,state[w][tid],sum);
         }
-        out[dest*D+tid]=round16<T>(sum/z);
-        if(lse && !tid)lse[dest]=m+logf(z);
+        if constexpr(Split) {
+            parts[slot+tid]=sum;
+            if(!tid){parts[slot+D]=m;parts[slot+D+1]=z;}
+        } else {
+            out[dest*D+tid]=round16<T>(sum/z);
+            if(lse && !tid)lse[dest]=m+logf(z);
+        }
+    }
+}
+
+// Reduce independent online-softmax states. Empty partitions (including
+// graph padding) must not perturb the maximum even if all logits are negative.
+template<class T>
+KD void paged_merge(const float* parts,T* out,float* lse,int splits,int d) {
+    int j=threadIdx.x;
+    if(j>=d)return;
+    Size row=Size(blockIdx.x)*gridDim.y+blockIdx.y;
+    parts+=row*splits*(d+2);
+    float maximum=-CUDART_INF_F;
+    for(int i=0;i<splits;i++) {
+        const float* p=parts+i*(d+2);
+        if(p[d+1]<0.f)return; // a shard encountered an out-of-range physical page
+        if(p[d+1]>0.f)maximum=fmaxf(maximum,p[d]);
+    }
+    float sum=0.f,den=0.f;
+    for(int i=0;i<splits;i++) {
+        const float* p=parts+i*(d+2);
+        if(p[d+1]==0.f)continue;
+        float a=__expf(p[d]-maximum);
+        sum=fmaf(a,p[j],sum);
+        den=fmaf(a,p[d+1],den);
+    }
+    if(den>0.f) {
+        out[row*d+j]=round16<T>(sum/den);
+        if(!j && lse)lse[row]=maximum+logf(den);
     }
 }
 
@@ -446,8 +489,18 @@ ENTRY void paged_decode_##TAG##_##D(PAGE_ARGS(T)) { \
     if(blockIdx.x>=unsigned(nq))return; \
     __shared__ float state[8][D+2]; \
     paged_step<D>(q,k,v,out,lse,map,first+blockIdx.x,causal?nk-nq+blockIdx.x+1:nk,heads,groups,scale,state); \
+} \
+ENTRY void paged_split_##TAG##_##D(PAGE_ARGS(T),float* parts,int splits) { \
+    PAGE_ROW \
+    int j=blockIdx.x/splits; \
+    if(j>=nq)return; \
+    __shared__ float state[8][D+2]; \
+    paged_step<D,true>(q,k,v,out,lse,map,first+j,causal?nk-nq+j+1:nk,heads,groups,scale,state,parts,splits); \
 }
 #define PAGE_DIMS(T,TAG) \
+    ENTRY void paged_merge_##TAG(const float* parts,T* out,float* lse,int splits,int d) { \
+        paged_merge(parts,out,lse,splits,d); \
+    } \
     PAGE_KERNELS(32,T,TAG) PAGE_KERNELS(64,T,TAG) PAGE_KERNELS(80,T,TAG) \
     PAGE_KERNELS(96,T,TAG) PAGE_KERNELS(128,T,TAG)
 PAGE_DIMS(H,f16)

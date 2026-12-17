@@ -33,3 +33,22 @@ def test_gguf_server(tmp_path):
     _, cmd, dry = command([str(path), "--tokenizer", str(tmp_path), "--eager"])
     assert not dry and "--enforce-eager" in cmd and "--compilation-config" not in cmd
     assert cmd[cmd.index("--tokenizer") + 1] == str(tmp_path.resolve())
+
+    env, cmd, _ = command([str(path), "--tokenizer", str(tmp_path), "--gguf-projections"])
+    assert env["KUDA_VLLM_GGUF"] == "1"
+    assert json.loads(cmd[cmd.index("--hf-overrides") + 1]) == {
+        "architectures": ["KudaQwen2ForCausalLM"]
+    }
+
+
+def test_chunk_and_prefix_options(tmp_path):
+    (tmp_path / "config.json").write_text("{}")
+    _, args, _ = command([str(tmp_path), "--context", "320"])
+    assert "--no-enable-prefix-caching" in args
+    assert args[args.index("--max-num-batched-tokens") + 1] == "320"
+    _, args, _ = command([str(tmp_path), "--prefix-cache", "--chunk", "32"])
+    assert "--enable-prefix-caching" in args and "--no-enable-prefix-caching" not in args
+    assert args[args.index("--max-num-batched-tokens") + 1] == "32"
+    for n in ("-1", "0", "3"):
+        with pytest.raises(SystemExit):
+            command([str(tmp_path), "--chunk", n])

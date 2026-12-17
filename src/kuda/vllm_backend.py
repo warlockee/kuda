@@ -14,7 +14,7 @@ from vllm.v1.attention.backend import (
 
 from ._arch import AMPERE, SUPPORTED
 from .attention import DIMS
-from .paged import cache_write, paged_attention
+from .paged import _scheduled_attention
 
 
 class KudaBackend(AttentionBackend):
@@ -158,18 +158,19 @@ class KudaImpl(AttentionImpl):
         if not n:
             return output.zero_()
         slots = meta.slot_mapping[:n]
-        cache_write(key[: len(slots)], value[: len(slots)], k, v, slots, validate=False)
         b = meta.num_reqs
-        result = paged_attention(
+        result = _scheduled_attention(
             query[:n],
+            key[: len(slots)],
+            value[: len(slots)],
             k,
             v,
+            slots,
             meta.block_table_tensor[:b],
             meta.query_start_loc[: b + 1],
             meta.seq_lens[:b],
-            max_query_len=meta.max_query_len,
-            scale=self.scale,
-            validate=False,
+            meta.max_query_len,
+            self.scale,
         )
         if self.trace:
             tag = "decode" if meta.max_query_len <= 4 else "prefill"

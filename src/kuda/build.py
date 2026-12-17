@@ -10,7 +10,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from ._arch import parse_archs
+from ._arch import SUPPORTED, parse_archs
 from ._paths import CACHE, SRC, bridge_path, bridge_sources, target
 
 
@@ -40,6 +40,7 @@ def enable_bridge(work):
             "-isystem",
             str(include),
             str(source),
+            str(SRC / "paged_launch.c"),
             "-L/usr/lib/wsl/lib",
             "-Wl,-z,defs,-soname,libkuda.so",
             "-l:libcuda.so.1",
@@ -51,13 +52,34 @@ def enable_bridge(work):
     built.replace(bridge_path())
 
 
+def native_archs():
+    """Discover GPU targets only when requested. Offline builds need no torch."""
+    try:
+        import torch
+    except ImportError as exc:
+        raise ValueError(
+            "Native detection requires torch. Specify --arch explicitly to cross-compile."
+        ) from exc
+    targets = set()
+    for i in range(torch.cuda.device_count()):
+        major, minor = torch.cuda.get_device_capability(i)
+        sm = 10 * major + minor
+        if sm in SUPPORTED:
+            targets.add(sm)
+        else:
+            print(f"Skip unsupported CUDA device {i} (sm_{sm})")
+    if not targets:
+        raise ValueError(f"No visible CUDA devices matching {SUPPORTED}")
+    return sorted(targets)
+
+
 def main():
     names = sorted(x.stem for x in SRC.glob("*.cu"))
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument(
         "--arch",
         default="70",
-        help="Comma-separated native targets, for example 70,75,80,86,87, ampere or all",
+        help="Choose a target list (70,75,80,86,87), ampere, all or native for visible GPUs",
     )
     p.add_argument("--compiler", choices=["nvcc", "nvcc-volta", "kvcc"], default=None)
     p.add_argument("--jobs", type=int, default=2)
@@ -66,7 +88,7 @@ def main():
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
     try:
-        sms = parse_archs(args.arch)
+        sms = native_archs() if args.arch == "native" else parse_archs(args.arch)
     except ValueError as exc:
         p.error(str(exc))
     compiler = args.compiler or ("nvcc-volta" if shutil.which("nvcc-volta") else "nvcc")

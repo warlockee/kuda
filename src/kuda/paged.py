@@ -10,7 +10,7 @@ import math
 import torch
 
 from ._arch import AMPERE, SUPPORTED
-from ._driver import capability, launch
+from ._driver import capability, launch, launch_paged
 from .attention import DIMS, _aligned
 
 _INT_MAX = (1 << 31) - 1
@@ -90,6 +90,22 @@ def _source(t, cache, g, d):
     return t
 
 
+def _prepare_write(key, value, key_cache, value_cache, slot_mapping, g, d):
+    slots = _indices(slot_mapping, 1, key_cache.device, "slot_mapping", wide=True).long()
+    k = _source(key, key_cache, g, d)
+    v = _source(value, value_cache, g, d)
+    n = slots.numel()
+    if n != len(k) or n != len(v) or n > _INT_MAX:
+        raise ValueError("One slot per K/V pair required")
+    if any(
+        t.untyped_storage().data_ptr() == c.untyped_storage().data_ptr()
+        for t in (k, v)
+        for c in (key_cache, value_cache)
+    ):
+        raise ValueError("Cache write source must not alias its destination")
+    return k, v, slots
+
+
 def cache_write(key, value, key_cache, value_cache, slot_mapping, *, validate=True):
     """Scatter K/V into unique physical slots. -1 means skip a padded token.
 
@@ -97,20 +113,10 @@ def cache_write(key, value, key_cache, value_cache, slot_mapping, *, validate=Tr
     disable it for scheduler-owned, prevalidated metadata or CUDA graph capture.
     """
     blocks, size, g, d = _cache(key_cache, value_cache)
-    slots = _indices(slot_mapping, 1, key_cache.device, "slot_mapping", wide=True).long()
-    k = _source(key, key_cache, g, d)
-    v = _source(value, value_cache, g, d)
-    n = slots.numel()
-    if n != len(k) or n != len(v) or n > _INT_MAX:
-        raise ValueError("One slot per K/V pair required")
+    k, v, slots = _prepare_write(key, value, key_cache, value_cache, slot_mapping, g, d)
+    n = len(slots)
     if not n:
         return
-    if any(
-        t.untyped_storage().data_ptr() == c.untyped_storage().data_ptr()
-        for t in (k, v)
-        for c in (key_cache, value_cache)
-    ):
-        raise ValueError("Cache write source must not alias its destination")
     if validate:
         ids = [slot for slot in slots.tolist() if slot != -1]
         if any(i < 0 or i >= blocks * size for i in ids) or len(set(ids)) != len(ids):
@@ -150,28 +156,19 @@ def _validate(starts, lengths, table, n, max_query, size, blocks):
             raise ValueError("Invalid physical page in active cache prefix")
 
 
-def paged_attention(
+def _prepare_read(
     query,
     key_cache,
-    value_cache,
     block_table,
     query_start_loc,
     seq_lens,
-    *,
-    max_query_len=None,
-    scale=None,
-    causal=True,
-    return_lse=False,
-    validate=True,
+    max_query_len,
+    scale,
+    causal,
+    size,
+    g,
+    d,
 ):
-    """Read a batch of [total queries, heads, width] from a paged KV cache.
-
-    seq_lens includes new tokens. Causality is bottom-right aligned per sequence.
-    Noncausal attention can read the whole prefix. LSE has shape [tokens, heads].
-    With validate=False the scheduler supplies monotone starts, valid tables and
-    a max_query_len upper bound. No host data reads are needed in that mode.
-    """
-    blocks, size, g, d = _cache(key_cache, value_cache)
     if (
         query.ndim != 3
         or query.dtype != key_cache.dtype
@@ -184,7 +181,7 @@ def paged_attention(
     ):
         raise ValueError("Invalid query layout, head grouping, dtype or device")
     q = _aligned(query)
-    n, heads, _ = q.shape
+    n = len(q)
     table = _indices(block_table, 2, q.device, "block_table")
     starts = _indices(query_start_loc, 1, q.device, "query_start_loc")
     lengths = _indices(seq_lens, 1, q.device, "seq_lens")
@@ -202,6 +199,117 @@ def paged_attention(
         raise ValueError("Expected a positive max_query_len upper bound")
     if not isinstance(causal, bool) or not math.isfinite(factor) or abs(factor) > 1e10:
         raise ValueError("Invalid causality or scale")
+    return q, table, starts, lengths, bound, factor
+
+
+def _plan(q, bound, capacity, splits=None):
+    n, heads, d = q.shape
+    if splits is None:
+        # A static upper bound keeps the graph valid as the context grows.
+        # Limit the scratch and CTA count for already wide batches.
+        splits = 1
+        if bound <= 4 and n * heads <= 64 and capacity >= 768:
+            splits = min(16, (capacity + 127) // 128)
+    if type(splits) is not int or not 1 <= splits <= 32 or (bound > 4 and splits != 1):
+        raise ValueError("Use 1..32 splits for short decode or 1 for prefill")
+    if splits > 1:
+        parts = torch.zeros((n, heads, splits, d + 2), device=q.device, dtype=torch.float32)
+        return "split", bound * splits, 256, parts
+    if bound <= 4:
+        return "decode", bound, 256, None
+    return "prefill", (bound + 63) // 64, 128, None
+
+
+def _scheduled_attention(
+    query, key, value, keys, values, slots, table, starts, lengths, bound, scale
+):
+    """Checked tensor geometry with lengths and page assignments owned by the engine."""
+    blocks, size, g, d = _cache(keys, values)
+    k, v, slots = _prepare_write(key, value, keys, values, slots, g, d)
+    q, table, starts, lengths, bound, factor = _prepare_read(
+        query,
+        keys,
+        table,
+        starts,
+        lengths,
+        bound,
+        scale,
+        True,
+        size,
+        g,
+        d,
+    )
+    n, heads, _ = q.shape
+    batch, width = table.shape
+    out = torch.zeros_like(q)
+    if n:
+        tag = "bf16" if q.dtype == torch.bfloat16 else "f16"
+        path, _, _, parts = _plan(q, bound, width * size)
+        launch_paged(
+            f"paged_{path}_{tag}_{d}",
+            (q, k, v, keys, values, out, slots, table, starts, lengths),
+            (
+                n,
+                len(slots),
+                heads,
+                g,
+                d,
+                batch,
+                width,
+                size,
+                blocks,
+                *keys.stride()[:3],
+                k.stride(0),
+                v.stride(0),
+                bound,
+            ),
+            factor,
+            tag,
+            parts,
+        )
+    return out
+
+
+def paged_attention(
+    query,
+    key_cache,
+    value_cache,
+    block_table,
+    query_start_loc,
+    seq_lens,
+    *,
+    max_query_len=None,
+    scale=None,
+    causal=True,
+    return_lse=False,
+    validate=True,
+    splits=None,
+):
+    """Read a batch of [total queries, heads, width] from a paged KV cache.
+
+    seq_lens includes new tokens. Causality is bottom-right aligned per sequence.
+    Noncausal attention can read the whole prefix. LSE has shape [tokens, heads].
+    With validate=False the scheduler supplies monotone starts, valid tables and
+    a max_query_len upper bound. No host data reads are needed in that mode.
+    Short decode may split long contexts into independent FP32 softmax states.
+    Use splits=1 to disable this or 2..32 for an explicit decode schedule.
+    """
+    blocks, size, g, d = _cache(key_cache, value_cache)
+    q, table, starts, lengths, bound, factor = _prepare_read(
+        query,
+        key_cache,
+        block_table,
+        query_start_loc,
+        seq_lens,
+        max_query_len,
+        scale,
+        causal,
+        size,
+        g,
+        d,
+    )
+    n, heads, _ = q.shape
+    batch, width = table.shape
     if validate:
         _validate(starts, lengths, table, n, bound, size, blocks)
     out = torch.zeros_like(q)
@@ -212,9 +320,7 @@ def paged_attention(
     )
     if n:
         tag = "bf16" if q.dtype == torch.bfloat16 else "f16"
-        path, grid, threads = (
-            ("decode", bound, 256) if bound <= 4 else ("prefill", (bound + 63) // 64, 128)
-        )
+        path, grid, threads, parts = _plan(q, bound, width * size, splits)
         launch(
             "attention",
             f"paged_{path}_{tag}_{d}",
@@ -238,6 +344,15 @@ def paged_attention(
                 *key_cache.stride()[:3],
                 int(causal),
                 factor,
+                *((parts, parts.size(2)) if parts is not None else ()),
             ),
         )
+        if parts is not None:
+            launch(
+                "attention",
+                f"paged_merge_{tag}",
+                (n, heads, 1),
+                128,
+                (parts, out, lse, parts.size(2), d),
+            )
     return (out, lse) if return_lse else out

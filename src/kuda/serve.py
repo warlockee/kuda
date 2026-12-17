@@ -13,10 +13,22 @@ def command(argv):
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path, help="Local Hugging Face directory or rank-normalized GGUF")
     p.add_argument("--tokenizer", type=Path, help="Matching local tokenizer directory for GGUF")
+    p.add_argument(
+        "--gguf-projections",
+        action="store_true",
+        help="Use KUDA to repack and multiply dense Qwen2/2.5 GGUF projections",
+    )
     p.add_argument("--name", default="kuda")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--memory", type=float, default=0.80, help="Fraction of device memory")
     p.add_argument("--context", type=int, default=2048)
+    p.add_argument("--prefix-cache", action="store_true", help="Reuse identical prompt pages")
+    p.add_argument(
+        "--chunk",
+        type=int,
+        default=512,
+        help="Prefill token budget per scheduler step, capped at the context size",
+    )
     p.add_argument("--dtype", choices=("half", "bfloat16"), default="half")
     p.add_argument("--eager", action="store_true", help="Disable CUDA graph replay")
     p.add_argument("--trace", action="store_true", help="Log first kernel use per worker")
@@ -27,16 +39,27 @@ def command(argv):
         not 1 <= a.port <= 65535
         or not 0 < a.memory < 1
         or a.context < 16
+        or a.chunk < 4
         or not a.name.strip()
         or a.name.startswith("-")
     ):
-        p.error("Check the port, memory fraction, model name and context length")
+        p.error(
+            "Check the port, memory fraction, model name, context length and chunk budget (>= 4)"
+        )
+    if a.gguf_projections and (
+        not model.is_file() or model.suffix.lower() != ".gguf" or a.dtype != "half"
+    ):
+        p.error("KUDA GGUF projections need a local Qwen2/2.5 GGUF and FP16 activations")
     extra = []
     method = None
     if model.is_file() and model.suffix.lower() == ".gguf":
         if not a.tokenizer or not a.tokenizer.expanduser().is_dir():
             p.error("A GGUF needs --tokenizer pointing to its local Hugging Face directory")
         extra = ["--tokenizer", str(a.tokenizer.expanduser().resolve())]
+        if a.gguf_projections:
+            extra.extend(
+                ["--hf-overrides", json.dumps({"architectures": ["KudaQwen2ForCausalLM"]})]
+            )
     elif model.is_dir() and (model / "config.json").is_file():
         if a.tokenizer:
             p.error("The model directory must include its own tokenizer")
@@ -66,6 +89,7 @@ def command(argv):
         )
     env = {
         "KUDA_VLLM": "1",
+        "KUDA_VLLM_GGUF": str(int(a.gguf_projections)),
         "KUDA_VLLM_INT4": str(int(method is not None)),
         "KUDA_VLLM_TRACE": str(int(a.trace)),
         "VLLM_HOST_IP": "127.0.0.1",
@@ -95,10 +119,10 @@ def command(argv):
         "--max-num-seqs",
         "4",
         "--max-num-batched-tokens",
-        str(min(512, a.context)),
+        str(min(a.chunk, a.context)),
         "--gpu-memory-utilization",
         str(a.memory),
-        "--no-enable-prefix-caching",
+        "--enable-prefix-caching" if a.prefix_cache else "--no-enable-prefix-caching",
         "--enable-chunked-prefill",
         *extra,
     ]

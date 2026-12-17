@@ -28,5 +28,8 @@ def bridge_sources():
 
 def bridge_path():
     source, header = bridge_sources()
-    key = hashlib.sha256(source.read_bytes() + header.read_bytes()).hexdigest()[:16]
+    paired = SRC / "paged_launch.c"
+    key = hashlib.sha256(
+        source.read_bytes() + header.read_bytes() + paired.read_bytes()
+    ).hexdigest()[:16]
     return CACHE / f"libkuda.{key}.so"

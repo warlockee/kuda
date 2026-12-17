@@ -37,6 +37,8 @@ def _lib():
     }.items():
         fn = getattr(lib, "ku" + name)
         fn.argtypes, fn.restype = args, Int32
+    lib.kudaLaunchPaged.argtypes = [P] * 5 + [Int32] + [P] * 10 + [Int32] * 15 + [C.c_float]
+    lib.kudaLaunchPaged.restype = Int32
     _check(lib.kuInit(0), lib)
     return lib
 
@@ -88,11 +90,56 @@ def _module(lib, sm, name):
     return _modules[key]
 
 
-def preload(device, modules=("quant", "attention", "fusion", "prefill", "gguf", "bf16", "speech")):
+def preload(
+    device,
+    modules=("quant", "attention", "fusion", "prefill", "gguf", "bf16", "speech"),
+):
     with torch.cuda.device(device), _lock:
         torch.empty(1, device="cuda")
         for name in modules:
             _module(_lib(), capability(device), name)
+
+
+def _function(lib, sm, mod, fns, kernel):
+    if kernel not in fns:
+        fn = P()
+        _check(lib.kuModuleGetFunction(C.byref(fn), mod, kernel.encode("ascii")), lib)
+        version = Int32()
+        _check(lib.kuFuncGetAttribute(C.byref(version), 6, fn), lib)
+        if version.value != sm:
+            raise RuntimeError(f"Expected sm_{sm}, got {version.value}")
+        fns[kernel] = fn
+    return fns[kernel]
+
+
+def launch_paged(kernel, tensors, scalars, scale, tag, parts):
+    """Internal paired launch for a prevalidated vLLM batch, with strided K/V."""
+    dev = tensors[0].device
+    if torch.is_grad_enabled() and any(t.requires_grad for t in tensors):
+        raise RuntimeError("Paged attention is inference only")
+    with torch.cuda.device(dev):
+        sm = capability(dev)
+        lib = _lib()
+        with _lock:
+            mod, fns = _module(lib, sm, "attention")
+            write = _function(lib, sm, mod, fns, "cache_write")
+            attend = _function(lib, sm, mod, fns, kernel)
+            merge = None if parts is None else _function(lib, sm, mod, fns, "paged_merge_" + tag)
+        stream = torch.cuda.current_stream(dev).cuda_stream
+        _check(
+            lib.kudaLaunchPaged(
+                stream,
+                write,
+                attend,
+                merge,
+                parts.data_ptr() if parts is not None else None,
+                parts.size(2) if parts is not None else 1,
+                *(t.data_ptr() for t in tensors),
+                *scalars,
+                scale,
+            ),
+            lib,
+        )
 
 
 def launch(module, kernel, grid, block, args, shared=0):
@@ -120,15 +167,7 @@ def launch(module, kernel, grid, block, args, shared=0):
         lib = _lib()
         with _lock:
             mod, fns = _module(lib, sm, module)
-            if kernel not in fns:
-                fn = P()
-                _check(lib.kuModuleGetFunction(C.byref(fn), mod, kernel.encode("ascii")), lib)
-                version = Int32()
-                _check(lib.kuFuncGetAttribute(C.byref(version), 6, fn), lib)
-                if version.value != sm:
-                    raise RuntimeError(f"Expected sm_{sm}, got {version.value}")
-                fns[kernel] = fn
-            fn = fns[kernel]
+            fn = _function(lib, sm, mod, fns, kernel)
         values = [parameter(x) for x in args]
         params = (P * len(values))(*(C.addressof(x) for x in values))
         if isinstance(grid, int):

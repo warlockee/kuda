@@ -13,6 +13,12 @@ def register():
         from importlib import import_module
 
         import_module("kuda.vllm_int4")
+    if os.environ.get("KUDA_VLLM_GGUF") == "1":
+        from vllm import ModelRegistry
+
+        name = "KudaQwen2ForCausalLM"
+        if name not in ModelRegistry.get_supported_archs():
+            ModelRegistry.register_model(name, "kuda.vllm_gguf:" + name)
     slot = AttentionBackendEnum.CUSTOM
     path = "kuda.vllm_backend.KudaBackend"
     if slot.is_overridden():

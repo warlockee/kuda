@@ -83,6 +83,7 @@ def _case(device, d, lens, context, layout="separate", dtype=torch.float16, caus
     "lens,context,layout",
     [
         ([1, 1, 1], [33, 257, 1], "interleaved"),
+        ([2, 1, 1], [37, 1033, 1], "hnd"),
         ([3, 1, 2], [3, 48, 9], "hnd"),
         ([74, 1, 21], [96, 100, 73], "separate"),
         ([13, 32, 2], [32, 32, 48], "hnd"),
@@ -101,6 +102,7 @@ def test_noncausal(device):
         for d in DIMS:
             _case(device, d, [3, 18], [24, 38], "interleaved", torch.bfloat16)
             _case(device, d, [1, 1], [18, 24], "hnd", torch.bfloat16)
+            _case(device, d, [2, 1], [1025, 3], "hnd", torch.bfloat16)
 
 
 @pytest.mark.parametrize("device", devices)
@@ -138,7 +140,8 @@ def test_page_bounds_and_sharing(device):
 
 
 @pytest.mark.parametrize("device", devices)
-def test_paged_graph(device):
+@pytest.mark.parametrize("splits", [1, 5, 32])
+def test_paged_graph(device, splits):
     with torch.cuda.device(device), torch.cuda.stream(torch.cuda.Stream(device=device)):
         q = torch.randn(2, 2, 64, dtype=torch.float16, device=device)
         k, v = torch.zeros(2, 3, 16, 2, 64, device=device, dtype=q.dtype)
@@ -150,7 +153,15 @@ def test_paged_graph(device):
         def step():
             kuda.cache_write(q, q, k, v, slots, validate=False)
             return kuda.paged_attention(
-                q, k, v, table, starts, lengths, max_query_len=1, validate=False
+                q,
+                k,
+                v,
+                table,
+                starts,
+                lengths,
+                max_query_len=1,
+                validate=False,
+                splits=splits,
             )
 
         step()
@@ -163,3 +174,28 @@ def test_paged_graph(device):
             slots[0] = page * 16
             graph.replay()
             assert torch.equal(q, out)
+
+
+@pytest.mark.parametrize("device", devices)
+def test_split_guards(device):
+    q = torch.ones(2, 4, 64, dtype=torch.half, device=device)
+    k = torch.full((64, 16, 2, 64), -32.0, dtype=q.dtype, device=device)
+    v = torch.ones_like(k)
+    starts = torch.tensor([0, 1, 2], dtype=torch.int32, device=device)
+    lengths = torch.tensor([1, 1024], dtype=torch.int32, device=device)
+    table = torch.arange(64, dtype=torch.int32, device=device)[None].repeat(2, 1)
+    args = (q, k, v, table, starts, lengths)
+    for count in (None, 1, 3, 16, 32):
+        out, lse = kuda.paged_attention(*args, return_lse=True, splits=count)
+        assert torch.equal(out, q)
+        expected = lengths.float().log()[:, None].expand_as(lse) - 256.0
+        torch.testing.assert_close(lse, expected, atol=3e-5, rtol=1e-6)
+    for count in (0, -1, 1.0, True, 33):
+        with pytest.raises(ValueError):
+            kuda.paged_attention(*args, splits=count)
+    with pytest.raises(ValueError):
+        kuda.paged_attention(*args, max_query_len=5, splits=2)
+    # A bad physical page in one partition invalidates the whole row.
+    table[1, 8] = 64
+    out, lse = kuda.paged_attention(*args, return_lse=True, splits=8, validate=False)
+    assert torch.equal(out[0], q[0]) and not out[1].any() and lse[1].isneginf().all()
