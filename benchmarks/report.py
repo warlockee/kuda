@@ -22,14 +22,31 @@ def read(path):
     return rows, runs, predictions
 
 
-def summarize(path):
+def summarize(path, reverse=None):
     name, backend = path.stem.rsplit("-", 1)
     rows, runs, predictions = read(path)
+    sessions = [runs]
+    if reverse is not None and backend in ("kuda", "llama"):
+        second, other_runs, _ = read(reverse / path.name)
+        if len(runs) != len(other_runs) or any(
+            len(x["top1"]) != len(predictions) for x in other_runs
+        ):
+            raise ValueError("Inconsistent second session")
+        sessions.append(other_runs)
+        rows = rows + second
+        runs = runs + other_runs
     count = len(predictions) - 1
     item = {
         "model": name,
         "backend": backend,
         "reps": len(runs),
+        "sessions": [
+            {
+                "first_ms": stats([r["first_ms"] for r in session])["median"],
+                "decode_tps": stats([1000 * count / r["decode_ms"] for r in session])["median"],
+            }
+            for session in sessions
+        ],
         "warmup": len(rows) - len(runs),
         "first_call_ms": round(rows[0]["first_ms"], 3),
         "first_ms": stats([r["first_ms"] for r in runs]),
@@ -54,8 +71,9 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("directory", type=Path)
     p.add_argument("--json", action="store_true")
+    p.add_argument("--reverse", type=Path, help="Second sessions for kuda and llama")
     args = p.parse_args()
-    result = [summarize(f) for f in sorted(args.directory.glob("*.jsonl"))]
+    result = [summarize(f, args.reverse) for f in sorted(args.directory.glob("*.jsonl"))]
     if args.json:
         print(json.dumps(result, indent=2))
     else:

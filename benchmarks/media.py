@@ -26,14 +26,19 @@ def words(s):
     return re.findall(r"[a-z]+", s.lower())
 
 
-def errors(ref, hyp):
-    a, b = words(ref), words(hyp)
+def errors(ref, hyp, language="en"):
+    if language == "zh":
+        a, b = (re.findall(r"[\u3400-\u9fff]", s) for s in (ref, hyp))
+    else:
+        a, b = words(ref), words(hyp)
     prev = list(range(len(b) + 1))
     for i, x in enumerate(a, 1):
         cur = [i]
         for j, y in enumerate(b, 1):
             cur.append(min(prev[j] + 1, cur[-1] + 1, prev[j - 1] + (x != y)))
         prev = cur
+    if language == "zh":
+        return {"errors": prev[-1], "characters": len(a), "cer": prev[-1] / len(a)}
     return {"errors": prev[-1], "words": len(a), "wer": prev[-1] / len(a)}
 
 
@@ -60,17 +65,19 @@ def measure(fn, args, *, duration=None, seed=None):
     return values, result
 
 
-def asr(args):
-    audio = read_audio(args.root / "data/jfk.flac")
+def asr(args, language="en"):
+    sample = "aishell.wav" if language == "zh" else "jfk.flac"
+    reference = "甚至出现交易几乎停滞的情况" if language == "zh" else REFERENCE
+    audio = read_audio(args.root / "data" / sample)
     t = len(audio) / 16000
-    pipe = SpeechToText(args.root / "models/whisper-small")
+    pipe = SpeechToText(args.root / "models/whisper-small", language=language)
     mel, mask = pipe.prepare(audio)
 
     def generate(features, attention):
         return pipe.model.generate(
             input_features=features,
             attention_mask=attention,
-            language="en",
+            language=language,
             task="transcribe",
             num_beams=1,
             do_sample=False,
@@ -88,8 +95,8 @@ def asr(args):
     if pipe.decode(base) != normal or pipe.decode(ours) != result:
         raise AssertionError("Audio preprocessing changed transcription")
     check = {
-        "hf": errors(REFERENCE, normal),
-        "kuda": errors(REFERENCE, result),
+        "hf": errors(reference, normal, language),
+        "kuda": errors(reference, result, language),
         "equal_ids": torch.equal(ours, base),
         "output_tokens": ours.numel(),
         "kuda_encoder_layers": pipe.session.encoder_calls,
@@ -111,7 +118,7 @@ def asr(args):
         def run_ct():
             segments, _ = ct.transcribe(
                 audio,
-                language="en",
+                language=language,
                 task="transcribe",
                 vad_filter=False,
                 beam_size=1,
@@ -124,7 +131,7 @@ def asr(args):
             return "".join(s.text for s in segments).strip()
 
         timing["faster_whisper_waveform_to_text"], text = measure(run_ct, args, duration=t)
-        check["faster_whisper"] = errors(REFERENCE, text)
+        check["faster_whisper"] = errors(reference, text, language)
     return {"audio_seconds": t, "quality": check, "timing": timing}
 
 
@@ -216,7 +223,10 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--root", type=Path, default=Path.cwd())
     p.add_argument(
-        "--tasks", nargs="+", choices=["asr", "tts", "vision"], default=["asr", "tts", "vision"]
+        "--tasks",
+        nargs="+",
+        choices=["asr", "asr_zh", "tts", "vision"],
+        default=["asr", "tts", "vision"],
     )
     p.add_argument(
         "--ct2", action="store_true", help="Also compare a locally converted faster-whisper model"
@@ -228,7 +238,9 @@ def main():
         p.error("Use at least one warmup and two repetitions")
     out = {"device": torch.cuda.get_device_name(0), "warmup": args.warmup, "reps": args.reps}
     for task in args.tasks:
-        out[task] = {"asr": asr, "tts": tts, "vision": vision}[task](args)
+        out[task] = {"asr": asr, "asr_zh": lambda a: asr(a, "zh"), "tts": tts, "vision": vision}[
+            task
+        ](args)
         gc.collect()
         torch.cuda.empty_cache()
     print(json.dumps(out, indent=2, allow_nan=False))
