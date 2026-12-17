@@ -1,0 +1,151 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""Compile CUDA source to native Volta/Turing code in an isolated toolchain."""
+import argparse
+import os
+import re
+import shlex
+import shutil
+import subprocess as sp
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[1]
+TOOLS = ROOT/'toolchain'
+NEW = TOOLS/'13.5.1'
+OLD = TOOLS/'12.9.2'
+LLVM = TOOLS/'llvm/usr/lib'
+CLANG = LLVM/'llvm-23/bin/clang++'
+VERSION = ('KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | '
+           'device CUDA 13.5.1 headers, CCCL 3.5, libdevice | PTX 8.8 | '
+           'ptxas, host headers, cudart 12.9.2 | sm_70 / sm_75')
+def arguments():
+    p = argparse.ArgumentParser(
+        description=VERSION, allow_abbrev=False,
+        epilog="One .cu per invocation. Use -c for separate objects, then kvcc file.o ... -o app. "
+               "No relocatable device code, PTX JIT, or CUDA 13 host ABI. Use nvcc-volta for nvcc 12.9.")
+    p.add_argument('--version',action='version',version=VERSION)
+    p.add_argument('-arch','--arch','--gpu-architecture',default='sm_70',
+                   choices=['sm_70','sm_75','both'],help="default sm_70 (TITAN V)")
+    modes = p.add_mutually_exclusive_group()
+    for opt, name, mode in [('-c','--compile','obj'),('-ptx','--ptx','ptx'),
+                            ('-cubin','--cubin','cubin'),('-fatbin','--fatbin','fatbin'),
+                            ('-shared','--shared','so')]:
+        modes.add_argument(opt,name,dest='mode',action='store_const',const=mode)
+    p.add_argument('-o','--output',type=Path)
+    p.add_argument('-std','--std',default='c++20',choices=['c++17','c++20','c++23'])
+    p.add_argument('-O',default='3',choices=list('0123'))
+    p.add_argument('-v','--verbose',action='store_true')
+    p.add_argument('-lineinfo','--generate-line-info',action='store_true')
+    p.add_argument('-fPIC',action='store_true')
+    p.add_argument('-pthread',action='store_true')
+    p.add_argument('--keep-ptx',type=Path,metavar='FILE',help="save a copy of the single-arch device PTX")
+    for flag in ('I','D','U','L','l'):
+        p.add_argument('-'+flag,action='append',default=[],metavar='VALUE')
+    p.add_argument('-Xptxas',action='append',default=[],metavar='OPTION')
+    p.add_argument('-Xlinker',action='append',default=[],metavar='OPTION')
+    p.add_argument('inputs',nargs='+',type=Path,metavar='file.cu|file.o|file.a|file.so')
+    a = p.parse_intermixed_args()
+    a.sources = [f for f in a.inputs if f.suffix=='.cu']
+    a.objects = [f for f in a.inputs if f.suffix in ('.o','.a','.so')]
+    a.gpus = ['sm_70','sm_75'] if a.arch=='both' else [a.arch]
+    if len(a.sources)+len(a.objects)!=len(a.inputs) or len(a.sources)>1:
+        p.error('expected at most one .cu input, optionally with .o, .a, .so')
+    if a.mode in ('ptx','cubin','fatbin','obj') and (a.objects or not a.sources):
+        p.error('this mode requires one .cu source only')
+    if (a.mode in ('ptx','cubin') or a.keep_ptx) and len(a.gpus)!=1:
+        p.error('single-architecture output requested with --arch=both')
+    if a.keep_ptx and not a.sources:
+        p.error('--keep-ptx requires CUDA source')
+    for path in a.inputs:
+        if not path.is_file():
+            p.error(f'missing input {path}')
+    if a.output is None:
+        a.output = (Path('a.out') if not a.mode else
+                    Path(a.inputs[0].stem+'.'+('o' if a.mode=='obj' else a.mode)))
+    paths = [a.output]+([a.keep_ptx] if a.keep_ptx else [])
+    if len(set(x.resolve() for x in a.inputs+paths)) != len(a.inputs+paths):
+        p.error('use distinct input and output files')
+    return a
+
+def build(a,tmp):
+    # Only child compiler processes see LLVM's private shared libraries.
+    env = os.environ.copy()
+    for key in ('CPATH','CPLUS_INCLUDE_PATH','C_INCLUDE_PATH','CUDA_PATH','CUDA_HOME'):
+        env.pop(key,None)
+    env['LD_LIBRARY_PATH'] = str(LLVM/'x86_64-linux-gnu')
+    env['PATH'] = str(OLD/'bin')+os.pathsep+env['PATH']
+    def run(*cmd):
+        s = list(map(str,cmd))
+        if a.verbose:
+            print('+',shlex.join(s),file=sys.stderr,flush=True)
+        sp.run(s,check=True,env=env)
+    for file in (CLANG,OLD/'bin/ptxas',NEW/'nvvm/libdevice/libdevice.10.bc',OLD/'lib/libcudart.so'):
+        if not file.is_file():
+            raise SystemExit(f"kvcc: missing {file}. Run the installer first.")
+    common = [CLANG,'-x','cuda',f'-std={a.std}','-O'+a.O,'-DKUDA_VOLTA_SPLIT=1',
+              '-include',ROOT/'include/kvcc_contract.cuh']
+    common.extend('-'+key+v for key in ('D','U','I') for v in getattr(a,key))
+    if a.mode=='so' or a.fPIC:
+        common.append('-fPIC')
+    if a.pthread:
+        common.append('-pthread')
+    if a.generate_line_info:
+        common.append('-gline-tables-only')
+    if a.sources:
+        source = a.sources[0].absolute()
+        images=[]
+        for arch in a.gpus:
+            ptx,cubin = tmp/(arch+'.ptx'),tmp/(arch+'.cubin')
+            # 13.5 postdates Clang 23's validated range. Do not rely on its
+            # default PTX 9.x selection. Ask LLVM to emit 8.8 directly.
+            run(*common, '--cuda-device-only', '-ffp-contract=on', '--cuda-feature=+ptx88',
+                '--cuda-path='+str(NEW), '--cuda-gpu-arch='+arch,
+                '-isystem',NEW/'include','-isystem',NEW/'include/cccl',
+                '-Wno-unknown-cuda-version', '-S',source,'-o',ptx)
+            text = ptx.read_text()
+            if (not re.search(r'^\.version\s+8\.8\b',text,re.M) or
+                    not re.search(r'^\.target\s+'+arch+r'\b',text,re.M)):
+                raise SystemExit('kvcc: unexpected LLVM PTX target')
+            if a.keep_ptx:
+                shutil.copyfile(ptx,a.keep_ptx)
+            if a.mode=='ptx':
+                shutil.copyfile(ptx,a.output)
+                return
+            run(OLD/'bin/ptxas','-O'+a.O,'--gpu-name',arch,
+                *(['-lineinfo'] if a.generate_line_info else []),
+                *a.Xptxas,ptx,'-o',cubin)
+            if a.mode=='cubin':
+                shutil.copyfile(cubin,a.output)
+                return
+            images.append('--image3=kind=elf,sm='+arch[3:]+',file='+str(cubin))
+        fatbin=tmp/'device.fatbin'
+        run(OLD/'bin/fatbinary','--64','--create='+str(fatbin),*images)
+        if a.mode=='fatbin':
+            shutil.copyfile(fatbin,a.output)
+            return
+        obj=tmp/'host.o'
+        run(*common,'--cuda-host-only','--cuda-path='+str(OLD),
+            '--cuda-gpu-arch='+a.gpus[0],'-isystem',OLD/'include',
+            '-Xclang','-fcuda-include-gpubinary','-Xclang',fatbin,
+            '-c',source,'-o',obj)
+        if a.mode=='obj':
+            shutil.copyfile(obj,a.output)
+            return
+        a.objects.insert(0,obj)
+    # Use the actual 12.x runtime SONAME. No system link paths are changed.
+    run('g++',*(['-shared'] if a.mode=='so' else []),*a.objects,
+        '-L'+str(OLD/'lib'),'-Wl,-rpath,'+str(OLD/'lib'),*['-L'+x for x in a.L],
+        *['-l'+x for x in a.l],*['-Wl,'+x for x in a.Xlinker],
+        '-lcudart','-pthread','-o',a.output)
+
+if __name__ == '__main__':
+    try:
+        args = arguments()
+        with tempfile.TemporaryDirectory(prefix='kvcc-') as tmp:
+            build(args,Path(tmp))
+    except sp.CalledProcessError as e:
+        sys.exit(e.returncode or 1)
+    except OSError as e:
+        sys.exit('kvcc: '+str(e))

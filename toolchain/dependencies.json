@@ -1,0 +1,104 @@
+{
+  "12.9.2-cuda_nvcc": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-12.9.86-archive.tar.xz",
+    "sha256": "7a1a5b652e5ef85c82b721d10672fc9a2dbaab44e9bd3c65a69517bf53998c35",
+    "size": 81100244
+  },
+  "12.9.2-cuda_cudart": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-12.9.79-archive.tar.xz",
+    "sha256": "1f6ad42d4f530b24bfa35894ccf6b7209d2354f59101fd62ec4a6192a184ce99",
+    "size": 1514676
+  },
+  "12.9.2-cuda_cccl": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cccl/linux-x86_64/cuda_cccl-linux-x86_64-12.9.27-archive.tar.xz",
+    "sha256": "8b1a5095669e94f2f9afd7715533314d418179e9452be61e2fde4c82a3e542aa",
+    "size": 997888
+  },
+  "12.9.2-cuda_cuobjdump": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cuobjdump/linux-x86_64/cuda_cuobjdump-linux-x86_64-12.9.82-archive.tar.xz",
+    "sha256": "ee0de40e8c18068bfcc53e73510e7e7a1a80555205347940df67fa525d24452f",
+    "size": 214896
+  },
+  "12.9.2-cuda_nvdisasm": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvdisasm/linux-x86_64/cuda_nvdisasm-linux-x86_64-12.9.88-archive.tar.xz",
+    "sha256": "49296dd550e05434185a8588ec639f1325b2de413e2321ddd7e56c5182a476ff",
+    "size": 5483340
+  },
+  "13.5.1-cccl": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cccl/linux-x86_64/cccl-linux-x86_64-13.3.5.0.6-archive.tar.xz",
+    "sha256": "5139f641e72df6b0c64ee9e68cabaeafa9a5e36a4b1f7d370a1dc0dac62dd72f",
+    "size": 1486800
+  },
+  "13.5.1-cuda_nvcc": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_nvcc/linux-x86_64/cuda_nvcc-linux-x86_64-13.5.79-archive.tar.xz",
+    "sha256": "76d11137cd996c32fbc81e6100625767101d6134a7f0a8d53ed6cbe8cb92b98d",
+    "size": 32725332
+  },
+  "13.5.1-cuda_crt": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_crt/linux-x86_64/cuda_crt-linux-x86_64-13.5.79-archive.tar.xz",
+    "sha256": "4112b29757a19e88b2a3e580575f067b16e2699d331b4323967ee1951bc7be5c",
+    "size": 108992
+  },
+  "13.5.1-cuda_cudart": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/cuda_cudart/linux-x86_64/cuda_cudart-linux-x86_64-13.5.76-archive.tar.xz",
+    "sha256": "f1d6e5fa74d91c7c18ebeeb13d0067530ad288b6b173b643167a97b8870a3826",
+    "size": 1695564
+  },
+  "13.5.1-libnvvm": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/libnvvm/linux-x86_64/libnvvm-linux-x86_64-13.5.79-archive.tar.xz",
+    "sha256": "00f710d7596767458b8fb40ed184d7649ec6861e88666cd96288b5daa46ec130",
+    "size": 52087804
+  },
+  "clang-23": {
+    "folder": "llvm",
+    "url": "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-23/clang-23_23.1.8~++20261215074230+8bd1f7f0e771-1~exp1~20261215074251.108_amd64.deb",
+    "sha256": "352aee753982760045d204853e9aa2b954c1ea34633a5bf4a9ef0dc7e2b4efae",
+    "size": 184664
+  },
+  "libclang-common-23-dev": {
+    "folder": "llvm",
+    "url": "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-23/libclang-common-23-dev_23.1.8~++20261215074230+8bd1f7f0e771-1~exp1~20261215074251.108_amd64.deb",
+    "sha256": "b6b1dc9b3de01e6e60ec9248fe87b2db987d55e58987fdc598c9735ebe4afd65",
+    "size": 826394
+  },
+  "libclang-cpp23": {
+    "folder": "llvm",
+    "url": "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-23/libclang-cpp23_23.1.8~++20261215074230+8bd1f7f0e771-1~exp1~20261215074251.108_amd64.deb",
+    "sha256": "7dc57d579a41b7fb43d50702317a6d0d8d2660cb7bf315ddc44670d04043448f",
+    "size": 14872466
+  },
+  "libllvm23": {
+    "folder": "llvm",
+    "url": "https://apt.llvm.org/noble/pool/main/l/llvm-toolchain-23/libllvm23_23.1.8~++20261215074230+8bd1f7f0e771-1~exp1~20261215074251.108_amd64.deb",
+    "sha256": "db429d708795d37738dfce574217e2d63714bc57c99380fc8ef30a86dc0f6d8b",
+    "size": 33757816
+  },
+  "libz3-4": {
+    "folder": "llvm",
+    "url": "https://archive.ubuntu.com/ubuntu/pool/universe/z/z3/libz3-4_4.8.12-3.1build1_amd64.deb",
+    "sha256": "67ceb432593fe62afbaf3bd85c73d46c66fa19433a6b58326a3248162f139b19",
+    "size": 5836188
+  },
+  "12.9.2-libcurand": {
+    "folder": "12.9.2",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/libcurand/linux-x86_64/libcurand-linux-x86_64-10.3.10.19-archive.tar.xz",
+    "sha256": "48281b4caadb1cf790d44ac76b23c77d06f474c0b1799814f314aafec9258ad6",
+    "size": 89582256
+  },
+  "13.5.1-libcurand": {
+    "folder": "13.5.1",
+    "url": "https://developer.download.nvidia.com/compute/cuda/redist/libcurand/linux-x86_64/libcurand-linux-x86_64-10.4.5.76-archive.tar.xz",
+    "sha256": "a0032471a9f3ea7b8c04b29c4666fb0e6c4139198334c5ba15943a86806d15cc",
+    "size": 85250136
+  }
+}

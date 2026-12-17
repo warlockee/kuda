@@ -1,0 +1,13 @@
+#!/usr/bin/env bash
+# Explicit single-GPU launch by product name and UUID, independent of PCI ordering.
+set -eo pipefail
+root="$(cd "$(dirname "$0")/.." && pwd -P)"
+source "$root/env.sh"
+uuid="$(nvidia-smi --query-gpu=name,uuid --format=csv,noheader | awk -F ', ' '$1 ~ /(^| )TITAN V$/ && $2 ~ /^GPU-/ && !found {print $2; found=1}')"
+if [[ ! "$uuid" =~ ^GPU-[0-9a-fA-F-]+$ ]]; then
+    echo "TITAN V was not found. No other GPU was selected." >&2
+    exit 1
+fi
+export CUDA_VISIBLE_DEVICES="$uuid"
+exec "$root/venv/bin/python" "$@"
+

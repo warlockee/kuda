@@ -1,0 +1,33 @@
+import hashlib
+import os
+from pathlib import Path
+
+BASE = Path(__file__).resolve().parent
+SRC = BASE / "csrc"
+CACHE = Path(os.environ.get("KUDA_CACHE", Path.home()/".cache/kuda-volta/kernels")).expanduser()
+
+
+def fingerprint(module):
+    digest = hashlib.sha256()
+    for src in [SRC/(module+".cu"), *sorted(SRC.glob("*.cuh"))]:
+        digest.update(src.name.encode())
+        digest.update(src.read_bytes())
+    return digest.hexdigest()[:16]
+
+
+def target(module, sm):
+    return CACHE / f"{module}.{fingerprint(module)}.sm_{sm}.cubin"
+
+
+def bridge_sources():
+    root = BASE.parents[1]/"toolchain"
+    if (root/"src/kuda.c").is_file():
+        return root/"src/kuda.c", root/"include/kuda.h"
+    return BASE/"_bridge/kuda.c", BASE/"_headers/kuda.h"
+
+
+def bridge_path():
+    source, header = bridge_sources()
+    key = hashlib.sha256(source.read_bytes()+header.read_bytes()).hexdigest()[:16]
+    return CACHE / f"libkuda.{key}.so"
+

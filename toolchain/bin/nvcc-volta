@@ -1,0 +1,16 @@
+#!/usr/bin/env bash
+# SPDX-License-Identifier: Apache-2.0
+# Official nvcc 12.9 for projects that require the NVIDIA front end.
+set -euo pipefail
+home=$(cd "$(dirname "$(readlink -f "$0")")/.." && pwd -P)
+toolkit="$home/toolchain/12.9.2"
+export CUDA_HOME="$toolkit" CUDA_PATH="$toolkit"
+export PATH="$toolkit/bin:$PATH"
+arch=(-arch=sm_70)
+for arg in "$@"; do
+    case "$arg" in
+        -arch|--gpu-architecture|-arch=*|--gpu-architecture=*|-gencode|-gencode=*|--generate-code|--generate-code=*) arch=() ;;
+    esac
+done
+exec "$toolkit/bin/nvcc" -Wno-deprecated-gpu-targets "${arch[@]}" \
+    -I"$toolkit/include" -L"$toolkit/lib" -Xlinker -rpath -Xlinker "$toolkit/lib" "$@"

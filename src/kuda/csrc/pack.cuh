@@ -1,0 +1,76 @@
+// SPDX-License-Identifier: Apache-2.0
+#pragma once
+#include "base.cuh"
+
+// A lane decodes sixteen contiguous weights. In a 32-bit word the two
+// halves hold even and odd components. Q6 appends a separate 2-bit plane.
+// The half mantissa trick encodes both components as 1024+q in one word.
+// Formats 41 and 61 keep the FP32 group coefficients of Q4_K and Q6_K.
+template<int F> KD void decode16(const Byte* __restrict__ data, const void* __restrict__ table,
+                                 Size row, int k, int g, H16& result) {
+    constexpr int Bits = F==41 ? 4 : F==61 ? 6 : F;
+    constexpr unsigned center = F==41 ? 0 : 1u << (Bits-1);
+    constexpr unsigned base = 0x64006400u;
+    const Byte *p = data + row*(Size(k)*Bits/8);
+    const Size index = row*(k/16)+g;
+    uint4 val;
+    if constexpr (Bits==8) {
+        val = reinterpret_cast<const uint4*>(p)[g];
+    } else {
+        uint2 lo = reinterpret_cast<const uint2*>(p)[g];
+        val.x=lo.x; val.y=lo.y;
+        if constexpr (Bits==6) val.z=reinterpret_cast<const unsigned*>(p+k/2)[g];
+    }
+    H2 scale;
+    float a=0.f,b=0.f;
+    if constexpr (F==41) {
+        float2 ab=static_cast<const float2*>(table)[index/2];
+        a=ab.x; b=ab.y;
+    } else if constexpr (F==61) {
+        a=static_cast<const float*>(table)[index];
+    } else {
+        scale=__half2half2(static_cast<const H*>(table)[Bits==6 ? index : index/2]);
+    }
+    #pragma unroll
+    for (int i=0;i<8;i++) {
+        unsigned u;
+        if constexpr (Bits==8) {
+            unsigned word = i<2 ? val.x : i<4 ? val.y : i<6 ? val.z : val.w;
+            u=(word>>(8*(i&1))) & 0x00ff00ffu;
+        } else {
+            unsigned word = i<4 ? val.x : val.y;
+            u=(word>>(4*(i&3))) & 0x000f000fu;
+            if constexpr (Bits==6) u |= ((val.z>>(2*i)) & 0x00030003u)<<4;
+        }
+        H2 quant = __hsub2(as_h2(base|u),as_h2(base+(center*0x00010001u)));
+        if constexpr (F==41 || F==61) {
+            float2 v=__half22float2(quant);
+            result.v[i]=__floats2half2_rn(v.x*a+b, v.y*a+b);
+        } else {
+            result.v[i]=__hmul2(quant,scale);
+        }
+    }
+}
+
+template<int F, int B> KD void gemv_row(const Byte* __restrict__ w, const void* table,
+                    const H* __restrict__ input, int row,int k,float (&sum)[B]) {
+    int lane=threadIdx.x&31;
+    #pragma unroll
+    for (int b=0;b<B;b++) sum[b]=0.f;
+    for (int g=lane;g<k/16;g+=32) {
+        H16 weight;
+        decode16<F>(w,table,row,k,g,weight);
+        #pragma unroll
+        for (int b=0;b<B;b++) {
+            H16 x;
+            x.load(input+Size(b)*k+g*16);
+            sum[b]+=dot16(x,weight);
+        }
+    }
+    #pragma unroll
+    for (int b=0;b<B;b++) {
+        #pragma unroll
+        for (int d=16;d;d>>=1) sum[b]+=__shfl_down_sync(0xffffffffu,sum[b],d);
+    }
+}
+

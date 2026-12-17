@@ -1,0 +1,87 @@
+#!/usr/bin/env python3
+# SPDX-License-Identifier: Apache-2.0
+"""GPU self-test. By default choose TITAN V by name, not by its ordinal."""
+import argparse
+import ctypes as C
+import os
+from pathlib import Path
+import subprocess as sp
+import sys
+import tempfile
+
+ROOT=Path(__file__).resolve().parents[1]
+sys.dont_write_bytecode=True
+sys.path.insert(0,str(ROOT/'python'))
+from kuda_volta import I, P, _ku, lib, ref
+
+def devices():
+    _ku('Init',0)
+    n=I()
+    lib.kuDeviceGetCount.argtypes=[P]
+    _ku('DeviceGetCount',ref(n))
+    result=[]
+    for i in range(n.value):
+        dev,major,minor=I(),I(),I()
+        name=C.create_string_buffer(256)
+        _ku('DeviceGet',ref(dev),i)
+        _ku('DeviceGetName',name,len(name),dev)
+        _ku('DeviceComputeCapability',ref(major),ref(minor),dev)
+        result.append((i,name.value.decode(),10*major.value+minor.value))
+    return result
+
+def main():
+    p=argparse.ArgumentParser(description=__doc__)
+    s=p.add_mutually_exclusive_group()
+    s.add_argument('--device',type=int,help='visible CUDA ordinal')
+    s.add_argument('--all',action='store_true',help='all supported visible cards')
+    s.add_argument('--list',action='store_true',help='list devices and exit')
+    p.add_argument('--full',action='store_true',help='also build and run fresh CUDA C++ programs')
+    a=p.parse_args()
+    gpu=devices()
+    for i,name,sm in gpu:
+        print(f'[{i}] {name} sm_{sm}',flush=True)
+    if a.list:
+        return
+    if a.all:
+        gpu=[g for g in gpu if g[2] in (70,75)]
+    elif a.device is not None:
+        gpu=[g for g in gpu if g[0]==a.device and g[2] in (70,75)]
+    else:
+        gpu=[g for g in gpu if 'TITAN V' in g[1] and g[2]==70][:1]
+    if not gpu:
+        p.error('no matching visible GPU. Check --list and CUDA_VISIBLE_DEVICES.')
+    env=dict(os.environ,PYTHONPATH=str(ROOT/'python'),PYTHONDONTWRITEBYTECODE='1',
+             PATH=str(ROOT/'toolchain/12.9.2/bin')+os.pathsep+os.environ['PATH'])
+    def run(*cmd):
+        sp.run([str(x) for x in cmd],env=env,check=True)
+    run(ROOT/'bin/kvcc','--version')
+    for i,name,sm in gpu:
+        run(ROOT/'bin/kuda-driver-test',i,sm,ROOT/f'share/ops.sm_{sm}.cubin',ROOT/'src/ops.txt')
+        run(ROOT/'bin/kuda-packed-test',ROOT/f'share/ops.sm_{sm}.cubin',i)
+        for test in ['numerics.py','quant.py']:
+            run(sys.executable,'-B',ROOT/'tests'/test,i)
+    if a.full:
+        with tempfile.TemporaryDirectory(prefix='kuda-check-') as tmp:
+            base=Path(tmp)
+            kv=ROOT/'bin/kvcc'
+            probe=ROOT/'examples/probe.cu'
+            run(kv,'--arch=both',probe,'-o',base/'probe')
+            run('cuobjdump','--list-elf',base/'probe')
+            run(kv,'--arch=both','-c',ROOT/'tests/intdot.cu','-o',base/'dot.o')
+            run(kv,base/'dot.o','-o',base/'dot')
+            run(ROOT/'bin/nvcc-volta','-std=c++20','-O2',probe,
+                '-gencode=arch=compute_70,code=sm_70','-gencode=arch=compute_75,code=sm_75',
+                '-o',base/'nvcc-probe')
+            for i,name,sm in gpu:
+                for exe in ['probe','dot','nvcc-probe']:
+                    run(base/exe,i)
+        run(sys.executable,'-B',ROOT/'tests/parity.py',*[f'{i}:{sm}' for i,name,sm in gpu])
+    print(f'PASS KUDA-Volta self-test on {len(gpu)} GPU(s).',flush=True)
+
+if __name__=='__main__':
+    try:
+        main()
+    except sp.CalledProcessError as err:
+        sys.exit(f'FAIL ({err.returncode}): {err.cmd}')
+    except RuntimeError as err:
+        sys.exit(str(err))

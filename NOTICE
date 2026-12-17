@@ -1,0 +1,19 @@
+KUDA-Volta 1.0
+Linux/WSL2 implementation and Volta adaptations, December 2026.
+Source code in this project is provided under Apache License 2.0. See LICENSE.
+
+Uses portions of KUDA, from the EwokOS contributors:
+https://github.com/MisaZhu/ewokos.projects/tree/0505a5c926c9fe1fbe1e385238653e50e0fab3a8/kuda
+Upstream revision 0505a5c926c9fe1fbe1e385238653e50e0fab3a8, Apache-2.0.
+Included material: the original public kuda.h, selected operator kernels and
+headers (ops/), the aggregate translation unit (src/ops.cu), packed operator
+reference and tests, and the opseq test harness. Individual modified source
+files have a change notice. This project adds a new x86-64 driver binding,
+sm_70/sm_75 kernels and alternative instruction paths, build tooling, tests
+and a Python interface. It is independent of EwokOS and NVIDIA.
+
+The source archive excludes NVIDIA binaries and headers, LLVM packages and
+Ubuntu binaries. The installer downloads pinned dependencies separately.
+Their respective NVIDIA CUDA Toolkit, CCCL, LLVM and distribution license
+terms apply to these dependencies. CUDA, NVIDIA and TITAN are trademarks
+of NVIDIA Corporation. No endorsement is implied.

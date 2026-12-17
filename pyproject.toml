@@ -1,0 +1,36 @@
+[build-system]
+requires = ["setuptools>=70", "wheel"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "kuda-volta"
+version = "0.2.0"
+description = "Offline CUDA inference kernels for NVIDIA Volta and Turing"
+readme = "README.md"
+requires-python = ">=3.10"
+license = {file = "LICENSE"}
+dependencies = []
+
+[project.optional-dependencies]
+models = ["safetensors>=0.5", "tokenizers>=0.21", "numpy>=1.26"]
+gguf = ["gguf>=0.17"]
+test = ["pytest>=8", "numpy>=1.26"]
+[project.urls]
+Repository = "https://github.com/warlockee/kuda"
+
+[tool.setuptools]
+packages = ["kuda", "kuda._bridge", "kuda._headers"]
+
+[tool.setuptools.package-dir]
+kuda = "src/kuda"
+"kuda._bridge" = "toolchain/src"
+"kuda._headers" = "toolchain/include"
+
+[tool.setuptools.package-data]
+kuda = ["csrc/*.cuh", "csrc/*.cu"]
+"kuda._bridge" = ["kuda.c"]
+"kuda._headers" = ["kuda.h"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+
