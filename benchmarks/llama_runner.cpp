@@ -103,7 +103,7 @@ int main(int argc, char **argv) try {
             check(llama_process(ctx.get(),LLAMA_PROCESS_TYPE_DECODE,batch.get())==0,"decode failed");
             llama_synchronize(ctx.get());
             if (on_backend) {
-                const auto token = llama_get_sampled_token_ith(ctx.get(),0);
+                const auto token = llama_get_sampled_token_ith(ctx.get(),end-start-1);
                 check(token >= 0 && token < vocab, "backend greedy sampler unavailable");
                 return int(token);
             }

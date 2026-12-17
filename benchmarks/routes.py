@@ -44,13 +44,43 @@ REQUESTS = [
 ]
 
 
-def summarize(rows, warmup, reps):
-    if len(rows) != (reps + warmup) * len(REQUESTS):
+# Frozen before the semantic prompt's first run. Keep separate from the
+# original development set. These are still synthetic task checks.
+HELD_OUT = [
+    (2, "Is there a free evaluation before our company buys a license?"),
+    (0, "I cancelled before the trial ended but my card was billed."),
+    (1, "A shared link opens a blank browser tab for every colleague."),
+    (0, "My bank transferred the money yet your portal says unpaid."),
+    (1, "I need help restoring files lost after the last update."),
+    (2, "We are comparing vendors and would like a price list."),
+    (1, "Our webhook stopped delivering events to the test environment."),
+    (2, "Do you offer a monthly option for a new team of twelve?"),
+    (0, "What is the unfamiliar debit on my statement from yesterday?"),
+    (1, "I cannot pair the mobile device with the desktop client."),
+    (0, "Can you split my paid invoice into two receipts?"),
+    (2, "I'd like to speak with someone about purchasing an on-premise edition."),
+    (2, "我们准备新开一个海外团队，能安排人介绍套餐吗？"),
+    (1, "开启离线模式后文档里的图片都加载不出来。"),
+    (0, "公司需要一份上季度的付款明细用于报销。"),
+    (1, "邀请邮件里的激活按钮没有反应，链接也打不开。"),
+    (2, "想给工作室添购二十个授权，有批量折扣吗？"),
+    (0, "已经退订了，为什么今天信用卡还在扣费？"),
+    (0, "银行卡已经扣款，但订单仍然显示待支付。"),
+    (2, "采购之前能否试用专业版一周？"),
+    (1, "导入客户名单时中文全变成了乱码。"),
+    (2, "请问教育版每年每人多少钱？"),
+    (0, "我的电子发票金额和实际支付的金额对不上。"),
+    (1, "换手机之后收不到登录验证码了。"),
+]
+
+
+def summarize(rows, warmup, reps, questions):
+    if len(rows) != (reps + warmup) * len(questions):
         raise ValueError("Incomplete trial")
     warm = [r for r in rows if r["iteration"] >= 0]
-    by_query = [[] for _ in REQUESTS]
+    by_query = [[] for _ in questions]
     for index, r in enumerate(rows):
-        it, q = divmod(index, len(REQUESTS))
+        it, q = divmod(index, len(questions))
         if r["iteration"] != it - warmup or q != r["query"] or not 0 <= r["label"] < 3:
             raise ValueError("Unexpected query order or label")
         if it >= warmup:
@@ -59,9 +89,9 @@ def summarize(rows, warmup, reps):
     ms = [r["ms"] for r in warm]
     return {
         "stable": all(len(set(p)) == 1 for p in by_query),
-        "correct": sum(a == b[0] for a, b in zip(pred, REQUESTS)),
-        "correct_en": sum(a == b[0] for a, b in zip(pred[:12], REQUESTS[:12])),
-        "correct_zh": sum(a == b[0] for a, b in zip(pred[12:], REQUESTS[12:])),
+        "correct": sum(a == b[0] for a, b in zip(pred, questions)),
+        "correct_en": sum(a == b[0] for a, b in zip(pred[:12], questions[:12])),
+        "correct_zh": sum(a == b[0] for a, b in zip(pred[12:], questions[12:])),
         "selected": pred,
         "median_ms": round(statistics.median(ms), 4),
         "p95_ms": round(statistics.quantiles(ms, n=20, method="inclusive")[-1], 4),
@@ -78,19 +108,28 @@ def main():
     p.add_argument("--transformers", type=Path, help="Corresponding FP16 model, if it fits")
     p.add_argument("--reps", type=int, default=5)
     p.add_argument("--warmup", type=int, default=1)
+    p.add_argument(
+        "--semantic", action="store_true", help="Use named labels with three fixed examples"
+    )
+    p.add_argument(
+        "--held-out", action="store_true", help="Use the second, disjoint set of requests"
+    )
     args = p.parse_args()
+    questions = HELD_OUT if args.held_out else REQUESTS
     if args.reps < 1 or args.warmup < 1:
         p.error("Use at least one complete warmup and one measured pass")
     tok = Tokenizer.from_file(str(args.tokenizer))
-    keys = choices(tok)
-    prompts = [prompt_ids(tok, text) for _, text in REQUESTS]
+    keys = choices(tok, semantic=args.semantic)
+    prompts = [prompt_ids(tok, text, semantic=args.semantic) for _, text in questions]
     fixture = " ".join(map(str, keys)) + "\n"
     for ids in prompts:
         fixture += str(len(ids)) + " " + " ".join(map(str, ids)) + "\n"
     results = {
         "model": args.model.name,
+        "prompt": "semantic" if args.semantic else "letters",
+        "set": "held-out" if args.held_out else "development",
         "labels": LABELS,
-        "targets": [a for a, _ in REQUESTS],
+        "targets": [a for a, _ in questions],
         "tokens": [len(p) for p in prompts],
         "warmup": args.warmup,
         "reps": args.reps,
@@ -112,7 +151,7 @@ def main():
             text=True,
         )
     results["llama"] = summarize(
-        [json.loads(x) for x in output.splitlines()], args.warmup, args.reps
+        [json.loads(x) for x in output.splitlines()], args.warmup, args.reps, questions
     )
     indices = torch.tensor(keys, device="cuda")
 
@@ -130,7 +169,7 @@ def main():
                 rows.append(
                     {"iteration": iteration, "query": i, "label": pred, "ms": round(elapsed, 5)}
                 )
-        return summarize(rows, args.warmup, args.reps)
+        return summarize(rows, args.warmup, args.reps, questions)
 
     context = Decoder.load(args.model).session(512, graph=False)
     results["kuda"] = trial(context.prefill)

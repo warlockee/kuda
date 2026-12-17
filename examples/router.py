@@ -22,9 +22,12 @@ if __name__ == "__main__":
             "Can you quote a price for 25 seats?",
         ],
     )
+    parser.add_argument(
+        "--semantic", action="store_true", help="Use named labels and three examples"
+    )
     args = parser.parse_args()
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     session = Decoder.load(args.model, device=args.device).session(512)
     for request in args.requests:
-        label, scores = route(session, tokenizer, request)
+        label, scores = route(session, tokenizer, request, semantic=args.semantic)
         print(label, request, [round(s, 4) for s in scores])
