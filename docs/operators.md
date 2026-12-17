@@ -88,7 +88,21 @@ print(tiles.tolist())  # WMMA, FP32 fallback
 
 For BF16 linear and last-dimension RMSNorm through PyTorch functions, use `with kuda.bf16_kernel() as mode:` and inspect `mode.counts`. This scope can be nested with `kuda.sdpa_kernel()`. Explicit `bf16_rms_norm` scales the input before squaring to handle large magnitudes. `bf16_swiglu` evaluates its gate in FP32. These operators include first-order gradients. The package does not change `torch.cuda.is_bf16_supported()` or the platform's autocast policy.
 
-<!-- frozen-details -->
+### Reusing frozen BF16 projections
+
+`ScaledBF16Linear` checks a whole weight row once and reuses its encoded FP16 values. It stores a signed power-of-two exponent per row, plus the original BF16 values for rows that could not round-trip. Construct it outside a graph. Sizing the exception bank synchronizes the device. This implementation requires a PyTorch build with `torch.mm(..., out_dtype=torch.float32)` for FP16 CUDA inputs.
+
+```python
+# Reuse the BF16 inputs from the previous example.
+frozen = kuda.ScaledBF16Linear(w, out_dtype=torch.float32)
+y, counts = frozen(x, return_stats=True)
+print(counts.tolist(), len(frozen.exceptions))  # Encoded / rejected inputs, rejected weights
+torch.testing.assert_close(y, x.float() @ w.float().T, atol=2e-5, rtol=1e-5)
+```
+
+The input encoder checks each row on the device and adds rejected rows to a queue. A fixed-size repair grid recomputes affected output pairs in FP32. A graph can replay with a different exception count. Bias is added after rescaling. The default output is BF16. Move the module by device only and use `ScaledBF16Linear.from_linear(layer)` with a CUDA layer whose weights already have BF16 dtype. Use `bf16_linear` for gradients or frequent changes to the weights.
+
+This design trades temporary buffers and an up-front conversion for lower per-request cost. Large exponent spreads within many rows can make straight FP32 preferable. The tests cover changing row counts, non-finite values and subnormals. Lossless input encoding does not guarantee identical rounding or cancellation in the product. Measure error on the actual workload. [The BF16 probe](../benchmarks/bfloat.py) includes rows with opposing exponents, sparse exceptions, and an optional real gate matrix with synthetic inputs.
 
 ## Choosing a path
 

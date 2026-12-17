@@ -138,3 +138,101 @@ template<bool FP32> KD void project_bf(const BF *x,const BF *w,const float *bias
 BFPROJ(bf_linear,false)
 BFPROJ(bf_linear_fp32,true)
 
+
+// A frozen projection can amortize validation across requests. Give each
+// entire row an exact power-of-two scale. A row that cannot round-trip
+// gets an exception code. No assumption about the exponent distribution
+// is built into this path.
+constexpr int exception_base = -512;
+ENTRY void bf_encode_rows(const BF* raw,H* scaled,int* exponents,int* queue,int k) {
+    __shared__ float max_by_warp[8];
+    int tx=threadIdx.x, row=blockIdx.x;
+    Size start=Size(row)*k;
+    float maxv=0.f;
+    for(int j=tx;j<k;j+=256)maxv=fmaxf(maxv,fabsf(widen(raw[start+j])));
+    maxv=warp_max(maxv);
+    if(!(tx&31))max_by_warp[tx/32]=maxv;
+    __syncthreads();
+    if(tx<32){
+        float total=warp_max(tx<8?max_by_warp[tx]:0.f);
+        if(!tx)max_by_warp[0]=total;
+    }
+    __syncthreads();
+    maxv=max_by_warp[0];
+    int exp=maxv>0.f && isfinite(maxv) ? ilogbf(maxv)-13 : 0;
+    bool bad=false;
+    for(int j=tx;j<k;j+=256){
+        float v=widen(raw[start+j]);
+        H h=__float2half_rn(ldexpf(v,-exp));
+        bool ok=isfinite(v) && ldexpf(__half2float(h),exp)==v;
+        scaled[start+j]=ok ? h : __float2half_rn(0.f);
+        bad|=!ok;
+    }
+    int failed=__syncthreads_or(bad);
+    if(!tx){
+        exponents[row]=failed?exception_base:exp;
+        if(failed && queue)queue[1+atomicAdd(queue,1)]=row;
+    }
+}
+
+// Scale valid cuBLAS FP32 elements. A later launch repairs exceptions.
+// Always initialize output slots, even when a row was not representable.
+template<bool FP32>
+KD void finish_bf(const int* ax,const int* bx,const float* partial,const float* bias,void* y,
+                  int elems,int n) {
+    int i=blockIdx.x*blockDim.x+threadIdx.x;
+    if(i>=elems)return;
+    int row=i/n, col=i%n, a=ax[row], b=bx[col];
+    float val=(a>exception_base && b>exception_base) ? ldexpf(partial[i],a+b) : 0.f;
+    if(bias)val+=bias[col];
+    if constexpr(FP32)static_cast<float*>(y)[i]=val;
+    else static_cast<BF*>(y)[i]=narrow(val);
+}
+
+// A fixed grid also works in CUDA graphs. Only exceptional pairs read
+// their K elements again. Weight exceptions own both-exception entries.
+template<bool FP32>
+KD void repair_bf(const BF* x,const H* w,const int* bx,const BF* special,
+                  const int* columns,const int* bad,const float* bias,void* y,
+                  int m,int n,int k,int slots) {
+    int lane=threadIdx.x&31;
+    Size count_x=Size(bad[0])*n, total=count_x+Size(slots)*m;
+    for(Size p=(blockIdx.x*blockDim.x+threadIdx.x)/32;p<total;p+=gridDim.x*blockDim.x/32){
+        int row,col;
+        float acc=0.f;
+        if(p<count_x){
+            row=bad[1+p/n]; col=p%n;
+            int exponent=bx[col];
+            if(exponent<=exception_base)continue;
+            for(int j=lane;j<k;j+=32){
+                float q=ldexpf(__half2float(w[Size(col)*k+j]),exponent);
+                acc=fmaf(widen(x[Size(row)*k+j]),q,acc);
+            }
+        }else{
+            int slot=(p-count_x)/m;
+            row=(p-count_x)%m;
+            col=columns[slot];
+            if(unsigned(col)>=unsigned(n))continue;
+            for(int j=lane;j<k;j+=32){
+                float q=widen(special[Size(slot)*k+j]);
+                acc=fmaf(widen(x[Size(row)*k+j]),q,acc);
+            }
+        }
+        acc=warp_add(acc);
+        if(!lane){
+            int i=row*n+col;
+            if(bias)acc+=bias[col];
+            if constexpr(FP32)static_cast<float*>(y)[i]=acc;
+            else static_cast<BF*>(y)[i]=narrow(acc);
+        }
+    }
+}
+
+#define FINISH(NAME,REPAIR,FP32) ENTRY void NAME(const int* ax,const int* bx,const float* partial, \
+        const float* bias,void* out,int elems,int n){ \
+    finish_bf<FP32>(ax,bx,partial,bias,out,elems,n); } \
+ENTRY void REPAIR(const BF* x,const H* w,const int* bx,const BF* special,const int* columns, \
+        const int* bad,const float* bias,void* out,int m,int n,int k,int slots){ \
+    repair_bf<FP32>(x,w,bx,special,columns,bad,bias,out,m,n,k,slots); }
+FINISH(bf_restore,bf_repair,true)
+FINISH(bf_restore_round,bf_repair_round,false)
