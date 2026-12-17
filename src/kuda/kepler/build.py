@@ -125,7 +125,7 @@ def load_image(sm, folder=None):
     return image
 
 
-def _assemble(root, targets, folder):
+def _assemble(root, targets, folder, *, keep_ptx=False):
     root = Path(root).resolve()
     folder = folder or cache()
     version, dll = open_compiler(root)
@@ -159,6 +159,7 @@ def _assemble(root, targets, folder):
             info = {
                 "sm": sm,
                 "compute": virtual,
+                "ptx_sha256": sha256(ptx).hexdigest(),
                 "toolkit": version,
                 "source_sha256": sha256(source_bytes()).hexdigest(),
                 "sha256": sha256(image).hexdigest(),
@@ -168,13 +169,15 @@ def _assemble(root, targets, folder):
             meta = binary.with_suffix(".json")
             meta.write_text(json.dumps(info, indent=2, sort_keys=True) + "\n")
             binary.replace(folder / binary.name)
+            if keep_ptx:
+                src.replace(folder / f"sm_{sm}.ptx")
             meta.replace(folder / meta.name)
             load_image(sm, folder)
             results.append(info)
     return results
 
 
-def build(root, targets=None, folder=None):
+def build(root, targets=None, folder=None, *, keep_ptx=False):
     # Old NVRTC dlopens the unversioned builtins by basename. Isolate each
     # toolkit in a child so a newer system library cannot silently take over.
     root = Path(root).resolve()
@@ -193,6 +196,8 @@ def build(root, targets=None, folder=None):
         "--output",
         str(folder or cache()),
     ]
+    if keep_ptx:
+        command.append("--keep-ptx")
     if targets is not None:
         if not targets:
             raise ValueError("Select one or more Kepler targets")
@@ -208,10 +213,19 @@ def main():
         "--arch", help="comma-separated SM numbers, default all supported by toolkit"
     )
     parser.add_argument("--output", type=Path, default=cache())
+    parser.add_argument(
+        "--keep-ptx", action="store_true", help="Keep the intermediate PTX for inspection"
+    )
     args = parser.parse_args()
     targets = [int(x.removeprefix("sm_")) for x in args.arch.split(",")] if args.arch else None
     builder = _assemble if args._worker else build
-    print(json.dumps(builder(args.toolkit, targets, args.output), indent=2, sort_keys=True))
+    print(
+        json.dumps(
+            builder(args.toolkit, targets, args.output, keep_ptx=args.keep_ptx),
+            indent=2,
+            sort_keys=True,
+        )
+    )
 
 
 if __name__ == "__main__":

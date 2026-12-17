@@ -59,7 +59,10 @@ def regenerate(toolkits):
             cache = Path(d) / version
             for meta in build.build(root, folder=cache):
                 require(meta["toolkit"] == version, "Check the selected toolkit paths")
-                row = {k: meta[k] for k in ("sm", "compute", "toolkit", "bytes", "sha256")}
+                row = {
+                    k: meta[k]
+                    for k in ("sm", "compute", "toolkit", "bytes", "sha256", "ptx_sha256")
+                }
                 row["instructions"] = disassemble(root, cache / f"sm_{row['sm']}.cubin", row["sm"])
                 doc["images"].append(row)
     return doc
@@ -81,6 +84,7 @@ def verify(doc):
         require(
             re.fullmatch("[0-9a-f]{64}", row["sha256"]) and row["bytes"] > 64, "Bad fingerprint"
         )
+        require(re.fullmatch("[0-9a-f]{64}", row["ptx_sha256"]), "Bad PTX fingerprint")
         require(row["instructions"].keys() == WARP_ROWS, "Missing warp reductions")
         for counts in row["instructions"].values():
             require(counts["FFMA"] > 0 and counts["SHFL.BFLY"] >= 5, "Incomplete warp body")
@@ -96,7 +100,9 @@ def main():
         verify(doc)
         args.record.write_text(json.dumps(doc, indent=2, sort_keys=True) + "\n")
     verify(json.loads(args.record.read_text()))
-    print("Kepler source and offline evidence match across six images. GPU execution unverified.")
+    print(
+        "Kepler source and offline evidence match across six images. Kepler hardware remains untested."
+    )
 
 
 if __name__ == "__main__":

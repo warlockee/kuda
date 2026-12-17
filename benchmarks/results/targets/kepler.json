@@ -27,6 +27,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "9e38341635497a31f5720a18238ec7ddfa7308fc3d5f2ecf936cbcbb3544dcee",
       "sha256": "e228ba7593d2bf39fddc64214a8de1a81828011167be9b13409ccbae9591868d",
       "sm": 30,
       "toolkit": "10.2"
@@ -48,6 +49,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "9e38341635497a31f5720a18238ec7ddfa7308fc3d5f2ecf936cbcbb3544dcee",
       "sha256": "74acf35f95952aa31848d23e5c35b05458112c2777d26d6fdc8dc32a8252979e",
       "sm": 32,
       "toolkit": "10.2"
@@ -69,6 +71,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "9458581d432b389ae70251aa1c5d05c20716f7177d4e3842481591906cef71b2",
       "sha256": "4ebe4de9f002f7fe523b8b00d645975616214bc177fab918ba2aa38c162b679b",
       "sm": 35,
       "toolkit": "10.2"
@@ -90,6 +93,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "fc3e08ed124bceb79ea7b259b85f5c388233c3a9b3cb60423d73a6d5544f9b22",
       "sha256": "e6568864b129ce093b9c42e24e3ec9127b362f3b53908bcc2640b575d7103dc0",
       "sm": 37,
       "toolkit": "10.2"
@@ -111,6 +115,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "48c0211e4a3c8995a8a04cb88e4bfda2a0f339d73e4987c9bef1cdda1b459c3e",
       "sha256": "c4280e153d7063a74188f2c85fafacc332baf0f60f631a901c9d93ec0821d097",
       "sm": 35,
       "toolkit": "11.8"
@@ -132,6 +137,7 @@
           "SHFL.BFLY": 5
         }
       },
+      "ptx_sha256": "751d0689db0ac8cc32ff53a5639a5f02dbd35946699169cf6a1771d73a0e4672",
       "sha256": "6814d1a1c909e0f556d9b701640f71abc70173ed455d33876e828ec497833802",
       "sm": 37,
       "toolkit": "11.8"

@@ -49,9 +49,7 @@ class Device:
         self._call("cuDeviceGet", C.byref(dev), ordinal)
         self._call("cuDeviceComputeCapability", C.byref(major), C.byref(minor), dev)
         self.sm = 10 * major.value + minor.value
-        if self.sm not in TARGETS:
-            raise RuntimeError(f"Device {ordinal} is sm_{self.sm}. This path is Kepler only")
-        image = load_image(self.sm, folder)
+        image = self._image(ordinal, folder)
         self._call("cuCtxCreate_v2", C.byref(self.ctx), 0, dev)
         try:
             module = _POINTER()
@@ -64,6 +62,11 @@ class Device:
         except BaseException:
             self.close()
             raise
+
+    def _image(self, ordinal, folder):
+        if self.sm not in TARGETS:
+            raise RuntimeError(f"Device {ordinal} is sm_{self.sm}. This path is Kepler only")
+        return load_image(self.sm, folder)
 
     def _call(self, name, *params):
         status = getattr(self.dll, name)(*params)

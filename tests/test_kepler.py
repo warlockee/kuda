@@ -86,10 +86,21 @@ def scalar(tmp_path_factory):
     return C.CDLL(str(so))
 
 
-@pytest.fixture(params=["host"] + (["gpu"] if os.environ.get("KUDA_TEST_KEPLER") else []))
+@pytest.fixture(
+    params=["host"]
+    + (["gpu"] if os.environ.get("KUDA_TEST_KEPLER") else [])
+    + (["replay"] if os.environ.get("KUDA_TEST_PTX_REPLAY") else [])
+)
 def device(request):
     if request.param == "host":
         yield Host(request.getfixturevalue("scalar"))
+    elif request.param == "replay":
+        from pathlib import Path
+
+        from benchmarks.kepler_replay import ReplayDevice
+
+        with ReplayDevice(0, Path(os.environ["KUDA_TEST_PTX_REPLAY"])) as target:
+            yield target
     else:
         with Device(int(os.environ["KUDA_TEST_KEPLER"])) as real:
             yield real

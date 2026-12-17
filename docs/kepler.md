@@ -42,6 +42,18 @@ python benchmarks/verify_kepler.py --rebuild "$TK" "$TK11" --record .local/keple
 diff -u benchmarks/results/targets/kepler.json .local/kepler-check.json
 ```
 
+## Cross-check the GPU path on newer cards
+
+We reassembled each of the five distinct PTX inputs with the matching toolkit for both a TITAN V and an RTX 2080. The SHA-256 of the PTX must match the recorded Kepler input. Targets sm_30 and sm_32 share compute_30 PTX. Each of ten runs passed 18 device checks, including seven weight formats, page tables, fully masked rows, BF16 rounding and token logits for three synthetic models. The [180 recorded checks](../benchmarks/results/targets/kepler-replay.json) exercise real driver calls and parallel reductions on sm_70 and sm_75. Execution of the sm_3x binaries and their performance on Kepler remain open. The production device check still rejects other GPU families.
+
+```bash
+python benchmarks/verify_replay.py
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_replay.py \
+  --toolkit "$TK" --compute 30 --sm 70 --record .local/replay-102-30-70.json
+```
+
+To reproduce the complete matrix, use compute_30, 35 and 37 for CUDA 10.2, plus compute_35 and 37 for 11.8. Run each with sm_70 and sm_75, selecting the matching physical device. Place the ten individual records in a new directory, then run `python benchmarks/verify_replay.py --merge DIR --record .local/replay.json`. Each GPU test uses a fresh context.
+
 ## Check memory before loading a model
 
 ```bash

@@ -1,0 +1,159 @@
+{
+  "source_sha256": "d9b0e233b9c07c835ecd9402cd87f5891f4a625669ffbf2f385e5b975d956ee3",
+  "test_sha256": "14575552d0ade40605a07c63c0fee426edf8541eb33808f4b1766c89b9113cc2",
+  "evidence": "Kepler PTX reassembled for a different GPU",
+  "cases": [
+    "test_attention[replay-1-257-4-1-128-True-True]",
+    "test_attention[replay-3-17-2-2-64-True-False]",
+    "test_attention[replay-5-33-8-2-80-False-True]",
+    "test_attention[replay-6-6-4-4-30-True-True]",
+    "test_attention[replay-7-3-6-2-8-True-False]",
+    "test_bf16_rounding[replay]",
+    "test_full_decoder[replay-llama-False]",
+    "test_full_decoder[replay-qwen2-False]",
+    "test_full_decoder[replay-qwen3-True]",
+    "test_gather_gemv[replay-BF16]",
+    "test_gather_gemv[replay-F16]",
+    "test_gather_gemv[replay-F32]",
+    "test_gather_gemv[replay-Q4_0]",
+    "test_gather_gemv[replay-Q4_K]",
+    "test_gather_gemv[replay-Q6_K]",
+    "test_gather_gemv[replay-Q8_0]",
+    "test_numpy_ops[replay]",
+    "test_overflow_avoiding_attention[replay]"
+  ],
+  "runs": [
+    {
+      "compute": 30,
+      "toolkit": "10.2",
+      "ptx_sha256": "9e38341635497a31f5720a18238ec7ddfa7308fc3d5f2ecf936cbcbb3544dcee",
+      "native_targets_sharing_ptx": [
+        30,
+        32
+      ],
+      "executed_sha256": "a0ef0bf176c21b5f22313d69d1074e41463389f8dd9fed6435ff972242fdaa69",
+      "executed_sm": 70,
+      "gpu": "NVIDIA TITAN V",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 30,
+      "toolkit": "10.2",
+      "ptx_sha256": "9e38341635497a31f5720a18238ec7ddfa7308fc3d5f2ecf936cbcbb3544dcee",
+      "native_targets_sharing_ptx": [
+        30,
+        32
+      ],
+      "executed_sha256": "a83822aacf788b249f7f6c44c95e5e21163ff5eab6441b0283aca47e44853390",
+      "executed_sm": 75,
+      "gpu": "NVIDIA GeForce RTX 2080",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 35,
+      "toolkit": "10.2",
+      "ptx_sha256": "9458581d432b389ae70251aa1c5d05c20716f7177d4e3842481591906cef71b2",
+      "native_targets_sharing_ptx": [
+        35
+      ],
+      "executed_sha256": "098d80449decc1301b939d6aaf0200ccbd0851af546399bc4fba1aef437a30e7",
+      "executed_sm": 70,
+      "gpu": "NVIDIA TITAN V",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 35,
+      "toolkit": "10.2",
+      "ptx_sha256": "9458581d432b389ae70251aa1c5d05c20716f7177d4e3842481591906cef71b2",
+      "native_targets_sharing_ptx": [
+        35
+      ],
+      "executed_sha256": "faf6dcda0759f13f8495a0088aeb5fc2a7775ffda3df4657421f92c0e4734144",
+      "executed_sm": 75,
+      "gpu": "NVIDIA GeForce RTX 2080",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 37,
+      "toolkit": "10.2",
+      "ptx_sha256": "fc3e08ed124bceb79ea7b259b85f5c388233c3a9b3cb60423d73a6d5544f9b22",
+      "native_targets_sharing_ptx": [
+        37
+      ],
+      "executed_sha256": "22c06e34d650c415dc2ba575865afcf481d6a97873ffb16352a0661dd2c07419",
+      "executed_sm": 70,
+      "gpu": "NVIDIA TITAN V",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 37,
+      "toolkit": "10.2",
+      "ptx_sha256": "fc3e08ed124bceb79ea7b259b85f5c388233c3a9b3cb60423d73a6d5544f9b22",
+      "native_targets_sharing_ptx": [
+        37
+      ],
+      "executed_sha256": "c1080e2105711d4dbf82d487462435b4489b2a4cea90a7cc132613ab395f0657",
+      "executed_sm": 75,
+      "gpu": "NVIDIA GeForce RTX 2080",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 35,
+      "toolkit": "11.8",
+      "ptx_sha256": "48c0211e4a3c8995a8a04cb88e4bfda2a0f339d73e4987c9bef1cdda1b459c3e",
+      "native_targets_sharing_ptx": [
+        35
+      ],
+      "executed_sha256": "3e2ea7eea7c6d6aedac4eaddad1c43ac4d77813be540dd3c9cea82e4031b3a20",
+      "executed_sm": 70,
+      "gpu": "NVIDIA TITAN V",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 35,
+      "toolkit": "11.8",
+      "ptx_sha256": "48c0211e4a3c8995a8a04cb88e4bfda2a0f339d73e4987c9bef1cdda1b459c3e",
+      "native_targets_sharing_ptx": [
+        35
+      ],
+      "executed_sha256": "6bcd011656912156533a1e3907c579312f76ea19fb69bfb974fae8bab67fd620",
+      "executed_sm": 75,
+      "gpu": "NVIDIA GeForce RTX 2080",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 37,
+      "toolkit": "11.8",
+      "ptx_sha256": "751d0689db0ac8cc32ff53a5639a5f02dbd35946699169cf6a1771d73a0e4672",
+      "native_targets_sharing_ptx": [
+        37
+      ],
+      "executed_sha256": "b1865e7131c96471159274c157e2e6de5ef069b91470e3e06c3c899599c4f053",
+      "executed_sm": 70,
+      "gpu": "NVIDIA TITAN V",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    },
+    {
+      "compute": 37,
+      "toolkit": "11.8",
+      "ptx_sha256": "751d0689db0ac8cc32ff53a5639a5f02dbd35946699169cf6a1771d73a0e4672",
+      "native_targets_sharing_ptx": [
+        37
+      ],
+      "executed_sha256": "75dd3bf24ca989b340aa88386eda0f0b60b0eed5c3a1e64be6bf49e4b7504f0e",
+      "executed_sm": 75,
+      "gpu": "NVIDIA GeForce RTX 2080",
+      "cuda_driver_api": 12060,
+      "passed": 18
+    }
+  ]
+}

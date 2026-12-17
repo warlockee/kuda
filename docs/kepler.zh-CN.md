@@ -42,6 +42,20 @@ python benchmarks/verify_kepler.py --rebuild "$TK" "$TK11" --record .local/keple
 diff -u benchmarks/results/targets/kepler.json .local/kepler-check.json
 ```
 
+## 在其他架构上复核 GPU 逻辑
+
+同一个 CUDA 源文件生成了 5 份不同的 Kepler PTX。sm_30 和 sm_32 共用 compute_30。每份都用对应工具链直接汇编给 TITAN V 和 RTX 2080，核对输入 PTX 与[离线记录](../benchmarks/results/targets/kepler.json)的 SHA-256 一致。两张卡各运行 5 组测试，每组 18 项，涵盖 7 种权重格式、页表、完全遮蔽行、BF16 舍入和三个小型合成模型的逐词分数，合计 [180 次检查通过](../benchmarks/results/targets/kepler-replay.json)。
+
+实际执行的是 sm_70 和 sm_75 机器码。这些数据验证了真实 GPU 的驱动调用和并行计算逻辑，无法判断 sm_3x 机器码在旧硬件上的兼容性和速度。生产入口仍拒绝非 Kepler 设备。以下命令指定一张做复核的卡，结果保存到新文件。
+
+```bash
+python benchmarks/verify_replay.py
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_replay.py \
+  --toolkit "$TK" --compute 30 --sm 70 --record .local/replay-102-30-70.json
+```
+
+完整复现时，CUDA 10.2 选择 compute_30、35、37，11.8 选择 compute_35、37。分别针对 sm_70、75 执行，选择对应的显卡编号。把十份 JSON 放在同一个空目录，再用 `python benchmarks/verify_replay.py --merge 目录 --record .local/replay.json` 汇总。每项测试都使用独立 CUDA 上下文。
+
 ## 先估算显存
 
 ```bash
