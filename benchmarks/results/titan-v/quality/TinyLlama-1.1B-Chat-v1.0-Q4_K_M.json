@@ -1,0 +1,40 @@
+{
+  "model": "TinyLlama-1.1B-Chat-v1.0-Q4_K_M.gguf",
+  "positions": 65,
+  "scored_continuation": 64,
+  "disagreements": [
+    {
+      "index": 44,
+      "kuda_top2": [
+        [
+          16394,
+          19.5
+        ],
+        [
+          1372,
+          19.484375
+        ]
+      ],
+      "llama_top2": [
+        [
+          1372,
+          19.52731323
+        ],
+        [
+          16394,
+          19.44560051
+        ]
+      ],
+      "kuda_margin": 0.01562,
+      "llama_margin": 0.08171
+    }
+  ],
+  "kuda": {
+    "mean_nll": 0.751567,
+    "perplexity": 2.120319
+  },
+  "llama": {
+    "mean_nll": 0.751279,
+    "perplexity": 2.119709
+  }
+}

@@ -40,6 +40,8 @@ python examples/router.py models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf \
   --tokenizer models/Qwen3-8B/tokenizer.json
 ```
 
+For repeated independent prompts, run `python -m kuda.console models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf --tokenizer models/Qwen3-8B`. Use `/route TEXT` for constrained classification or `/quit` to exit.
+
 For Q6 use `qwen3q6` and `Qwen3-8B-Q6_K.gguf`. For a smaller model run `python examples/fetch_inputs.py qwen05b` and `python -m kuda.generate models/Qwen2.5-0.5B-Instruct`. A full 7B FP16 checkpoint exceeds a single 12 GB card. See [the examples](docs/models.md) for a two-GPU split, draft verification, direct Python calls and streaming individual token steps.
 
 ### Use existing PyTorch code
@@ -82,7 +84,21 @@ python -m kuda.media tts models/mms-tts-eng 'This is a test of local speech synt
 ## Measurements
 
 <!-- summary:begin -->
-[See the measured results and raw runs](benchmarks/README.md).
+On one TITAN V, KUDA's clearest advantages were short-prompt inference and Whisper. The table compares resident models on the same GGUF, with greedy device-side selection, 128 prompt tokens and 64 fixed continuation steps. Values are medians over two runs of nine requests per engine. Time excludes model loading and warmup.
+
+| Checkpoint | KUDA first decision | llama.cpp first decision | KUDA tok/s | llama.cpp tok/s | Same top-1 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B Q4_K_M | 54.6 ms | 141.7 ms | 115.9 | 105.0 | 63/65 |
+| Qwen2.5-7B Q6_K | 82.1 ms | 133.0 ms | 85.2 | 83.4 | 65/65 |
+| Qwen3-8B Q4_K_M | 78.5 ms | 144.7 ms | 99.4 | 93.4 | 63/65 |
+| Qwen3-8B Q6_K | 87.9 ms | 122.0 ms | 79.3 | 76.5 | 65/65 |
+
+- **Free generation** produced identical token sequences in four small Q4 tests. On the Python task the 7B model generated 91 decisions including the stop symbol in 855 ms with KUDA and 997 ms with llama.cpp. This measures latency, without scoring or executing the code.
+- **Longer prompts** narrowed or reversed the advantage. At 1,024 prompt tokens, Qwen3-8B Q4 decoded at 90.6 and 90.7 tok/s respectively. Sustained load also triggered software thermal throttling. The report includes separate runs after cooldown.
+- **Whisper small** took 57 ms for 4.2 seconds of Mandarin and 84 ms for 11 seconds of English, including feature extraction and text decoding. Transformers took 191 and 299 ms. These are two single-clip checks.
+- **Vision** saw little difference from graphed PyTorch SDPA. **BF16** is checked software compatibility. The language timings above use FP16 activations.
+
+[Read the full comparison](benchmarks/README.md) · [Inspect the records](benchmarks/results/titan-v) · [Build an offline, bilingual report](benchmarks/README.md#inspect-the-records)
 <!-- summary:end -->
 
 ## Compiler scope

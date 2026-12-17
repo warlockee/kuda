@@ -1,0 +1,114 @@
+{
+  "Qwen2.5-0.5B-Instruct": {
+    "peer": false,
+    "layers": [
+      12,
+      12
+    ],
+    "weights_mib": [
+      602.76,
+      342.76
+    ],
+    "answer": "Paris",
+    "observations": [
+      {
+        "operation": "prefill",
+        "graph_exact": true,
+        "same_top1": true,
+        "cosine_min": 0.9999992847442627,
+        "max_abs": 0.0234375,
+        "above_original_tolerance": 0
+      },
+      {
+        "operation": "verify",
+        "graph_exact": true,
+        "same_top1": true,
+        "cosine_min": 0.9999896287918091,
+        "max_abs": 0.0693359375,
+        "above_original_tolerance": 3
+      },
+      {
+        "operation": "after_rewind",
+        "graph_exact": true,
+        "same_top1": true,
+        "cosine_min": 0.9999954104423523,
+        "max_abs": 0.0625,
+        "above_original_tolerance": 0
+      }
+    ]
+  },
+  "Qwen2.5-7B-Instruct-F16.gguf": {
+    "peer": false,
+    "layers": [
+      17,
+      11
+    ],
+    "weights_mib": [
+      9663.28,
+      4906.99
+    ],
+    "answer": "Paris",
+    "observations": [
+      {
+        "iteration": 0,
+        "prompt": 31,
+        "first_ms": 43.4883239940973,
+        "decode_tps": 32.05363085314022,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      },
+      {
+        "iteration": 1,
+        "prompt": 31,
+        "first_ms": 43.11772600340191,
+        "decode_tps": 32.2412472278556,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      },
+      {
+        "iteration": 2,
+        "prompt": 31,
+        "first_ms": 42.54002799279988,
+        "decode_tps": 32.20834217341853,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      },
+      {
+        "iteration": 3,
+        "prompt": 31,
+        "first_ms": 42.66832100984175,
+        "decode_tps": 32.20846763201997,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      },
+      {
+        "iteration": 4,
+        "prompt": 31,
+        "first_ms": 42.53688899916597,
+        "decode_tps": 32.241154388080815,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      },
+      {
+        "iteration": 5,
+        "prompt": 31,
+        "first_ms": 42.6089510001475,
+        "decode_tps": 32.24244305242225,
+        "peak_mib": [
+          9768.77,
+          5012.48
+        ]
+      }
+    ]
+  }
+}

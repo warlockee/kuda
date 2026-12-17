@@ -1,0 +1,117 @@
+{
+  "hf": {
+    "Qwen2.5-0.5B-Instruct": [
+      {
+        "prompt": "What is the capital of France? Reply with one word.",
+        "compared": 2,
+        "same_top1": 2,
+        "min_cosine": 0.9999969601631165,
+        "response": "Paris"
+      },
+      {
+        "prompt": "计算 12 加 23 的和，只回复数字。",
+        "compared": 3,
+        "same_top1": 3,
+        "min_cosine": 0.9999933242797852,
+        "response": "35"
+      },
+      {
+        "prompt": "Write a Python function to reverse a string.",
+        "compared": 10,
+        "same_top1": 10,
+        "min_cosine": 0.999995231628418,
+        "response": "Certainly! Here's a Python function that takes a"
+      }
+    ],
+    "Qwen3-0.6B": [
+      {
+        "prompt": "What is the capital of France? Reply with one word.",
+        "compared": 2,
+        "same_top1": 2,
+        "min_cosine": 0.9999920129776001,
+        "response": "Paris"
+      },
+      {
+        "prompt": "计算 12 加 23 的和，只回复数字。",
+        "compared": 3,
+        "same_top1": 3,
+        "min_cosine": 0.9999942183494568,
+        "response": "35"
+      },
+      {
+        "prompt": "Write a Python function to reverse a string.",
+        "compared": 10,
+        "same_top1": 10,
+        "min_cosine": 0.9999980330467224,
+        "response": "Here's a simple Python function to reverse a string"
+      }
+    ]
+  },
+  "models": [
+    {
+      "model": "Qwen3-8B-Q4_K_M.gguf",
+      "resident_mib": 4813.05,
+      "fused_qkv_layers": 0,
+      "max_abs_fused_vs_split": 0.0,
+      "peak_mib": 4879.6,
+      "answers": [
+        "Paris",
+        "BILLING",
+        "35",
+        "return x ** 2"
+      ]
+    },
+    {
+      "model": "Qwen3-8B-Q6_K.gguf",
+      "resident_mib": 6441.93,
+      "fused_qkv_layers": 0,
+      "max_abs_fused_vs_split": 0.0,
+      "peak_mib": 6508.4,
+      "answers": [
+        "Paris",
+        "BILLING",
+        "35",
+        "return x ** 2"
+      ]
+    },
+    {
+      "model": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+      "resident_mib": 4467.15,
+      "fused_qkv_layers": 28,
+      "max_abs_fused_vs_split": 0.0,
+      "peak_mib": 4521.2,
+      "answers": [
+        "Paris",
+        "BILLING",
+        "35",
+        "return x ** 2"
+      ]
+    },
+    {
+      "model": "Qwen2.5-7B-Instruct-Q6_K.gguf",
+      "resident_mib": 5998.07,
+      "fused_qkv_layers": 28,
+      "max_abs_fused_vs_split": 0.0,
+      "peak_mib": 6052.1,
+      "answers": [
+        "Paris",
+        "BILLING",
+        "35",
+        "return x ** 2"
+      ]
+    },
+    {
+      "model": "Qwen2.5-7B-Instruct-Q8_0.gguf",
+      "resident_mib": 7749.47,
+      "fused_qkv_layers": 28,
+      "max_abs_fused_vs_split": 0.0,
+      "peak_mib": 7818.3,
+      "answers": [
+        "Paris",
+        "BILLING",
+        "35",
+        "return x ** 2"
+      ]
+    }
+  ]
+}

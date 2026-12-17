@@ -1,0 +1,157 @@
+{
+  "hardware": {
+    "primary": "NVIDIA TITAN V",
+    "sm": 70,
+    "primary_mib": 12287,
+    "cpu": "AMD Ryzen 9 5900X",
+    "os": "Ubuntu 24.04 x86-64 on Windows WSL2",
+    "driver": "560.94",
+    "cuda_driver_version": 12060,
+    "secondary_for_correctness_and_sharding": "NVIDIA GeForce RTX 2080 sm_75"
+  },
+  "software": {
+    "python": "3.12.3",
+    "packages": {
+      "torch": "2.15.0+ku129.volta.kv135",
+      "numpy": "2.4.6",
+      "transformers": "4.57.6",
+      "tokenizers": "0.22.2",
+      "huggingface_hub": "0.36.2",
+      "safetensors": "0.8.0",
+      "scipy": "1.18.1",
+      "soundfile": "0.14.0",
+      "Pillow": "13.0.0",
+      "faster-whisper": "1.2.1",
+      "ctranslate2": "4.9.3",
+      "sentencepiece": "0.2.3",
+      "protobuf": "7.37.0"
+    },
+    "gguf": "0.19.0 from pinned llama.cpp checkout",
+    "llama_cpp": "f48d38cc2985ac28cab5e6414623ddaedcee496d",
+    "pytorch_source": "31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457",
+    "cuda_host": "12.9.2",
+    "nvcc": "12.9.86",
+    "kvcc_device_headers": "13.5.1",
+    "clang": "23.1.8",
+    "ptx": "8.8",
+    "cudnn": "9.10.2",
+    "nccl": "2.30.7"
+  },
+  "protocol": {
+    "main": "llama CPU argmax and KUDA GPU argmax, return one token to host",
+    "sampler": "llama backend greedy and KUDA GPU argmax, return one token to host",
+    "long": "same as sampler with 1024 prompt tokens",
+    "thermal": "separate 1024 prompt controls, 65 C maximum initial temperature, 500 ms polling, 3 warmup, 9 measured",
+    "generation": "Qwen chat, greedy with device decisions and two stop symbols, up to 128 generated tokens, dynamic prefill, decode graphs, context 256",
+    "media": "3 processes, 3 warmups + 11 warm runs each, pooled median",
+    "session_order": [
+      "llama",
+      "kuda",
+      "kuda",
+      "llama"
+    ],
+    "prompt_tokens": 128,
+    "continuation_tokens": 64,
+    "scored_positions": 65,
+    "warmups_per_process": 3,
+    "measured_per_process": 9,
+    "batch": 1,
+    "kv_cache": "FP16",
+    "main_code_commit": "c730901",
+    "generation_code_commit": "14e8101",
+    "gguf_reader_and_signed_zero_commit": "f4042db",
+    "sampler_and_routing_code_commit": "1ac838b",
+    "controls": "one separate 3 + 9 process per configuration",
+    "length_note": "Matched tests use the same teacher-forced continuation. Free generation uses no known continuation. Fixtures repeat the code text when necessary."
+  },
+  "fixtures": {
+    "qwen-128": {
+      "tokens": 192,
+      "sha256": "c11c9f3f2142e2d4ff0565f4e33d7d4cc6d65c9c50f4c5e80d77556008539894"
+    },
+    "tiny-128": {
+      "tokens": 192,
+      "sha256": "e24104d0a555484102fdedbba00822688597e0ca874fe64f6e2cf344675ec9ee"
+    },
+    "qwen-1024": {
+      "tokens": 1088,
+      "sha256": "026ab9ec024d780f0214b88f0ed760d7f8e7a5404cd47012c1978bfa4a588095"
+    }
+  },
+  "checkpoints": {
+    "Qwen2.5-0.5B-Instruct-F16.gguf": {
+      "sha256": "a2abf90c26709fcef606c533e77c3c77e14d05a6802c4ec36b76a659db2ad535",
+      "bytes": 994156608,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 25,
+      "source": "llama.cpp conversion from safetensors"
+    },
+    "Qwen2.5-7B-Instruct-Q4_K_M.gguf": {
+      "sha256": "0d9a1733e45b9f78fdc3897469d3f0e466e81fa11fcf95b257636aa83dd39812",
+      "bytes": 4683080288,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 29,
+      "source": "llama.cpp conversion from safetensors"
+    },
+    "Qwen2.5-7B-Instruct-Q6_K.gguf": {
+      "sha256": "4c2e032c5b76f9fa8ddb20a3a6b26b0ddc0f275eca30102cbb96dc93bbae7662",
+      "bytes": 6254205536,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 29,
+      "source": "llama.cpp conversion from safetensors"
+    },
+    "Qwen2.5-7B-Instruct-Q8_0.gguf": {
+      "sha256": "c12b47531e230b4769dbf67a8f3796d976419703f2c9c626bb46a1ffe2f0c87b",
+      "bytes": 8098531936,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 29,
+      "source": "llama.cpp conversion from safetensors"
+    },
+    "Qwen3-8B-Q4_K_M.gguf": {
+      "sha256": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+      "bytes": 5027783488,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 37,
+      "source": "Qwen/Qwen3-8B-GGUF"
+    },
+    "Qwen3-8B-Q6_K.gguf": {
+      "sha256": "cb042ccd76795a8830d6be6bd4165245847cc68e41797b13bd61aed4c2cfbce6",
+      "bytes": 6725899040,
+      "fixture": "qwen-128",
+      "llama_offloaded_layers_including_output": 37,
+      "source": "Qwen/Qwen3-8B-GGUF"
+    },
+    "TinyLlama-1.1B-Chat-v1.0-Q4_K_M.gguf": {
+      "sha256": "a66a80634d88fd8f42f55fc0ab14d9ba9351e5ee8fa356391149b05fa74154d5",
+      "bytes": 667818944,
+      "fixture": "tiny-128",
+      "llama_offloaded_layers_including_output": 23,
+      "source": "llama.cpp conversion from safetensors"
+    }
+  },
+  "model_revisions": {
+    "Qwen/Qwen2.5-7B-Instruct": "a09a35458c702b33eeacc393d103063234e8bc28",
+    "Qwen/Qwen2.5-0.5B-Instruct": "7ae557604adf67be50417f59c2c2f167def9a775",
+    "Qwen/Qwen3-0.6B": "c1899de289a04d12100db370d81485cdf75e47ca",
+    "Qwen/Qwen3-8B": "b968826d9c46dd6066d109eabc6255188de91218",
+    "Qwen/Qwen3-8B-GGUF": "7c41481f57cb95916b40956ab2f0b139b296d974",
+    "TinyLlama/TinyLlama-1.1B-Chat-v1.0": "fe8a4ea1ffedaf415f4da2f062534de366a451e6",
+    "openai/whisper-small": "973afd24965f72e36ca33b3055d56a652f456b4d",
+    "facebook/mms-tts-eng": "c71de0fe7204c83f1c10820a7d696d0b450048ba",
+    "google/vit-base-patch16-224": "3f49326eb077187dfe1c2a2bb15fbd74e6ab91e3"
+  },
+  "samples": {
+    "aishell.wav": {
+      "url": "https://huggingface.co/pkufool/icefall_asr_aishell_tdnn_lstm_ctc/resolve/a04727434b5fe6444098d0bff7d28e0217888a0c/test_waves/BAC009S0764W0121.wav",
+      "sha256": "46dbc998c9d1d48111267c40741dd3200f2e5bcf4075f8c4c97f4451160dce50"
+    },
+    "jfk.flac": {
+      "url": "https://raw.githubusercontent.com/openai/whisper/86098128c0b4f24f0e2aa2994de830614b474227/tests/jfk.flac",
+      "sha256": "63a4b1e4c1dc655ac70961ffbf518acd249df237e5a0152faae9a4a836949715"
+    },
+    "cats.png": {
+      "url": "https://huggingface.co/datasets/huggingface/documentation-images/resolve/857a2beac871ce562d11d2c08e4891948b26c4cf/coco_sample.png",
+      "sha256": "cf6f3c4befa148732c7453e0de5afab00f682427435fead2d88b07a9615cdac2"
+    }
+  }
+}

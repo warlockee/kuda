@@ -1,0 +1,48 @@
+[
+  {
+    "model": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+    "tensors": 339,
+    "skipped": [
+      "tokenizer.ggml.merges",
+      "tokenizer.ggml.token_type",
+      "tokenizer.ggml.tokens"
+    ],
+    "full_ms": [
+      5012.2667,
+      5013.4289,
+      5203.6968,
+      5064.6131
+    ],
+    "model_only_ms": [
+      90.6603,
+      76.3999,
+      80.9015,
+      80.9247
+    ],
+    "full_median_ms": 5039.021,
+    "model_only_median_ms": 80.9131
+  },
+  {
+    "model": "Qwen3-8B-Q4_K_M.gguf",
+    "tensors": 399,
+    "skipped": [
+      "tokenizer.ggml.merges",
+      "tokenizer.ggml.token_type",
+      "tokenizer.ggml.tokens"
+    ],
+    "full_ms": [
+      5217.2982,
+      6712.888,
+      4840.2765,
+      4770.1079
+    ],
+    "model_only_ms": [
+      74.7918,
+      76.1074,
+      76.0206,
+      76.1501
+    ],
+    "full_median_ms": 5028.7873500000005,
+    "model_only_median_ms": 76.064
+  }
+]

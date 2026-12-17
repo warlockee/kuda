@@ -40,6 +40,8 @@ python examples/router.py models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf \
   --tokenizer models/Qwen3-8B/tokenizer.json
 ```
 
+要让模型常驻显存，执行 `python -m kuda.console models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf --tokenizer models/Qwen3-8B`。每行是独立请求，输入 `/route 我被重复扣款了` 可进行分类，`/quit` 退出。
+
 使用 Q6 时改用 `qwen3q6` 和 `Qwen3-8B-Q6_K.gguf`。想用更小的模型，可执行 `python examples/fetch_inputs.py qwen05b` 和 `python -m kuda.generate models/Qwen2.5-0.5B-Instruct`。7B 的 FP16 权重超过单卡 12 GB，已验证用 TITAN V 和 RTX 2080 分层运行。[更多示例](docs/models.md)包含双卡、逐 token 调用、路由和草稿验证。
 
 ## 在 PyTorch 里调用
@@ -81,7 +83,21 @@ python -m kuda.media tts models/mms-tts-eng 'This is a test of local speech synt
 ## 实测结果
 
 <!-- summary:begin -->
-[实测报告与原始记录](benchmarks/README.md)
+在这台 TITAN V 上，KUDA 对短提示和 Whisper 的改善最明显。两边使用同一份 GGUF，在 GPU 选择下一个 token。下表为 128 token 提示和 64 步固定后续输入，两轮各 9 次请求的中位数。模型已驻留显存，计时不含加载和预热。
+
+| 模型 | KUDA 首个预测 | llama.cpp 首个预测 | KUDA token/s | llama.cpp token/s | 首选 token 一致 |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Qwen2.5-7B Q4_K_M | 54.6 ms | 141.7 ms | 115.9 | 105.0 | 63/65 |
+| Qwen2.5-7B Q6_K | 82.1 ms | 133.0 ms | 85.2 | 83.4 | 65/65 |
+| Qwen3-8B Q4_K_M | 78.5 ms | 144.7 ms | 99.4 | 93.4 | 63/65 |
+| Qwen3-8B Q6_K | 87.9 ms | 122.0 ms | 79.3 | 76.5 | 65/65 |
+
+- **自主生成**的四组 Q4 测试里，两边每个 token 都相同。7B 的 Python 代码任务共产生 91 个 token（含结束符），KUDA 用时 855 毫秒，llama.cpp 用时 997 毫秒。这里只测耗时，没有执行或评价代码。
+- **长提示**下差距缩小，部分项目由 llama.cpp 领先。1,024 token 输入时，8B Q4 分别为 90.6 和 90.7 token/s。持续运行期间曾触发软件热降频，报告另列了冷却后分开复测的结果。
+- **Whisper small** 处理 4.2 秒中文和 11 秒英文音频分别用时 57 和 84 毫秒，Transformers 分别用时 191 和 299 毫秒。包含特征提取和文本解码，每个语言只有一个音频样本。
+- **图像分类**与已使用 CUDA Graph 的 PyTorch SDPA 耗时接近。**BF16** 采用软件兼容方案。上表语言模型的激活使用 FP16。
+
+[详细对比](benchmarks/README.md) · [逐次测量记录](benchmarks/results/titan-v) · [生成离线中英文报告](benchmarks/README.md#inspect-the-records)
 <!-- summary:end -->
 
 ## CUDA 版本和许可

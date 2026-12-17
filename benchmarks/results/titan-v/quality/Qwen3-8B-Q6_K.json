@@ -1,0 +1,14 @@
+{
+  "model": "Qwen3-8B-Q6_K.gguf",
+  "positions": 65,
+  "scored_continuation": 64,
+  "disagreements": [],
+  "kuda": {
+    "mean_nll": 1.246067,
+    "perplexity": 3.476644
+  },
+  "llama": {
+    "mean_nll": 1.249111,
+    "perplexity": 3.487242
+  }
+}

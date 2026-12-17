@@ -1,0 +1,40 @@
+{
+  "model": "Qwen2.5-0.5B-Instruct-F16.gguf",
+  "positions": 65,
+  "scored_continuation": 64,
+  "disagreements": [
+    {
+      "index": 56,
+      "kuda_top2": [
+        [
+          198,
+          19.578125
+        ],
+        [
+          882,
+          19.578125
+        ]
+      ],
+      "llama_top2": [
+        [
+          882,
+          19.57818604
+        ],
+        [
+          198,
+          19.56818008
+        ]
+      ],
+      "kuda_margin": 0.0,
+      "llama_margin": 0.01001
+    }
+  ],
+  "kuda": {
+    "mean_nll": 1.552721,
+    "perplexity": 4.724309
+  },
+  "llama": {
+    "mean_nll": 1.553003,
+    "perplexity": 4.725638
+  }
+}

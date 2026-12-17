@@ -1,0 +1,142 @@
+[
+  {
+    "model": "Qwen2.5-7B-Instruct-Q4_K_M",
+    "backend": "kuda",
+    "reps": 18,
+    "sessions": [
+      {
+        "first_ms": 394.512,
+        "decode_tps": 107.048
+      },
+      {
+        "first_ms": 394.21,
+        "decode_tps": 105.488
+      }
+    ],
+    "warmup": 6,
+    "first_call_ms": 1256.049,
+    "first_ms": {
+      "median": 394.436,
+      "p25": 394.16,
+      "p75": 431.074
+    },
+    "decode_tps": {
+      "median": 106.268,
+      "p25": 103.025,
+      "p75": 107.549
+    },
+    "decode_ms": {
+      "median": 602.285,
+      "p25": 595.076,
+      "p75": 621.232
+    },
+    "stable_top1": true,
+    "comparisons": 65,
+    "torch_peak_mib": 4730.79,
+    "matched_llama": 65
+  },
+  {
+    "model": "Qwen2.5-7B-Instruct-Q4_K_M",
+    "backend": "llama",
+    "reps": 18,
+    "sessions": [
+      {
+        "first_ms": 394.835,
+        "decode_tps": 98.28
+      },
+      {
+        "first_ms": 394.705,
+        "decode_tps": 98.035
+      }
+    ],
+    "warmup": 6,
+    "first_call_ms": 466.154,
+    "first_ms": {
+      "median": 394.77,
+      "p25": 394.609,
+      "p75": 394.872
+    },
+    "decode_tps": {
+      "median": 98.218,
+      "p25": 97.788,
+      "p75": 98.297
+    },
+    "decode_ms": {
+      "median": 651.611,
+      "p25": 651.085,
+      "p75": 654.475
+    },
+    "stable_top1": true,
+    "comparisons": 65
+  },
+  {
+    "model": "Qwen3-8B-Q4_K_M",
+    "backend": "kuda",
+    "reps": 18,
+    "sessions": [
+      {
+        "first_ms": 429.653,
+        "decode_tps": 90.478
+      },
+      {
+        "first_ms": 429.678,
+        "decode_tps": 90.603
+      }
+    ],
+    "warmup": 6,
+    "first_call_ms": 1345.802,
+    "first_ms": {
+      "median": 429.657,
+      "p25": 429.598,
+      "p75": 429.733
+    },
+    "decode_tps": {
+      "median": 90.569,
+      "p25": 90.364,
+      "p75": 90.629
+    },
+    "decode_ms": {
+      "median": 706.645,
+      "p25": 706.174,
+      "p75": 708.249
+    },
+    "stable_top1": true,
+    "comparisons": 65,
+    "torch_peak_mib": 5141.69,
+    "matched_llama": 65
+  },
+  {
+    "model": "Qwen3-8B-Q4_K_M",
+    "backend": "llama",
+    "reps": 18,
+    "sessions": [
+      {
+        "first_ms": 420.263,
+        "decode_tps": 90.806
+      },
+      {
+        "first_ms": 420.548,
+        "decode_tps": 89.739
+      }
+    ],
+    "warmup": 6,
+    "first_call_ms": 510.958,
+    "first_ms": {
+      "median": 420.378,
+      "p25": 420.116,
+      "p75": 420.844
+    },
+    "decode_tps": {
+      "median": 90.698,
+      "p25": 89.932,
+      "p75": 91.133
+    },
+    "decode_ms": {
+      "median": 705.64,
+      "p25": 702.273,
+      "p75": 711.662
+    },
+    "stable_top1": true,
+    "comparisons": 65
+  }
+]

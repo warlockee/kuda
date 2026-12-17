@@ -1,0 +1,95 @@
+{
+  "rows_per_matrix": 19,
+  "checkpoints": [
+    {
+      "model": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+      "formats": {
+        "Q6_K": {
+          "tensors": 29,
+          "rows": 551,
+          "values": 6060544,
+          "different_zero_sign": 0
+        },
+        "Q4_K": {
+          "tensors": 169,
+          "rows": 3211,
+          "values": 15593984,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 21654528
+    },
+    {
+      "model": "Qwen2.5-7B-Instruct-Q6_K.gguf",
+      "formats": {
+        "Q6_K": {
+          "tensors": 198,
+          "rows": 3762,
+          "values": 21654528,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 21654528
+    },
+    {
+      "model": "Qwen2.5-7B-Instruct-Q8_0.gguf",
+      "formats": {
+        "Q8_0": {
+          "tensors": 198,
+          "rows": 3762,
+          "values": 21654528,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 21654528
+    },
+    {
+      "model": "Qwen3-8B-Q4_K_M.gguf",
+      "formats": {
+        "Q6_K": {
+          "tensors": 37,
+          "rows": 703,
+          "values": 5681152,
+          "different_zero_sign": 0
+        },
+        "Q4_K": {
+          "tensors": 217,
+          "rows": 4123,
+          "values": 19689472,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 25370624
+    },
+    {
+      "model": "Qwen3-8B-Q6_K.gguf",
+      "formats": {
+        "Q6_K": {
+          "tensors": 254,
+          "rows": 4826,
+          "values": 25370624,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 25370624
+    },
+    {
+      "model": "TinyLlama-1.1B-Chat-v1.0-Q4_K_M.gguf",
+      "formats": {
+        "Q6_K": {
+          "tensors": 21,
+          "rows": 399,
+          "values": 1498112,
+          "different_zero_sign": 0
+        },
+        "Q4_K": {
+          "tensors": 135,
+          "rows": 2565,
+          "values": 6070272,
+          "different_zero_sign": 0
+        }
+      },
+      "values": 7568384
+    }
+  ]
+}

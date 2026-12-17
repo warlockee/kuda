@@ -1,0 +1,65 @@
+{
+  "model": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+  "positions": 65,
+  "scored_continuation": 64,
+  "disagreements": [
+    {
+      "index": 20,
+      "kuda_top2": [
+        [
+          1102,
+          28.859375
+        ],
+        [
+          10591,
+          28.8125
+        ]
+      ],
+      "llama_top2": [
+        [
+          10591,
+          28.88673019
+        ],
+        [
+          1102,
+          28.87311363
+        ]
+      ],
+      "kuda_margin": 0.04688,
+      "llama_margin": 0.01362
+    },
+    {
+      "index": 53,
+      "kuda_top2": [
+        [
+          1965,
+          23.78125
+        ],
+        [
+          729,
+          23.703125
+        ]
+      ],
+      "llama_top2": [
+        [
+          729,
+          23.76950073
+        ],
+        [
+          1965,
+          23.75452995
+        ]
+      ],
+      "kuda_margin": 0.07812,
+      "llama_margin": 0.01497
+    }
+  ],
+  "kuda": {
+    "mean_nll": 1.033622,
+    "perplexity": 2.811229
+  },
+  "llama": {
+    "mean_nll": 1.023622,
+    "perplexity": 2.783258
+  }
+}

@@ -1,0 +1,236 @@
+{
+  "device": "NVIDIA TITAN V",
+  "reps": 11,
+  "projections": [
+    {
+      "input": "normal",
+      "mnk": [
+        128,
+        1024,
+        896
+      ],
+      "unscaled_fp16_nonfinite_outputs": 0,
+      "frozen_nonfinite_outputs": 0,
+      "checked_tiles_wmma_fp32": [
+        28672,
+        0
+      ],
+      "frozen_inputs_scaled_fp32": [
+        128,
+        0
+      ],
+      "frozen_weight_exception_rows": 0,
+      "frozen_weight_bytes": 1839104,
+      "timing": {
+        "fp32_with_input_casts": {
+          "us": 83.1488,
+          "p25_us": 78.0288,
+          "p75_us": 85.1968,
+          "incremental_peak_mib": 12.562,
+          "launches_per_graph": 5,
+          "max_abs_error": 0.0
+        },
+        "checked_tiles": {
+          "us": 424.1408,
+          "p25_us": 423.936,
+          "p75_us": 424.3456,
+          "incremental_peak_mib": 0.5,
+          "launches_per_graph": 5,
+          "max_abs_error": 1.1920928955078125e-06
+        },
+        "frozen_rows": {
+          "us": 37.0688,
+          "p25_us": 36.6592,
+          "p75_us": 39.8336,
+          "incremental_peak_mib": 9.345,
+          "launches_per_graph": 5,
+          "max_abs_error": 3.6954879760742188e-06
+        }
+      }
+    },
+    {
+      "input": "opposite_exponents",
+      "mnk": [
+        128,
+        1024,
+        896
+      ],
+      "unscaled_fp16_nonfinite_outputs": 131072,
+      "frozen_nonfinite_outputs": 0,
+      "checked_tiles_wmma_fp32": [
+        28672,
+        0
+      ],
+      "frozen_inputs_scaled_fp32": [
+        128,
+        0
+      ],
+      "frozen_weight_exception_rows": 0,
+      "frozen_weight_bytes": 1839104,
+      "timing": {
+        "fp32_with_input_casts": {
+          "us": 66.1504,
+          "p25_us": 65.9456,
+          "p75_us": 66.56,
+          "incremental_peak_mib": 12.562,
+          "launches_per_graph": 5,
+          "max_abs_error": 0.0
+        },
+        "checked_tiles": {
+          "us": 422.7072,
+          "p25_us": 422.6048,
+          "p75_us": 422.912,
+          "incremental_peak_mib": 0.5,
+          "launches_per_graph": 5,
+          "max_abs_error": 1.1920928955078125e-06
+        },
+        "frozen_rows": {
+          "us": 36.2496,
+          "p25_us": 35.9424,
+          "p75_us": 36.6624,
+          "incremental_peak_mib": 9.345,
+          "launches_per_graph": 5,
+          "max_abs_error": 3.6954879760742188e-06
+        }
+      }
+    },
+    {
+      "input": "two_exception_rows",
+      "mnk": [
+        128,
+        1024,
+        896
+      ],
+      "unscaled_fp16_nonfinite_outputs": 0,
+      "frozen_nonfinite_outputs": 0,
+      "checked_tiles_wmma_fp32": [
+        28601,
+        71
+      ],
+      "frozen_inputs_scaled_fp32": [
+        127,
+        1
+      ],
+      "frozen_weight_exception_rows": 1,
+      "frozen_weight_bytes": 1840900,
+      "timing": {
+        "fp32_with_input_casts": {
+          "us": 63.6928,
+          "p25_us": 61.2352,
+          "p75_us": 65.024,
+          "incremental_peak_mib": 12.562,
+          "launches_per_graph": 5,
+          "max_abs_error": 0.0
+        },
+        "checked_tiles": {
+          "us": 380.3136,
+          "p25_us": 380.1088,
+          "p75_us": 380.6208,
+          "incremental_peak_mib": 0.5,
+          "launches_per_graph": 5,
+          "max_abs_error": 1.1920928955078125e-06
+        },
+        "frozen_rows": {
+          "us": 43.2128,
+          "p25_us": 42.8032,
+          "p75_us": 44.1344,
+          "incremental_peak_mib": 9.345,
+          "launches_per_graph": 5,
+          "max_abs_error": 3.6954879760742188e-06
+        }
+      }
+    },
+    {
+      "input": "qwen2.5-0.5b-layer0-gate-random-input",
+      "mnk": [
+        1,
+        4864,
+        896
+      ],
+      "unscaled_fp16_nonfinite_outputs": 0,
+      "frozen_nonfinite_outputs": 0,
+      "checked_tiles_wmma_fp32": [
+        17024,
+        0
+      ],
+      "frozen_inputs_scaled_fp32": [
+        1,
+        0
+      ],
+      "frozen_weight_exception_rows": 0,
+      "frozen_weight_bytes": 8735744,
+      "timing": {
+        "fp32_with_input_casts": {
+          "us": 83.1488,
+          "p25_us": 82.8416,
+          "p75_us": 84.2752,
+          "incremental_peak_mib": 24.772,
+          "launches_per_graph": 5,
+          "max_abs_error": 0.0
+        },
+        "checked_tiles": {
+          "us": 392.6016,
+          "p25_us": 392.6016,
+          "p75_us": 392.704,
+          "incremental_peak_mib": 0.019,
+          "launches_per_graph": 5,
+          "max_abs_error": 9.5367431640625e-07
+        },
+        "frozen_rows": {
+          "us": 35.2256,
+          "p25_us": 35.0208,
+          "p75_us": 35.84,
+          "incremental_peak_mib": 8.165,
+          "launches_per_graph": 5,
+          "max_abs_error": 4.76837158203125e-07
+        }
+      }
+    },
+    {
+      "input": "qwen2.5-0.5b-layer0-gate-random-input",
+      "mnk": [
+        128,
+        4864,
+        896
+      ],
+      "unscaled_fp16_nonfinite_outputs": 0,
+      "frozen_nonfinite_outputs": 0,
+      "checked_tiles_wmma_fp32": [
+        136192,
+        0
+      ],
+      "frozen_inputs_scaled_fp32": [
+        128,
+        0
+      ],
+      "frozen_weight_exception_rows": 0,
+      "frozen_weight_bytes": 8735744,
+      "timing": {
+        "fp32_with_input_casts": {
+          "us": 165.2736,
+          "p25_us": 164.864,
+          "p75_us": 165.888,
+          "incremental_peak_mib": 27.562,
+          "launches_per_graph": 5,
+          "max_abs_error": 0.0
+        },
+        "checked_tiles": {
+          "us": 1044.2752,
+          "p25_us": 1039.872,
+          "p75_us": 1046.4256,
+          "incremental_peak_mib": 2.375,
+          "launches_per_graph": 5,
+          "max_abs_error": 1.9073486328125e-06
+        },
+        "frozen_rows": {
+          "us": 66.56,
+          "p25_us": 66.1504,
+          "p75_us": 67.072,
+          "incremental_peak_mib": 13.095,
+          "launches_per_graph": 5,
+          "max_abs_error": 4.291534423828125e-06
+        }
+      }
+    }
+  ]
+}

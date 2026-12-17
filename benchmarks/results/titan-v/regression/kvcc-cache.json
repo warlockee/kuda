@@ -1,0 +1,102 @@
+[
+  {
+    "model": "Qwen2.5-7B-Instruct-Q4_K_M.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "03f4d32d036655e4e7043e41cf2aa0e5d86c61e73bbeeb1f882752ec7343f930"
+      },
+      {
+        "case": "long",
+        "matched": 65,
+        "sha256": "503a38c50ea2d5a655a078886965ac0e5db496cf9b6ff7aaa429659e1ca6463b"
+      },
+      {
+        "case": "generate-code",
+        "matched": 91,
+        "sha256": "49d2ee8975fe7bbce105e7e64af105ebe47d06daefa2dcdf09bd7771289ddf82"
+      },
+      {
+        "case": "generate-list",
+        "matched": 111,
+        "sha256": "f301f41794c929556cdaf8d19bc04e85063a73792b6b1dca2b57e8a88ba1df5b"
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-7B-Instruct-Q6_K.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "b140644b0443c076529e6bb6aa11234c810749ce940a32a432e714f7da519de0"
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-7B-Instruct-Q8_0.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "b140644b0443c076529e6bb6aa11234c810749ce940a32a432e714f7da519de0"
+      }
+    ]
+  },
+  {
+    "model": "TinyLlama-1.1B-Chat-v1.0-Q4_K_M.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "51aaf21cd44c70b9697987996e485ecd78e9a9fa07b1d80b3a4849059b3d477d"
+      }
+    ]
+  },
+  {
+    "model": "Qwen2.5-0.5B-Instruct-F16.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "0b787acfe6be4a8068d6b2b98aa9e95301384ca1b4ca79539d90cb3452d6607e"
+      }
+    ]
+  },
+  {
+    "model": "Qwen3-8B-Q4_K_M.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "f62cc817a03f3d1a2392a23db54e0718c7efd8fdad2343a6c92b3a928b6abd5d"
+      },
+      {
+        "case": "long",
+        "matched": 65,
+        "sha256": "503a38c50ea2d5a655a078886965ac0e5db496cf9b6ff7aaa429659e1ca6463b"
+      },
+      {
+        "case": "generate-code",
+        "matched": 79,
+        "sha256": "3f3a429a9a2600605bedb89a1af751434020edeca34e8517023329c02b25faeb"
+      },
+      {
+        "case": "generate-list",
+        "matched": 111,
+        "sha256": "f301f41794c929556cdaf8d19bc04e85063a73792b6b1dca2b57e8a88ba1df5b"
+      }
+    ]
+  },
+  {
+    "model": "Qwen3-8B-Q6_K.gguf",
+    "checks": [
+      {
+        "case": "sampler",
+        "matched": 65,
+        "sha256": "0fe2e0250279acefe16af47cce750066692c8acc20c7ea767423794025a7e69a"
+      }
+    ]
+  }
+]
