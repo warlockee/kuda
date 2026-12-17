@@ -199,3 +199,82 @@ ATTENTION(80)
 ATTENTION(96)
 ATTENTION(128)
 
+
+// Backward recomputes probabilities from saved logsumexp values in FP32.
+// One warp owns a complete output-gradient row. Separate dQ and dK/dV
+// ownership avoids both atomics across query heads and a quadratic buffer.
+template<int D,bool Query>
+KD void backward_core(const H *q,const H *k,const H *v,const H *dout,
+                      const float *lse,const float *delta,H *dq,H *dk,H *dv,
+                      int nq,int nk,int heads,int kvheads,int off,float scale){
+    const int b=blockIdx.z, h=blockIdx.y;
+    const int row=blockIdx.x*(blockDim.x/32)+threadIdx.x/32;
+    const int lane=threadIdx.x%32, groups=heads/kvheads;
+    if(row>=(Query?nq:nk))return;
+    const int kh=Query?h/groups:h;
+    const Size kv0=Size(b*kvheads+kh)*nk;
+    constexpr int R=(D+31)/32;
+    float a[R]={},z[R]={};
+    const int head0=Query ? h : kh*groups;
+    const int head1=Query ? h+1 : (kh+1)*groups;
+    const int start=(Query || off<0) ? 0 : max(0,row-off);
+    const int end=Query ? (off<0 ? nk : min(nk,row+off+1)) : nq;
+    for(int gh=head0;gh<head1;gh++) {
+        const Size q0=Size(b*heads+gh)*nq;
+        for(int i=start;i<end;i++){
+            const Size qi=q0+(Query?row:i),ki=kv0+(Query?i:row);
+            float qk=0.f,dp=0.f;
+            float x[R],y[R],g[R];
+            #pragma unroll
+            for(int j=0;j<R;j++){
+                int col=lane+32*j;
+                if(col<D){
+                    x[j]=__half2float(q[qi*D+col]);
+                    y[j]=__half2float(k[ki*D+col]);
+                    g[j]=__half2float(dout[qi*D+col]);
+                    qk=fmaf(x[j],y[j],qk);
+                    dp=fmaf(g[j],__half2float(v[ki*D+col]),dp);
+                }
+            }
+            float p=__expf(warp_add(qk)*scale-lse[qi]);
+            float ds=p*(warp_add(dp)-delta[qi])*scale;
+            #pragma unroll
+            for(int j=0;j<R;j++) if(lane+32*j<D){
+                a[j]=fmaf(ds,Query?y[j]:x[j],a[j]);
+                if constexpr(!Query) z[j]=fmaf(p,g[j],z[j]);
+            }
+        }
+    }
+    #pragma unroll
+    for(int j=0;j<R;j++) if(lane+32*j<D){
+        int col=lane+32*j;
+        if constexpr(Query) dq[(Size(b*heads+h)*nq+row)*D+col]=__float2half_rn(a[j]);
+        else {
+            dk[(kv0+row)*D+col]=__float2half_rn(a[j]);
+            dv[(kv0+row)*D+col]=__float2half_rn(z[j]);
+        }
+    }
+}
+ENTRY void attn_delta(const H *out,const H *dout,float *delta,int rows,int d){
+    int id=blockIdx.x*(blockDim.x/32)+threadIdx.x/32,lane=threadIdx.x%32;
+    if (id>=rows) return;
+    float sum=0.f;
+    for(int i=lane;i<d;i+=32){
+        Size off=Size(id)*d+i;
+        sum=fmaf(__half2float(out[off]),__half2float(dout[off]),sum);
+    }
+    sum=warp_add(sum);
+    if(!lane) delta[id]=sum;
+}
+#define BACK(D,N,Q) \
+ENTRY void attn_##N##_##D(const H *q,const H *k,const H *v,const H *g,const float *l,const float *t, \
+                           H *a,H *b,H *c,int nq,int nk,int h,int kv,int off,float scale){ \
+    backward_core<D,Q>(q,k,v,g,l,t,a,b,c,nq,nk,h,kv,off,scale); \
+}
+#define BW(D) BACK(D,dq,true) BACK(D,dkv,false)
+BW(32)
+BW(64)
+BW(80)
+BW(96)
+BW(128)
+

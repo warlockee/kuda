@@ -49,7 +49,18 @@ def _module(lib, sm, name):
     ctx = P()
     _check(lib.kuCtxGetCurrent(C.byref(ctx)),lib)
     if not ctx.value:
-        raise RuntimeError("No CUDA context. Allocate a tensor on this device first.")
+        # Autograd workers can inherit a CUDA stream without a current driver
+        # context. Bind the runtime's primary context on this thread, never
+        # create a private driver context for another allocator's tensors.
+        runtime=C.CDLL("libcudart.so.12")
+        runtime.cudaSetDevice.argtypes=[I]
+        runtime.cudaSetDevice.restype=I
+        status=runtime.cudaSetDevice(torch.cuda.current_device())
+        if status:
+            raise RuntimeError(f"Cannot activate the CUDA runtime context ({status})")
+        _check(lib.kuCtxGetCurrent(C.byref(ctx)),lib)
+        if not ctx.value:
+            raise RuntimeError("No CUDA primary context after cudaSetDevice")
     key=(ctx.value,sm,name)
     if key not in _modules:
         if torch.cuda.is_current_stream_capturing():

@@ -1,0 +1,68 @@
+// SPDX-License-Identifier: Apache-2.0
+// Convert the GGML block layout directly to the KUDA lane layout on GPU.
+// No dense matrix, no re-quantization. The affine coefficients stay FP32.
+#include "base.cuh"
+
+KD float fp16_le(const Byte *p) {
+    return __half2float(__ushort_as_half(unsigned(p[0])|(unsigned(p[1])<<8)));
+}
+
+template<int F>
+KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
+    constexpr int bits=F==41 ? 4 : F==61 ? 6 : F;
+    constexpr int elems=(F==41 || F==61) ? 256 : 32;
+    constexpr int bytes=F==41 ? 144 : F==61 ? 210 : F==4 ? 18 : 34;
+    Size idx=Size(blockIdx.x)*blockDim.x+threadIdx.x;
+    if(idx>=Size(n)*(k/16)) return;
+    int row=idx/(k/16),group=idx%(k/16);
+    int start=idx%(elems/16)*16;
+    const Byte *p=raw+(idx/(elems/16))*bytes;
+    Byte *r=dst+Size(row)*(Size(k)*bits/8);
+    if constexpr(F==41) {
+        if (!(start&16)) {
+            int g=start/32;
+            const Byte* s=p+4;
+            unsigned sc=g<4 ? s[g]&63 : ((s[g+4]&15)|((s[g-4]>>6)<<4));
+            unsigned mn=g<4 ? s[g+4]&63 : ((s[g+4]>>4)|((s[g]>>6)<<4));
+            static_cast<float2*>(meta)[idx/2]=make_float2(fp16_le(p)*sc,-fp16_le(p+2)*mn);
+        }
+    } else if constexpr(F==61) {
+        static_cast<float*>(meta)[idx]=fp16_le(p+208)*int(reinterpret_cast<const signed char*>(p+192)[start/16]);
+    } else if (!start) {
+        static_cast<H*>(meta)[idx/2]=__float2half_rn(fp16_le(p));
+    }
+    unsigned vals[4]={},hi=0;
+    #pragma unroll
+    for (int i=0;i<16;i++){
+        int j=start+i;
+        unsigned q;
+        if constexpr (F==41) {
+            q=(p[16+32*(j/64)+j%32]>>((j/32%2)*4))&15u;
+        } else if constexpr (F==61) {
+            unsigned ql=(p[(j/128)*64+j%64]>>((j/64%2)*4))&15u;
+            unsigned qh=(p[128+(j/128)*32+j%32]>>((j/32%4)*2))&3u;
+            q=ql|(qh<<4);
+        } else if constexpr(F==4) {
+            q=(p[2+j%16]>>(4*(j/16)))&15u;
+        } else {
+            q=unsigned(p[2+j])^128u;
+        }
+        int pos=(i%2)*16;
+        if constexpr(bits==8) vals[i/4]|=q<<(pos+(i/2%2)*8);
+        else{
+            vals[i/8]|=(q&15u)<<(pos+(i/2%4)*4);
+            if constexpr(bits==6) hi|=(q>>4)<<(pos+(i/2)*2);
+        }
+    }
+    if constexpr(bits==8) reinterpret_cast<uint4*>(r)[group]=make_uint4(vals[0],vals[1],vals[2],vals[3]);
+    else {
+        reinterpret_cast<uint2*>(r)[group]=make_uint2(vals[0],vals[1]);
+        if constexpr(bits==6) reinterpret_cast<unsigned*>(r+k/2)[group]=hi;
+    }
+}
+#define CONVERT(F) ENTRY void gguf_##F(const Byte *src,Byte *dst,void *meta,int n,int k) {convert_block<F>(src,dst,meta,n,k);}
+CONVERT(41)
+CONVERT(61)
+CONVERT(4)
+CONVERT(8)
+
