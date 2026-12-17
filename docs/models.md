@@ -20,7 +20,14 @@ The decoder implements dense Qwen2/2.5, Qwen3 and compatible full-rotary Llama v
 
 ## Reuse a session
 
-A new CLI process pays for loading, repacking and graph creation. Keep a model and session alive to observe steady-state latency.
+A new CLI process pays for loading, repacking and graph creation. Keep a model and session alive to observe steady-state latency. The Qwen console streams decoded text, treats each input line as an independent request and reuses the same weights and KV allocation. It reads local files and does not run a network service.
+
+```bash
+python -m kuda.console models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf \
+  --tokenizer models/Qwen3-8B --capacity 2048 --max-new-tokens 192
+```
+
+Try `/route I was charged twice.` or `/semantic The application crashes on launch.` to classify a message, and `/quit` to exit. Other lines use greedy decoding. Both the prompt and generated tokens count toward capacity. For use from Python, create one session and call it on successive inputs.
 
 ```python
 from pathlib import Path
@@ -55,7 +62,7 @@ print(tok.decode(generated))
 
 With `batch=1..4`, all sequences must have equal length. `generate` supports stopping by token ID only for batch one. The cache uses approximately `2 × layers × batch × KV heads × capacity × head width × 2` bytes of FP16 data. Leave space for activations, graph memory pools, CUDA libraries and the display. `prefill_graph=True` caches one prompt shape. It can reduce latency on repeated lengths and requires recapture after a length change. It is off by default. Decode graphs are enabled by default. Use `graph=False` for debugging.
 
-The router compares the logits of A, B and C in one prompt pass. Its returned softmax is restricted to the three candidate tokens. It is not a calibrated confidence estimate. The example is intended for evaluation with your own labels, prompts and held-out traffic.
+The router compares the logits of A, B and C in one prompt pass. Pass `semantic=True` to use word labels instead. Its returned softmax is restricted to the three candidate tokens. It is not a calibrated confidence estimate. The example is intended for evaluation with your own labels, prompts and held-out traffic.
 
 ## Smaller draft, target verification and Llama
 

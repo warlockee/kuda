@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Pinned llama.cpp API. Single resident model, one sequence, deterministic
-// teacher-forced inputs. Both runtimes return a host top-1 after each call.
+// fixtures or free generation. Both runtimes return a host top-1 after each call.
 #include "llama.h"
 #include <algorithm>
 #include <chrono>
@@ -23,9 +23,10 @@ static void check(bool ok, const char *why) {
 }
 
 int main(int argc, char **argv) try {
-    check(argc == 6 || argc == 7, "usage: llama-runner MODEL FIXTURE N_PROMPT REPS WARMUP [SCORES|--backend-greedy|--routes]");
+    check(argc == 6 || argc == 7, "usage: llama-runner MODEL FIXTURE N_PROMPT REPS WARMUP [SCORES|--backend-greedy|--generate|--routes]");
     std::ofstream scores;
-    const bool on_backend = argc == 7 && std::string(argv[6]) == "--backend-greedy";
+    const bool generate = argc == 7 && std::string(argv[6]) == "--generate";
+    const bool on_backend = generate || (argc == 7 && std::string(argv[6]) == "--backend-greedy");
     const bool routing = argc == 7 && std::string(argv[6]) == "--routes";
     if (argc == 7 && !on_backend && !routing) {
         scores.open(argv[6]);
@@ -36,8 +37,16 @@ int main(int argc, char **argv) try {
     std::vector<llama_token> ids;
     std::vector<int> keys(3);
     std::vector<std::vector<llama_token>> requests;
-    int n = 0;
-    if (routing) {
+    int n = 0, limit = 0, stop0 = -1, stop1 = -1;
+    if (generate) {
+        check(bool(file >> limit >> stop0 >> stop1), "missing generation parameters");
+        check(limit > 1 && limit <= 2048, "invalid generation limit");
+        check(pp > 0 && pp + int64_t(limit) <= 4096, "context overflow");
+        for (llama_token token; file >> token;) ids.push_back(token);
+        check(int(ids.size()) == pp, "prompt length mismatch");
+        n = pp + limit - 1;
+        ids.resize(n);
+    } else if (routing) {
         for (auto & key : keys) check(bool(file >> key), "missing label");
         for (int length; file >> length;) {
             check(length > 0 && length <= 512, "route length out of range");
@@ -60,6 +69,9 @@ int main(int argc, char **argv) try {
         check(bool(model), "model load failed");
         const int vocab = llama_vocab_n_tokens(llama_model_get_vocab(model.get()));
         for (int id : ids) check(id >= 0 && id < vocab, "invalid input token");
+        if (generate) {
+            check(stop0 >= 0 && stop0 < vocab && stop1 >= 0 && stop1 < vocab, "invalid stop token");
+        }
         if (routing) {
             for (int id : keys) check(id >= 0 && id < vocab, "invalid label");
             for (const auto & request : requests) {
@@ -159,7 +171,17 @@ int main(int argc, char **argv) try {
             auto t = Clock::now();
             predicted[0] = run(0,pp);
             auto u = Clock::now();
-            for (int i=pp; i<n; ++i) predicted[i-pp+1]=run(i,i+1);
+            for (int i=pp; i<n; ++i) {
+                if (generate) {
+                    const int prev = predicted[i-pp];
+                    if (prev == stop0 || prev == stop1) {
+                        predicted.resize(i-pp+1);
+                        break;
+                    }
+                    ids[i] = prev;
+                }
+                predicted[i-pp+1]=run(i,i+1);
+            }
             auto v = Clock::now();
             std::cout << std::setprecision(10) << "{\"iteration\":" << iter
                       << ",\"first_ms\":" << ms(t,u)
