@@ -1,0 +1,273 @@
+<!doctype html>
+<html lang="@@LANG@@">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; img-src data:">
+<title>KUDA · TITAN V</title>
+<style>
+:root{
+ color-scheme:light dark;
+ --bg:light-dark(#f5f6f3,#121614);--surface:light-dark(#fff,#1b211e);
+ --ink:light-dark(#182721,#f0f3ed);--soft:light-dark(#50605a,#b6c4bd);
+ --edge:light-dark(#dce4df,#36443c);--k:light-dark(#087359,#60dbb0);
+ --l:light-dark(#526baf,#94afff);--ref:light-dark(#7b8684,#899994);
+ --tag:light-dark(#e3f3eb,#1a3d32);--warn:light-dark(#a13e28,#ffad95);
+ font:15px/1.55 system-ui,"Segoe UI","Microsoft YaHei",sans-serif;
+ color:var(--ink);background:var(--bg);font-variant-numeric:tabular-nums
+}
+*{box-sizing:border-box}
+body{margin:0}main{width:min(1090px,94vw);margin:0 auto;padding:28px 0 40px}
+header,nav,.line,.split{display:flex;align-items:center;justify-content:space-between;gap:14px;flex-wrap:wrap}
+.brand,.code,.eyebrow{font-family:ui-monospace,Consolas,monospace;font-size:.83rem;letter-spacing:.055em}
+.brand{display:flex;gap:11px;align-items:center;font-weight:750}
+.icon{display:grid;grid-template-columns:repeat(3,6px);gap:3px;transform:skew(-14deg)}
+.icon i{height:21px;background:var(--k);border-radius:1px}
+.icon i:nth-child(2){opacity:.65}.icon i:last-child{opacity:.35}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(1.65rem,4.1vw,2.7rem);letter-spacing:-.035em;line-height:1.2;font-weight:670;margin:26px 0 8px}
+h2{font-size:1.16rem;line-height:1.45;font-weight:650}
+h3{font-size:1rem;font-weight:600}
+p,small,.eyebrow,.code,label,.sub,.muted{color:var(--soft)}
+p{font-size:.93rem;max-width:86ch}small,.sub{font-size:.82rem}
+button,select{font:inherit;color:var(--ink);cursor:pointer}
+button{border:1px solid var(--edge);border-radius:9px;background:var(--surface);padding:.45em .88em;font-weight:550}
+button[aria-pressed=true]{border-color:var(--ink);background:var(--ink);color:var(--bg)}
+button:focus-visible,select:focus-visible{outline:3px solid var(--l);outline-offset:3px}
+button:hover{box-shadow:0 1px 3px var(--edge)}
+select{display:block;background:var(--surface);border:1px solid var(--edge);padding:.58em 1.7em .58em .7em;border-radius:8px;width:100%;margin-top:5px;min-height:43px}
+header button{font-size:.88rem}
+nav{justify-content:flex-start;gap:7px;margin:24px 0 16px}
+.filters{display:grid;gap:14px;grid-template-columns:1.15fr 1fr;margin:12px 0 18px}
+.filters label{min-width:0;font-size:.85rem;font-weight:550}
+.filters select{font-size:1rem;color:var(--ink)}
+.view{animation:enter .17s ease-out}
+@keyframes enter{from{opacity:.65}}
+.panel{background:var(--surface);border:1px solid var(--edge);border-radius:15px;padding:21px;min-width:0}
+.duo{display:grid;grid-template-columns:1fr 1fr;gap:14px}
+.row{margin-top:18px}.row:first-child{margin-top:10px}
+.track{border-radius:4px;background:color-mix(in srgb,var(--ref) 12%,transparent);height:10px;margin-top:6px;overflow:hidden}
+.track i{display:block;background:var(--ref);height:100%;border-radius:4px}
+.track .k{background:var(--k)}.track .l{background:var(--l)}
+.bold{font-weight:700}.hint{color:var(--soft);font-size:.79rem;margin-top:5px}
+.ktext,.up{color:var(--k)}.down{color:var(--warn)}
+.delta{color:var(--k);font-size:1rem;font-weight:700}
+.delta.negative{color:var(--warn)}
+.badge{background:var(--tag);color:var(--k);display:inline-block;padding:4px 9px;font-size:.83rem;border-radius:6px;font-weight:600}
+.note{padding:15px 0 4px;display:grid;gap:5px}
+.report{margin-top:16px}.report h2{margin-bottom:5px}
+table{width:100%;border-collapse:collapse;font-size:.9rem;margin-top:12px}
+td,th{border-bottom:1px solid var(--edge);padding:11px 7px;text-align:right;vertical-align:middle}
+th{text-transform:none;line-height:1.25;color:var(--soft);font-size:.84rem;font-weight:500}
+td:first-child,th:first-child{text-align:left;padding-left:0}
+td:last-child,th:last-child{padding-right:0}
+tbody tr:last-child td{border-bottom:none}
+tbody tr.chosen{background:var(--tag)}
+strong{font-weight:650}
+.panel+.note{margin-top:0}
+.section{display:grid;gap:15px}
+.legend{display:flex;flex-wrap:wrap;align-items:center;gap:15px;font-size:.83rem}
+.legend span{display:inline-flex;align-items:center;gap:6px}
+.dot{width:9px;height:9px;background:var(--k);display:inline-block;border-radius:2px}
+.dot.l{background:var(--l)}
+footer{margin-top:22px;border-top:1px solid var(--edge);padding:15px 0;font-size:.8rem;color:var(--soft)}
+[hidden]{display:none!important}
+@media(max-width:760px){
+ .duo{grid-template-columns:1fr}.filters{grid-template-columns:1fr}.panel{padding:16px}
+ main{padding-top:17px;width:93vw}nav{margin-top:18px}
+ td,th{padding:9px 5px}tr td:first-child{max-width:16em;overflow-wrap:anywhere}
+ .extras{display:none}button,select{min-height:42px}
+}
+@media(max-width:500px){
+ .panel{padding:12px}.code{font-size:.75rem}
+ header{gap:6px}.brand{gap:6px;font-size:.74rem}.icon{grid-template-columns:repeat(3,5px)}
+ table{font-size:.82rem} th{font-size:.74rem}
+ td,th{padding:8px 3px}.hide-phone{display:none}
+ nav{gap:5px}nav button{font-size:.88rem;padding:.48em .6em}
+ .line{gap:6px}.row .line{font-size:.94rem}
+ .filters select{font-size:1rem}.delta{font-size:.95rem}
+}
+@media(prefers-reduced-motion:reduce){.view{animation:none}}
+@media print{nav,button{display:none}main{width:100%}.panel{break-inside:avoid}*{print-color-adjust:exact}}
+</style>
+</head>
+<body>
+<main>
+<header><div class="brand"><span class="icon" aria-hidden="true"><i></i><i></i><i></i></span> KUDA / VOLTA LAB</div><div class="line"><span class="code">sm_70 · 12 GB</span><button id="language" type="button">English</button></div></header>
+<h1 id="title"></h1><p id="intro"></p>
+<nav id="nav" aria-label="Benchmark groups"></nav>
+<div class="filters" id="filters">
+ <label><span id="caption1"></span><select id="protocol"></select></label>
+ <label><span id="caption2"></span><select id="model"></select></label>
+</div>
+<section id="content" aria-live="polite"></section>
+<footer id="foot"></footer>
+</main>
+<script id="observations" type="application/json">@@RESULTS@@</script>
+<script>
+"use strict";
+const db = JSON.parse(document.getElementById("observations").textContent);
+const el = id => document.getElementById(id);
+const state = {zh:document.documentElement.lang==="zh-CN",tab:"llm",protocol:"gpu",model:"Qwen2.5-7B-Instruct-Q4_K_M"};
+const tr = (zh,en) => state.zh ? zh : en;
+const fmt = (n,dp=2) => Number(n).toFixed(dp);
+const escapeText = text => String(text).replaceAll("&","&amp;").replaceAll("<","&lt;").replaceAll(">","&gt;").replaceAll('"',"&quot;");
+const nam = m => escapeText(m.replace("-Instruct","").replace("-Chat-v1.0","").replace(/\.gguf$/,"").replace("-Q4_K_M"," · Q4_K_M").replace("-Q6_K"," · Q6_K").replace("-Q8_0"," · Q8_0").replace("-F16"," · FP16"));
+const shorter = m => nam(m).replace("Qwen2.5-","Q2.5 ").replace("Qwen3-","Q3 ").replace("TinyLlama-","Tiny ").replace("_K_M","").replace("_K","").replace("_0","");
+const table = (titles,rows,selected=-1,optional=[]) => {
+ function cell(t,i,tag) {
+   const css=optional.includes(i)?"hide-phone":"";
+   return "<"+tag+" class='"+css+"'>"+t+"</"+tag+">";
+ }
+ return "<table><thead><tr>"+titles.map((t,i)=>cell(t,i,"th")).join("")+"</tr></thead><tbody>"+
+ rows.map((r,i)=>"<tr"+(i===selected?" class='chosen'":"")+">"+r.map((t,j)=>cell(t,j,"td")).join("")+"</tr>").join("")+"</tbody></table>";
+};
+const pct = x => (x>0?"+":"")+fmt(x,1)+"%";
+const tag = (v,lower=false) => "<span class='delta "+((lower?v<=0:v>=0)?"":"negative")+"'>"+pct(v)+"</span>";
+const note = s => "<div class='note'><p>"+s+"</p></div>";
+const panel = (name,body,extra="") => "<section class='panel "+extra+"'><h2>"+name+"</h2>"+body+"</section>";
+function bars(title, rows, lower, unit, reference=1){
+ const max=Math.max(...rows.map(r=>r[1].median));
+ const delta=100*(rows[0][1].median/rows[reference][1].median-1);
+ let body="<div class='line'><h2>"+title+"</h2>"+tag(delta,lower)+"</div>";
+ body+="<div class='sub'>"+(lower?tr("越低越好","Lower is better"):tr("越高越好","Higher is better"))+" · "+tr("相对 ","vs ")+rows[reference][0]+"</div>";
+ for(const [name,v,color] of rows){
+   const range=v.p25==null?"":tr("中间 50%  ","Middle 50%  ")+fmt(v.p25)+" – "+fmt(v.p75);
+   body+="<div class='row'><div class='line'><span>"+name+"</span><strong>"+fmt(v.median)+" "+unit+"</strong></div>"+
+     "<div class='track' aria-hidden='true'><i class='"+color+"' style='width:"+fmt(100*v.median/max,4)+"%'></i></div>"+
+     (range?"<div class='hint'>"+range+"</div>":"")+"</div>";
+ }
+ return "<div class='panel'>"+body+"</div>";
+}
+function values(id,items,selected){
+ el(id).replaceChildren(...items.map(([key,label])=>{
+    const o=document.createElement("option");o.value=key;o.textContent=label;return o;
+ }));
+ el(id).value=selected;
+}
+function language(){
+ const group=db[state.protocol];
+ const free=state.protocol==="list"||state.protocol==="code";
+ const order=["Qwen2.5-7B-Instruct-Q4_K_M","Qwen2.5-7B-Instruct-Q6_K","Qwen2.5-7B-Instruct-Q8_0","Qwen3-8B-Q4_K_M","Qwen3-8B-Q6_K","Qwen2.5-0.5B-Instruct-F16","TinyLlama-1.1B-Chat-v1.0-Q4_K_M"].filter(id=>id in group);
+ if(!order.includes(state.model))state.model=order[0];
+ values("protocol",[
+   ["gpu",tr("两端均在 GPU 选词 · 128 + 64","Backend sampling · 128 + 64")],
+   ["cpu",tr("llama.cpp 用 CPU 采样 · 128 + 64","llama.cpp CPU sampling · 128 + 64")],
+   ["long",tr("两端均在 GPU 选词 · 1024 + 64","Backend sampling · 1024 + 64")],
+   ["code",tr("自主生成 · Python 代码","Free generation · Python code")],
+   ["list",tr("自主生成 · 逐行计数","Free generation · List numbers")]
+ ],state.protocol);
+ values("model",order.map(key=>[key,nam(key)]),state.model);
+ const item=group[state.model],k=item.kuda,l=item.llama;
+ const comparison = key => [["KUDA",k[key],"k"],["llama.cpp",l[key],"l"]];
+ let html="<div class='duo'>"+bars(tr("首个预测","First decision"),comparison("first_ms"),true,"ms")+
+ bars(tr("解码速度","Decode rate"),comparison("decode_tps"),false,"tok/s")+"</div>";
+ const info=tr("首选 token 一致","Top-1 agreement")+" "+k.matched_llama+"/"+k.comparisons+" · "+
+ (free?k.prompt+tr(" 个输入 token"," input tokens"):tr("KUDA 峰值分配","KUDA peak allocated")+" "+fmt(k.torch_peak_mib/1024,2)+" GiB")+" · "+
+ tr("两轮各 9 次，显示中位数及四分位区间","Two sessions of 9 runs per engine, medians and interquartile ranges");
+ html+=note(info);
+ if(free){
+   html+=bars(tr("生成总耗时（含首个预测）","Total time including prefill"),comparison("total_ms"),true,"ms");
+ }
+ const rows=order.map(m=>{
+   const x=group[m].kuda,y=group[m].llama;
+   return [shorter(m),fmt(x.first_ms.median,1),fmt(y.first_ms.median,1),
+     "<strong>"+fmt(x.decode_tps.median,1)+"</strong>",fmt(y.decode_tps.median,1),
+     tag(100*(x.decode_tps.median/y.decode_tps.median-1)),x.matched_llama+"/"+x.comparisons];
+ });
+ html+=panel(tr("同一份权重的逐项对照","Matched checkpoints"),
+   "<p>"+tr("每组数字按 KUDA、llama.cpp 排列。延迟用毫秒，速度用 token/s。","Each pair shows KUDA then llama.cpp. Time in ms and rate in tokens/s.")+"</p>"+
+   table([tr("模型","Model"),"K · ms","L · ms","K · tok/s","L · tok/s",tr("速度差","Rate Δ"),"Top-1"],rows,order.indexOf(state.model),[1,2,6]),"report");
+ if(state.protocol==="long"){
+   const controls=db.thermal[state.model];
+   if(controls&&controls.kuda&&controls.llama){
+     const rows=[["KUDA",controls.kuda],["llama.cpp",controls.llama]].map(([label,v])=>[
+         label,v.start+" → "+v.end,fmt(v.first_ms.median,1),fmt(v.decode_tps.median,1),v.sw_samples+" / "+v.samples]);
+     html+=panel(tr("降温后单独复测","Separate runs after cooldown"),
+       table([tr("引擎","Engine"),tr("起始 → 峰值 °C","Start → peak °C"),tr("首个预测 ms","First ms"),"tok/s",tr("软件热降频采样","Thermal flags")],rows,-1,[4])+
+       note(tr("上表为连续测试。复测在不超过 65°C 时开始，各热身 3 次、测量 9 次。每 0.5 秒采样，未观察到热降频。","The main results use back-to-back processes. Each control started at or below 65°C with 3 warmups and 9 measured runs. No thermal flags were observed at 500 ms intervals.")),"report");
+   }
+ }
+ if(free)return html+note(tr("各引擎使用各自预测的 token 继续生成，遇到结束符停止，最长 128 个 token。时间不含模型加载和分词。代码只比对输出，没有运行。","Each engine generates its own response until a stop symbol or the 128-token limit. Excludes loading and tokenization. Generated code was compared as text and never executed."));
+ if(state.protocol!=="long"){
+   const a=db.cpu[state.model],q=db.quality[state.model];
+   const labels={kuda:"KUDA",unfused:tr("分步解包 + PyTorch","Unfused + PyTorch"),dynamic:tr("KUDA 变长输入","KUDA dynamic prompt"),half:"KUDA Q4 → FP16",kvcc:"KUDA kvcc",transformers:"Transformers"};
+   const controls=Object.entries(labels).filter(([engine])=>a[engine]).map(([key,label])=>[label,fmt(a[key].first_ms.median),fmt(a[key].decode_tps.median),a[key].reps]);
+   html+=panel(tr("固定参考组与消融测试","Reference session and ablations"),
+     "<p>"+tr("以下数据来自 CPU 采样对照实验。分步解包使用 KUDA 的权重读取器和 PyTorch 算子。","From the CPU-sampling experiment. The unfused control uses KUDA weight decoding and PyTorch operators.")+"</p>"+
+     table([tr("路径","Path"),tr("首个预测 ms","First ms"),"tok/s",tr("次数","Runs")],controls,-1,[3])+
+     note(tr("64 个固定后续 token 的困惑度","Perplexity on 64 fixed continuation tokens")+" · KUDA "+fmt(q.kuda.perplexity,3)+" / llama.cpp "+fmt(q.llama.perplexity,3)),"report");
+ }
+ return html+note(tr("单卡、单请求、固定输入。权重已驻留显存，计时不含加载、分词和预热。每步在主机读取一次预测，后续输入由同一段文本给定。","One GPU, one request and resident weights. Load, tokenization and warmup excluded. Each step reads one host decision, with a common teacher-forced continuation."));
+}
+function routing(){
+ let s="";
+ for(const label of ["development:letters","development:semantic","held-out:letters","held-out:semantic"]){
+  const series=db.routes.filter(r=>r.set+":"+r.prompt===label);
+  if(!series.length)continue;
+  const sample=label.startsWith("development")?tr("开发样本","Development"):tr("独立样本","Held out");
+  const variant=label.endsWith("letters")?tr("字母标签","Letter choices"):tr("语义标签与三个示例","Named labels and three examples");
+  const rows=[];
+  for(const row of series){
+   for(const engine of ["kuda","llama","transformers"]){
+     const v=row[engine];if(!v)continue;
+     rows.push([shorter(row.model),{kuda:"<strong class='ktext'>KUDA</strong>",llama:"llama.cpp",transformers:"Transformers"}[engine],
+       v.correct+"/24",v.correct_zh+"/12",v.correct_en+"/12",fmt(v.median_ms,1),fmt(v.p95_ms,1)]);
+   }
+  }
+  s+=panel(sample+" · "+variant,table([tr("模型","Model"),tr("引擎","Engine"),tr("答对","Correct"),"ZH","EN","p50 ms","p95 ms"],rows,-1,[3,4,6]));
+ }
+ return "<div class='section'>"+s+"</div>"+note(tr("每组为 24 条手写请求，按实际长度输入，无预填充图。每条热身 1 次，测量 5 次。仅在三个候选标签中选分数最高者。","24 authored queries per set, variable lengths and no prefill graph. One warmup and five measured passes. Decisions are constrained to three labels."));
+}
+function media(){
+ const d=db.media;
+ const metrics=(obj,keys)=>keys.map(([name,key,color])=>[name,{median:obj[key].median_ms,p25:obj[key].p25_ms,p75:obj[key].p75_ms},color]);
+ const asr=key=>metrics(d[key].timing,[["KUDA","kuda_waveform_to_text","k"],["Transformers","hf_waveform_to_text","l"],["faster-whisper","faster_whisper_waveform_to_text",""]]);
+ const tts=metrics(d.tts.timing,[["KUDA Graph","kuda_graph_text_to_pcm","k"],["Transformers","hf_text_to_pcm","l"],["KUDA eager","kuda_eager_text_to_pcm",""]]);
+ const vit=metrics(d.vision.timing,[["KUDA Graph","kuda_graph_image_to_label","k"],["SDPA Graph","hf_graph_image_to_label","l"],["Transformers eager","hf_image_to_label",""]]);
+ return "<div class='duo'>"+bars(tr("中文语音 · 4.2 秒","Mandarin · 4.2 s"),asr("asr_zh"),true,"ms")+bars(tr("英语语音 · 11 秒","English · 11 s"),asr("asr"),true,"ms")+
+ bars(tr("英语合成 · 3.456 秒","English TTS · 3.456 s"),tts,true,"ms")+bars(tr("ViT 图像分类","ViT classification"),vit,true,"ms")+"</div>"+
+ note(tr("共 "+d.reps+" 次热运行。音频计时从波形到文本、从文本到 PCM，图像计时包含预处理。中文 13 字、英文 22 词均识别正确。TTS 固定随机种子和形状，结果不能外推到任意长度。",d.reps+" warm runs. Waveform to text, text to PCM, and image to label including preprocessing. All three systems transcribed 13 Mandarin characters and 22 English words correctly. TTS uses a fixed seed and repeated shape."));
+}
+function kernels(){
+ const rows=db.kernels.projection.filter(r=>r.m===1).map(r=>[r.n+" × "+r.k,r.format,fmt(r.us,1),fmt(r.effective_gb_s,1)]);
+ const bf=db.bfloat.map(r=>{
+   const [m,n,k]=r.mnk;
+   const name=({normal:tr("标准输入","Normal"),opposite_exponents:tr("相反指数","Opposite scales"),two_exception_rows:tr("两行异常","Two exceptions")})[r.input]||"Qwen · M="+m;
+   return [name,fmt(r.timing.frozen_rows.us,1),fmt(r.timing.fp32_with_input_casts.us,1),fmt(r.timing.checked_tiles.us,1),r.unscaled_fp16_nonfinite_outputs];
+ });
+ const models=db.bf_models.map(r=>[shorter(r.name),({torch_fp32:"FP32",torch_bf16:"BF16",frozen:"KUDA BF16"})[r.mode],fmt(r.ms,1),fmt(r.graph,1),r.matched+"/128"]);
+ const att=[];
+ for(const x of db.kernels.attention.filter(r=>r.backend==="kuda")){
+  const get=key=>db.kernels.attention.find(r=>r.sequence===x.sequence&&r.backend===key);
+  const a=get("torch_default"),m=get("math");
+  att.push([x.sequence+" / "+x.dim,fmt(x.us,1),fmt(a.us,1),fmt(m.us,1),fmt(x.incremental_peak_mib,2),fmt(m.incremental_peak_mib,1)]);
+ }
+ return "<div class='section'>"+panel(tr("低比特投影 · 单行","Single-row quantized projection"),table(["N × K",tr("格式","Format"),"µs","GB/s"],rows)+note(tr("有效带宽按打包权重和元数据字节数计算。未使用硬件计数器。","Effective rate uses packed weights and metadata. No hardware counters.")))+
+ panel(tr("BF16 兼容 · 线性层","BF16 compatibility · linear"),table([tr("输入","Input"),tr("冻结权重 µs","Frozen µs"),"FP32 µs",tr("逐块 µs","Tiled µs"),tr("直接转 FP16 后非有限输出数","Nonfinite after FP16 cast")],bf,-1,[4])+note(tr("FP32 路径包含输入和权重转换。冻结权重路径预先编码，用 FP32 修复需要重算的行。相反指数测试中，直接转 FP16 产生 131,072 个非有限输出，KUDA 为零。Qwen 权重来自 0.5B 模型，激活为随机数据。","FP32 includes input and weight casts. Reusable weights are encoded ahead of time. With opposite scales, direct FP16 casting produced 131,072 nonfinite outputs and KUDA produced zero. Qwen uses real 0.5B gate weights with random activations.")))+
+ panel(tr("固定输入 · 整模型前向","Full model · fixed input"),table([tr("模型","Model"),tr("路径","Path"),"Eager ms","Graph ms","Top-1"],models,-1,[4])+note(tr("输入 128 个 token，输出最后一个位置的分数。对照为 PyTorch FP32 与 BF16，KUDA 采用预编码的冻结权重与 FP32 注意力。Top-1 与 FP32 的 128 个位置相比。","128 prompt tokens, returning the last logits. PyTorch FP32 and BF16 are compared to KUDA frozen weights with FP32 attention. Top-1 counts compare all 128 positions to FP32.")))+
+ panel(tr("FP16 注意力","FP16 attention"),table(["S / D","KUDA µs","SDPA µs","Math µs","KUDA MiB","Math MiB"],att,-1,[3,5])+note(tr("SDPA 为 PyTorch 默认路径，Math 为强制数学后端。显存为已分配输入之后的额外峰值。","SDPA is the PyTorch default. Math is forced. MiB measures incremental allocation after input tensors.")))+"</div>";
+}
+function render(){
+ document.documentElement.lang=state.zh?"zh-CN":"en";
+ el("language").textContent=tr("English","中文");
+ el("title").textContent=tr("TITAN V 本地推理实测","Local inference on TITAN V");
+ el("intro").textContent=tr("一张 Volta 显卡上的语言模型、路由、语音与视觉测试。","Language, routing, speech and vision on one Volta GPU.");
+ el("nav").replaceChildren(...[["llm",tr("语言模型","Language")],["route",tr("语义路由","Routing")],["media",tr("语音与视觉","Speech & vision")],["kernel",tr("算子","Kernels")]].map(([key,label])=>{
+    const btn=document.createElement("button");btn.type="button";btn.textContent=label;btn.dataset.tab=key;btn.setAttribute("aria-pressed",String(state.tab===key));
+    btn.onclick=()=>{state.tab=key;render();el("nav").querySelector("[data-tab='"+key+"']").focus({preventScroll:true});};return btn;
+ }));
+ el("nav").setAttribute("aria-label",tr("测试分组","Benchmark groups"));
+ el("filters").hidden=state.tab!=="llm";
+ el("caption1").textContent=tr("测试协议","Protocol");
+ el("caption2").textContent=tr("模型与权重","Model and weights");
+ el("content").innerHTML="<div class='view'>"+({llm:language,route:routing,media:media,kernel:kernels})[state.tab]()+"</div>";
+ el("foot").textContent="KUDA 0.2.0  ·  WSL2 / Ubuntu 24.04  ·  PyTorch 2.15.0  ·  CUDA 12.9  ·  llama.cpp f48d38c  ·  "+tr("单机样本，结果会随系统和负载变化。","Single machine. Performance varies by workload and system.");
+}
+el("model").onchange=e=>{state.model=e.target.value;render();};
+el("protocol").onchange=e=>{state.protocol=e.target.value;render();};
+el("language").onclick=()=>{state.zh=!state.zh;render();};
+render();
+</script>
+</body>
+</html>
