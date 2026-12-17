@@ -1,0 +1,147 @@
+"""Launch a local Qwen server, check the OpenAI API concurrently, then stop it."""
+
+import argparse
+import json
+import os
+import signal
+import socket
+import subprocess
+import sys
+import tempfile
+import time
+import urllib.error
+import urllib.request
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+NAME = "kuda-acceptance"
+
+
+def request(port, path, payload=None):
+    req = urllib.request.Request(
+        f"http://127.0.0.1:{port}/v1/{path}",
+        data=json.dumps(payload).encode() if payload is not None else None,
+        headers={"Content-Type": "application/json"},
+    )
+    return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=90)
+
+
+def chat(port, stream):
+    payload = {
+        "model": NAME,
+        "temperature": 0,
+        "stream": stream,
+        "max_tokens": 16,
+        "messages": [
+            {"role": "user", "content": "What is the capital of France? Reply with one word."}
+        ],
+    }
+    with request(port, "chat/completions", payload) as response:
+        if stream:
+            parts = []
+            for raw in response:
+                line = raw.decode().strip()
+                if line == "data: [DONE]":
+                    break
+                if line.startswith("data: "):
+                    item = json.loads(line[6:])
+                    if item["choices"]:
+                        parts.append(item["choices"][0]["delta"].get("content") or "")
+            else:
+                raise ValueError("Missing SSE completion marker")
+            content = "".join(parts)
+        else:
+            result = json.load(response)
+            if result["usage"]["completion_tokens"] <= 0:
+                raise ValueError("Empty completion")
+            content = result["choices"][0]["message"]["content"]
+    if "paris" not in content.casefold():
+        raise ValueError(f"Unexpected answer {content!r}")
+    return content
+
+
+def check(port, process, timeout):
+    deadline = time.monotonic() + timeout
+    while process.poll() is None:
+        if time.monotonic() >= deadline:
+            raise TimeoutError("Server did not become ready")
+        try:
+            with request(port, "models") as response:
+                models = json.load(response)["data"]
+            if not any(m["id"] == NAME for m in models):
+                raise ValueError("The test server did not advertise its model")
+            break
+        except urllib.error.URLError:
+            try:
+                process.wait(timeout=1)
+            except subprocess.TimeoutExpired:
+                pass
+    else:
+        raise RuntimeError(f"vLLM exited during startup ({process.returncode})")
+    with ThreadPoolExecutor(max_workers=4) as pool:
+        answers = list(pool.map(lambda stream: chat(port, stream), [False, True, True, False]))
+    print("OpenAI chat and SSE", answers, flush=True)
+
+
+def main():
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("model", type=Path)
+    p.add_argument("--timeout", type=int, default=360)
+    p.add_argument("--memory", type=float, default=0.80)
+    p.add_argument("--eager", action="store_true")
+    p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
+    args = p.parse_args()
+    cfg = json.loads((args.model / "config.json").read_text())
+    quant = (cfg.get("quantization_config") or {}).get("quant_method")
+    with socket.socket() as sock:
+        sock.bind(("127.0.0.1", 0))
+        port = sock.getsockname()[1]
+    cmd = [
+        sys.executable,
+        "-m",
+        "kuda.serve",
+        str(args.model),
+        "--trace",
+        "--name",
+        NAME,
+        "--context",
+        "256",
+        "--dtype",
+        args.dtype,
+        "--port",
+        str(port),
+        "--memory",
+        str(args.memory),
+    ]
+    if args.eager:
+        cmd.append("--eager")
+    with tempfile.TemporaryFile(mode="w+t") as log:
+        proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
+        try:
+            try:
+                check(port, proc, args.timeout)
+            finally:
+                if proc.poll() is None:
+                    proc.send_signal(signal.SIGINT)
+                    try:
+                        proc.wait(timeout=35)
+                    except subprocess.TimeoutExpired:
+                        os.killpg(proc.pid, signal.SIGTERM)
+                        proc.wait(timeout=15)
+            log.seek(0)
+            trace = log.read()
+            expected = ["paged_prefill executed", "paged_decode executed"]
+            if quant:
+                expected.append(quant + " projection executed")
+            for item in expected:
+                if "KUDA " + item not in trace:
+                    raise RuntimeError("Missing backend trace " + item)
+            print("Worker path verified", expected)
+        except BaseException:
+            log.seek(0)
+            print(log.read()[-4000:], file=sys.stderr)
+            raise
+
+
+if __name__ == "__main__":
+    main()

@@ -2,13 +2,14 @@ import pytest
 import torch
 import torch.nn.functional as F
 
+from kuda._arch import CAPABILITIES
 from kuda.fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from kuda.quant import pack_codes, quantize
 
 gpus = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 
 

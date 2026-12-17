@@ -3,7 +3,7 @@
 #pragma once
 #include <cuda_runtime.h>
 #ifdef __CUDA_ARCH__
-# if __CUDA_ARCH__ != 700 && __CUDA_ARCH__ != 750
+# if __CUDA_ARCH__ != 700 && __CUDA_ARCH__ != 750 && __CUDA_ARCH__ != 800 && __CUDA_ARCH__ != 860 && __CUDA_ARCH__ != 870
 #  error "kvcc: unsupported architecture"
 # endif
 # if CUDART_VERSION != 13050 || CUDA_VERSION != 13050

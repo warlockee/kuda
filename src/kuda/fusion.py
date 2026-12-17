@@ -236,6 +236,7 @@ def fused_qkv(x, weight, projections, bias, cs, position, k, v, eps=1e-6):
         (6, 6),
         (8, 8),
         (41, 41),
+        (44, 44),
         (41, 61),
         (61, 61),
         (42, 42),

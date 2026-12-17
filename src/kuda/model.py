@@ -15,6 +15,7 @@ from ._replay import Replay
 from .attention import DIMS, decode_attention, decode_block, flash_attention
 from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from .gguf import Weights
+from .int4 import checkpoint_format, repack_int4
 from .quant import PackedWeight, _linear_add, _mixed_qkv, concatenate, quantize
 
 
@@ -159,6 +160,12 @@ class _HF:
             or cfg.get("mlp_bias")
         ):
             raise ValueError("Unsupported attention width or activation")
+        quant = cfg.get("quantization_config")
+        self.int4 = checkpoint_format(quant) if quant else None
+        if self.int4:
+            if bits is not None:
+                raise ValueError("Do not requantize a packed INT4 model")
+            self.group = quant.get("group_size", quant.get("q_group_size"))
         self.bits = bits
         self.device = device
         self.index = {}
@@ -173,7 +180,12 @@ class _HF:
             raise FileNotFoundError(f"No safetensors in {self.path}")
 
     def __contains__(self, key):
-        return self.map(key) in self.index
+        name = self.map(key)
+        return name in self.index or (
+            self.int4 is not None
+            and name.endswith(".weight")
+            and name.removesuffix("weight") + "qweight" in self.index
+        )
 
     @staticmethod
     def map(key):
@@ -202,6 +214,22 @@ class _HF:
 
     def __getitem__(self, key):
         name = self.map(key)
+        if self.int4 and name not in self.index and name.endswith(".weight"):
+            prefix = name.removesuffix("weight")
+
+            def fetch(suffix):
+                item = prefix + suffix
+                with self.open(str(self.index[item]), framework="pt", device="cpu") as stream:
+                    return stream.get_tensor(item).to(self.device)
+
+            return repack_int4(
+                fetch("qweight"),
+                fetch("qzeros"),
+                fetch("scales"),
+                layout=self.int4,
+                group_size=self.group,
+                g_idx=fetch("g_idx") if prefix + "g_idx" in self.index else None,
+            )
         with self.open(str(self.index[name]), framework="pt", device="cpu") as stream:
             t = stream.get_tensor(name)
             if t.ndim == 1:
@@ -465,7 +493,7 @@ class Session:
                 and not (prompt or verify)
                 and self.batch == 1
                 and isinstance(layer.down, PackedWeight)
-                and layer.down.gemv_format in (42, 43, 62, 8)
+                and layer.down.gemv_format in (42, 43, 44, 62, 8)
             ):
                 x = _linear_add(y, layer.down, x)
             else:

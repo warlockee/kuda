@@ -6,6 +6,8 @@ from pathlib import Path
 from urllib.request import urlopen
 
 MODELS = {
+    "qwen7awq": ("Qwen/Qwen2.5-7B-Instruct-AWQ", "b25037543e9394b818fdfca67ab2a00ecc7dd641"),
+    "qwen7gptq": ("Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4", "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20"),
     "qwen7b": ("Qwen/Qwen2.5-7B-Instruct", "a09a35458c702b33eeacc393d103063234e8bc28"),
     "qwen05b": ("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775"),
     "qwen3small": ("Qwen/Qwen3-0.6B", "c1899de289a04d12100db370d81485cdf75e47ca"),

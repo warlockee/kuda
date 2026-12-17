@@ -6,6 +6,7 @@ import torch
 from torch.nn import functional as F
 from torch.overrides import TorchFunctionMode
 
+from ._arch import AMPERE, SUPPORTED
 from ._driver import capability
 from .attention import DIMS, flash_attention
 
@@ -28,7 +29,7 @@ def backend_for(
         kwargs
         or not all(isinstance(x, torch.Tensor) for x in tensors)
         or not query.is_cuda
-        or capability(query.device) not in (70, 75)
+        or capability(query.device) not in SUPPORTED
         or any(
             t.is_nested
             or t.layout != torch.strided
@@ -40,10 +41,10 @@ def backend_for(
         )
     ):
         return "pytorch"
-    if query.dtype == torch.bfloat16:
+    if query.dtype == torch.bfloat16 and capability(query.device) not in AMPERE:
         return "bf16_fp32"
     if (
-        query.dtype != torch.float16
+        query.dtype not in (torch.float16, torch.bfloat16)
         or attn_mask is not None
         or dropout_p
         or query.shape[0] != key.shape[0]
@@ -54,7 +55,7 @@ def backend_for(
         or (query.size(1) != key.size(1) and key.size(1) != 1 and not enable_gqa)
     ):
         return "pytorch"
-    return "kuda_flash"
+    return "bf16_native" if query.dtype == torch.bfloat16 else "kuda_flash"
 
 
 def _call(
@@ -70,7 +71,7 @@ def _call(
     enable_gqa=False,
     **kwargs,
 ):
-    if path == "kuda_flash":
+    if path in ("kuda_flash", "bf16_native"):
         return flash_attention(query, key, value, causal=is_causal, scale=scale)
     opts = dict(
         attn_mask=attn_mask,

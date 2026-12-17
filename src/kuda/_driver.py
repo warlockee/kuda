@@ -8,6 +8,7 @@ import threading
 
 import torch
 
+from ._arch import SUPPORTED
 from ._paths import bridge_path, target
 
 P, Int32, U = C.c_void_p, C.c_int, C.c_uint
@@ -53,13 +54,15 @@ def capability(device):
 
 
 def _module(lib, sm, name):
+    if sm not in SUPPORTED:
+        raise RuntimeError(f"Unsupported CUDA target sm_{sm}. KUDA supports {SUPPORTED}")
     ctx = P()
     _check(lib.kuCtxGetCurrent(C.byref(ctx)), lib)
     if not ctx.value:
         # Autograd workers can inherit a CUDA stream without a current driver
         # context. Bind the runtime's primary context on this thread, never
         # create a private driver context for another allocator's tensors.
-        runtime = C.CDLL("libcudart.so.12")
+        runtime = C.CDLL("libcudart.so." + torch.version.cuda.split(".")[0])
         runtime.cudaSetDevice.argtypes = [Int32]
         runtime.cudaSetDevice.restype = Int32
         status = runtime.cudaSetDevice(torch.cuda.current_device())

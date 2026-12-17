@@ -1,0 +1,183 @@
+"""Opt-in vLLM V1 decoder backend. The engine owns slots and schedules requests."""
+
+import os
+
+import torch
+from vllm.v1.attention.backend import (
+    AttentionBackend,
+    AttentionCGSupport,
+    AttentionImpl,
+    AttentionMetadataBuilder,
+    AttentionType,
+    MultipleOf,
+)
+
+from ._arch import AMPERE, SUPPORTED
+from .attention import DIMS
+from .paged import cache_write, paged_attention
+
+
+class KudaBackend(AttentionBackend):
+    accept_output_buffer = True
+    forward_includes_kv_cache_update = True
+
+    @staticmethod
+    def get_name():
+        return "CUSTOM"
+
+    @staticmethod
+    def get_impl_cls():
+        return KudaImpl
+
+    @staticmethod
+    def get_builder_cls():
+        return KudaBuilder
+
+    @staticmethod
+    def get_supported_kernel_block_sizes(kv_cache_spec=None):
+        return [MultipleOf(16)]
+
+    @staticmethod
+    def get_kv_cache_shape(num_blocks, block_size, num_kv_heads, head_size, cache_dtype_str="auto"):
+        return (num_blocks, 2, block_size, num_kv_heads, head_size)
+
+    @staticmethod
+    def get_kv_cache_stride_order(include_num_layers_dimension=False):
+        return (1, 0, 2, 3, 4, 5) if include_num_layers_dimension else (0, 1, 2, 3, 4)
+
+    @classmethod
+    def get_supported_head_sizes(cls):
+        return list(DIMS)
+
+    @classmethod
+    def supports_compute_capability(cls, capability):
+        return capability.major * 10 + capability.minor in SUPPORTED
+
+    @classmethod
+    def supports_sliding_window(cls):
+        return False
+
+    @classmethod
+    def supports_combination(cls, head_size, dtype, kv_cache_dtype, *options, **kwargs):
+        # Some engine versions add flags before the final device argument.
+        cap = kwargs.get("device_capability", options[-1] if options else None)
+        if dtype == torch.bfloat16 and (cap is None or cap.major * 10 + cap.minor not in AMPERE):
+            return "Use FP16 pages on Volta and Turing"
+        expected = "bfloat16" if dtype == torch.bfloat16 else "float16"
+        if kv_cache_dtype not in (None, "auto", expected):
+            return "KV cache precision must match the query precision"
+        return None
+
+
+class KudaBuilder(AttentionMetadataBuilder):
+    # Uniform single-token replay has static query bounds. Mixed eager batches
+    # still use independent per-request query lengths and prefix offsets.
+    _cudagraph_support = AttentionCGSupport.UNIFORM_SINGLE_TOKEN_DECODE
+
+    def __init__(self, kv_cache_spec, layer_names, vllm_config, device):
+        super().__init__(kv_cache_spec, layer_names, vllm_config, device)
+
+    def build(self, common_prefix_len, common_attn_metadata, fast_build=False):
+        meta = common_attn_metadata
+        if common_prefix_len or meta.causal is not True:
+            raise NotImplementedError("KUDA requires full, causal decoder block tables")
+        return meta
+
+
+_traced = set()
+
+
+class KudaImpl(AttentionImpl):
+    def __init__(
+        self,
+        num_heads,
+        head_size,
+        scale,
+        num_kv_heads=None,
+        alibi_slopes=None,
+        sliding_window=None,
+        kv_cache_dtype="auto",
+        logits_soft_cap=None,
+        attn_type=AttentionType.DECODER,
+        kv_sharing_target_layer_name=None,
+        **kwargs,
+    ):
+        if (
+            attn_type != AttentionType.DECODER
+            or head_size not in DIMS
+            or alibi_slopes is not None
+            or sliding_window is not None
+            or logits_soft_cap
+            or kv_sharing_target_layer_name is not None
+            or kv_cache_dtype not in ("auto", "float16", "bfloat16")
+            or kwargs
+        ):
+            raise NotImplementedError(
+                f"Unsupported KUDA decoder configuration, extra keys {list(kwargs)}"
+            )
+        if self.total_cp_world_size != 1:
+            raise NotImplementedError(
+                "Context parallelism requires distributed attention reduction"
+            )
+        self.num_heads = num_heads
+        self.head_size = head_size
+        self.scale = scale
+        self.num_kv_heads = num_heads if num_kv_heads is None else num_kv_heads
+        self.kv_cache_dtype = kv_cache_dtype
+        self.attn_type = attn_type
+        self.kv_sharing_target_layer_name = kv_sharing_target_layer_name
+        self.trace = os.environ.get("KUDA_VLLM_TRACE") == "1"
+
+    def forward(
+        self,
+        layer,
+        query,
+        key,
+        value,
+        kv_cache,
+        attn_metadata,
+        output=None,
+        output_scale=None,
+        output_block_scale=None,
+    ):
+        if output_scale is not None or output_block_scale is not None:
+            raise NotImplementedError("Quantized attention output is unsupported")
+        if output is None:
+            output = torch.empty_like(query)
+        if attn_metadata is None:
+            return output.zero_()
+        meta = attn_metadata
+        if kv_cache.ndim == 5 and kv_cache.size(1) == 2:
+            k, v = kv_cache.unbind(1)
+        elif kv_cache.ndim == 4 and kv_cache.size(-1) == 2 * self.head_size:
+            # Unified per-layer KV format [blocks, groups, page size, 2D].
+            k, v = kv_cache.transpose(1, 2).chunk(2, dim=-1)
+        else:
+            raise ValueError(f"Unexpected KV layout {tuple(kv_cache.shape)}")
+        n = meta.num_actual_tokens
+        if not n:
+            return output.zero_()
+        slots = meta.slot_mapping[:n]
+        cache_write(key[: len(slots)], value[: len(slots)], k, v, slots, validate=False)
+        b = meta.num_reqs
+        result = paged_attention(
+            query[:n],
+            k,
+            v,
+            meta.block_table_tensor[:b],
+            meta.query_start_loc[: b + 1],
+            meta.seq_lens[:b],
+            max_query_len=meta.max_query_len,
+            scale=self.scale,
+            validate=False,
+        )
+        if self.trace:
+            tag = "decode" if meta.max_query_len <= 4 else "prefill"
+            if tag not in _traced:
+                _traced.add(tag)
+                print(
+                    f"KUDA paged_{tag} executed, heads={self.num_heads}, width={self.head_size}, requests={b}, tokens={n}",
+                    flush=True,
+                )
+        output[:n].copy_(result)
+        return output

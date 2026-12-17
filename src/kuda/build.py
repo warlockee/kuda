@@ -10,6 +10,7 @@ import tempfile
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
+from ._arch import parse_archs
 from ._paths import CACHE, SRC, bridge_path, bridge_sources, target
 
 
@@ -53,16 +54,21 @@ def enable_bridge(work):
 def main():
     names = sorted(x.stem for x in SRC.glob("*.cu"))
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--arch", default="70", help="Comma-separated native targets, for example 70,75")
+    p.add_argument(
+        "--arch",
+        default="70",
+        help="Comma-separated native targets, for example 70,75,80,86,87, ampere or all",
+    )
     p.add_argument("--compiler", choices=["nvcc", "nvcc-volta", "kvcc"], default=None)
     p.add_argument("--jobs", type=int, default=2)
     p.add_argument("--only", nargs="+", choices=names)
     p.add_argument("--force", action="store_true")
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
-    sms = sorted({int(sm.removeprefix("sm_")) for sm in args.arch.split(",")})
-    if any(sm not in (70, 75) for sm in sms):
-        p.error("Optimized images currently target sm_70 and sm_75")
+    try:
+        sms = parse_archs(args.arch)
+    except ValueError as exc:
+        p.error(str(exc))
     compiler = args.compiler or ("nvcc-volta" if shutil.which("nvcc-volta") else "nvcc")
     tool = shutil.which(compiler)
     if not tool:

@@ -1,41 +1,71 @@
 // SPDX-License-Identifier: Apache-2.0
-// Volta attention. Four warps share 32 K/V rows. Each warp owns 16 queries.
+// Volta-compatible attention. Four warps share 32 K/V rows. Each warp owns 16 queries.
 // There is no sequence by sequence storage, cp.async, TMA, or private WMMA
 // fragment-lane mapping. A replicated row factor is loaded through WMMA.
 #include "base.cuh"
 #include <mma.h>
+#include <cuda_bf16.h>
 #include <math_constants.h>
 using namespace nvcuda;
 using Acc = wmma::fragment<wmma::accumulator,16,16,16,float>;
 
-union WarpScratch {
+template<class T> union WarpScratch {
     float scores[32*16];
-    struct { H p[32*16]; float factor[16*16]; } probabilities;
+    struct { T p[32*16]; float factor[16*16]; } probabilities;
 };
 
-template<int D> struct AttentionTile {
-    H q[64][D+8];
-    H k[32][D+8];
-    H v[32][D+8];
-    WarpScratch warp[4];
+template<int D, class T=H> struct AttentionTile {
+    T q[64][D+8];
+    T k[32][D+8];
+    T v[32][D+8];
+    WarpScratch<T> warp[4];
 };
 
-template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, float* lse,
+// Page strides are in elements. The token/head order can differ between
+// engines. All table lookups stay on device, including during graph replay.
+struct PageMap {
+    const int *table;
+    int width, size, count, stride, token, head;
+    KD int physical(int b, int idx) const {
+        return table[Size(b)*width+idx/size];
+    }
+    KD Size address(int block, int idx, int h) const {
+        return Size(block)*stride+Size(idx%size)*token+Size(h)*head;
+    }
+};
+template<class T> KD T round16(float);
+template<> KD H round16<H>(float x) { return __float2half_rn(x); }
+#if __CUDA_ARCH__ >= 800
+template<> KD __nv_bfloat16 round16<__nv_bfloat16>(float x) { return __float2bfloat16_rn(x); }
+#endif
+
+template<int D, bool Paged=false, class T=H>
+KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
                        int nq, int nk, int heads, int kvheads, int causal_offset,
-                       float scale, AttentionTile<D>& s) {
+                       float scale, AttentionTile<D,T>& s, PageMap pages={}, int first=0) {
     constexpr int stride=D+8;
     const int tid=threadIdx.x, lane=tid%32, warp=tid/32;
     const int q0=64*blockIdx.x, h=blockIdx.y, b=blockIdx.z;
-    const Size qbase=Size(b*heads+h)*nq;
+    const Size qbase=Paged ? Size(first)*heads+h : Size(b*heads+h)*nq;
+    const int qstep=Paged ? heads : 1;
     const Size kbase=Size(b*kvheads+h/(heads/kvheads))*nk;
     const int row=lane&15, halfwarp=lane>>4;
     const int qi=q0+16*warp+row;
-    WarpScratch& temp=s.warp[warp];
+    WarpScratch<T>& temp=s.warp[warp];
     for(int i=tid; i<64*(D/8); i+=128) {
         int r=i/(D/8),c=(i%(D/8))*8;
         uint4 value=make_uint4(0,0,0,0);
-        if(q0+r<nq) value=*reinterpret_cast<const uint4*>(q+(qbase+q0+r)*D+c);
+        if(q0+r<nq) value=*reinterpret_cast<const uint4*>(q+(qbase+Size(q0+r)*qstep)*D+c);
         *reinterpret_cast<uint4*>(&s.q[r][c])=value;
+    }
+    // Never dereference an invalid block, even for unchecked engine metadata.
+    if constexpr(Paged) {
+        bool bad=false;
+        for(int col=tid;col<=(nk-1)/pages.size;col+=128) {
+            int page=pages.table[Size(b)*pages.width+col];
+            bad |= unsigned(page)>=unsigned(pages.count);
+        }
+        if(__syncthreads_or(bad))return;
     }
     Acc acc[D/16];
     #pragma unroll
@@ -48,7 +78,11 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
             int r=i/(D/8),c=(i%(D/8))*8;
             uint4 key=make_uint4(0,0,0,0),value=key;
             if(kb+r<nk) {
-                Size pos=(kbase+kb+r)*D+c;
+                Size pos;
+                if constexpr(Paged) {
+                    int page=pages.physical(b,kb+r);
+                    pos=pages.address(page,kb+r,h/(heads/kvheads))+c;
+                } else pos=(kbase+kb+r)*D+c;
                 key=*reinterpret_cast<const uint4*>(k+pos);
                 value=*reinterpret_cast<const uint4*>(v+pos);
             }
@@ -61,11 +95,11 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
         wmma::fill_fragment(dot[1],0.f);
         #pragma unroll
         for(int d=0;d<D;d+=16) {
-            wmma::fragment<wmma::matrix_a,16,16,16,H,wmma::row_major> qa;
+            wmma::fragment<wmma::matrix_a,16,16,16,T,wmma::row_major> qa;
             wmma::load_matrix_sync(qa,&s.q[warp*16][d],stride);
             #pragma unroll
             for(int i=0;i<2;i++) {
-                wmma::fragment<wmma::matrix_b,16,16,16,H,wmma::col_major> kbfrag;
+                wmma::fragment<wmma::matrix_b,16,16,16,T,wmma::col_major> kbfrag;
                 wmma::load_matrix_sync(kbfrag,&s.k[16*i][d],stride);
                 wmma::mma_sync(dot[i],qa,kbfrag,dot[i]);
             }
@@ -96,7 +130,7 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
         __syncwarp();
         #pragma unroll
         for(int i=0;i<16;i++)
-            temp.probabilities.p[(2*i+halfwarp)*16+row]=__float2half_rn(p[i]);
+            temp.probabilities.p[(2*i+halfwarp)*16+row]=round16<T>(p[i]);
         #pragma unroll
         for(int i=0;i<8;i++) temp.probabilities.factor[(2*i+halfwarp)*16+row]=alpha;
         __syncwarp();
@@ -109,18 +143,18 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
         }
         #pragma unroll
         for(int r=0;r<2;r++){
-            wmma::fragment<wmma::matrix_a,16,16,16,H,wmma::col_major> pf;
+            wmma::fragment<wmma::matrix_a,16,16,16,T,wmma::col_major> pf;
             wmma::load_matrix_sync(pf,temp.probabilities.p+256*r,16);
             #pragma unroll
             for(int col=0;col<D/16;col++){
-                wmma::fragment<wmma::matrix_b,16,16,16,H,wmma::row_major> vf;
+                wmma::fragment<wmma::matrix_b,16,16,16,T,wmma::row_major> vf;
                 wmma::load_matrix_sync(vf,&s.v[16*r][16*col],stride);
                 wmma::mma_sync(acc[col],pf,vf,acc[col]);
             }
         }
         __syncthreads();
     }
-    if(lse && qi<nq && !halfwarp) lse[qbase+qi]=maximum+logf(den);
+    if(lse && qi<nq && !halfwarp) lse[qbase+Size(qi)*qstep]=maximum+logf(den);
     float inv=1.f/den;
     #pragma unroll
     for(int j=0;j<D/16;j++) {
@@ -130,7 +164,7 @@ template<int D> KD void attention(const H* q, const H* k, const H* v, H* out, fl
             #pragma unroll
             for(int i=0;i<8;i++){
                 int d=2*i+halfwarp;
-                out[(qbase+qi)*D+16*j+d]=__float2half_rn(temp.scores[d*16+row]*inv);
+                out[(qbase+Size(qi)*qstep)*D+16*j+d]=round16<T>(temp.scores[d*16+row]*inv);
             }
         }
         __syncwarp();
@@ -214,9 +248,6 @@ ENTRY void merge_decode(const float *parts,H *out,int count,int d) {
 }
 
 #define ATTENTION(D) \
-ENTRY void attn_##D(const H* q,const H* k,const H* v,H* out,float* lse,int nq,int nk,int h,int kv,int offset,float scale){ \
-    __shared__ __align__(32) AttentionTile<D> tile; attention<D>(q,k,v,out,lse,nq,nk,h,kv,offset,scale,tile); \
-} \
 ENTRY void block_decode_##D(const H* q,const H* k,const H* v,const int* pos,H* out,int h,int kv,int n,float scale){ \
     __shared__ float part[8][D+2];decode<D,true>(q,k,v,pos,out,h,kv,n,scale,part); \
 } \
@@ -236,9 +267,9 @@ ATTENTION(128)
 // Backward recomputes probabilities from saved logsumexp values in FP32.
 // One warp owns a complete output-gradient row. Separate dQ and dK/dV
 // ownership avoids both atomics across query heads and a quadratic buffer.
-template<int D,bool Query>
-KD void backward_core(const H *q,const H *k,const H *v,const H *dout,
-                      const float *lse,const float *delta,H *dq,H *dk,H *dv,
+template<int D,bool Query,class T>
+KD void backward_core(const T *q,const T *k,const T *v,const T *dout,
+                      const float *lse,const float *delta,T *dq,T *dk,T *dv,
                       int nq,int nk,int heads,int kvheads,int off,float scale){
     const int b=blockIdx.z, h=blockIdx.y;
     const int row=blockIdx.x*(blockDim.x/32)+threadIdx.x/32;
@@ -262,11 +293,11 @@ KD void backward_core(const H *q,const H *k,const H *v,const H *dout,
             for(int j=0;j<R;j++){
                 int col=lane+32*j;
                 if(col<D){
-                    x[j]=__half2float(q[qi*D+col]);
-                    y[j]=__half2float(k[ki*D+col]);
-                    g[j]=__half2float(dout[qi*D+col]);
+                    x[j]=float(q[qi*D+col]);
+                    y[j]=float(k[ki*D+col]);
+                    g[j]=float(dout[qi*D+col]);
                     qk=fmaf(x[j],y[j],qk);
-                    dp=fmaf(g[j],__half2float(v[ki*D+col]),dp);
+                    dp=fmaf(g[j],float(v[ki*D+col]),dp);
                 }
             }
             float p=__expf(warp_add(qk)*scale-lse[qi]);
@@ -281,32 +312,145 @@ KD void backward_core(const H *q,const H *k,const H *v,const H *dout,
     #pragma unroll
     for(int j=0;j<R;j++) if(lane+32*j<D){
         int col=lane+32*j;
-        if constexpr(Query) dq[(Size(b*heads+h)*nq+row)*D+col]=__float2half_rn(a[j]);
+        if constexpr(Query) dq[(Size(b*heads+h)*nq+row)*D+col]=round16<T>(a[j]);
         else {
-            dk[(kv0+row)*D+col]=__float2half_rn(a[j]);
-            dv[(kv0+row)*D+col]=__float2half_rn(z[j]);
+            dk[(kv0+row)*D+col]=round16<T>(a[j]);
+            dv[(kv0+row)*D+col]=round16<T>(z[j]);
         }
     }
 }
-ENTRY void attn_delta(const H *out,const H *dout,float *delta,int rows,int d){
+template<class T>
+KD void row_delta(const T *out,const T *dout,float *delta,int rows,int d){
     int id=blockIdx.x*(blockDim.x/32)+threadIdx.x/32,lane=threadIdx.x%32;
     if (id>=rows) return;
     float sum=0.f;
     for(int i=lane;i<d;i+=32){
         Size off=Size(id)*d+i;
-        sum=fmaf(__half2float(out[off]),__half2float(dout[off]),sum);
+        sum=fmaf(float(out[off]),float(dout[off]),sum);
     }
     sum=warp_add(sum);
     if(!lane) delta[id]=sum;
 }
-#define BACK(D,N,Q) \
-ENTRY void attn_##N##_##D(const H *q,const H *k,const H *v,const H *g,const float *l,const float *t, \
-                           H *a,H *b,H *c,int nq,int nk,int h,int kv,int off,float scale){ \
+#define DENSE(D,T,NAME) \
+ENTRY void NAME##_##D(const T* q,const T* k,const T* v,T* out,float* lse,int nq,int nk,int h,int kv,int offset,float scale){ \
+    __shared__ __align__(32) AttentionTile<D,T> tile; \
+    attention<D>(q,k,v,out,lse,nq,nk,h,kv,offset,scale,tile); \
+}
+#define BACK(D,T,NAME,N,Q) \
+ENTRY void NAME##_##N##_##D(const T *q,const T *k,const T *v,const T *g,const float *l,const float *t, \
+                           T *a,T *b,T *c,int nq,int nk,int h,int kv,int off,float scale){ \
     backward_core<D,Q>(q,k,v,g,l,t,a,b,c,nq,nk,h,kv,off,scale); \
 }
-#define BW(D) BACK(D,dq,true) BACK(D,dkv,false)
-BW(32)
-BW(64)
-BW(80)
-BW(96)
-BW(128)
+#define TRAIN(D,T,NAME) DENSE(D,T,NAME) BACK(D,T,NAME,dq,true) BACK(D,T,NAME,dkv,false)
+#define TRAIN_DIMS(T,NAME) \
+ENTRY void NAME##_delta(const T *out,const T *dout,float *delta,int rows,int d) { \
+    row_delta(out,dout,delta,rows,d); \
+} \
+TRAIN(32,T,NAME) TRAIN(64,T,NAME) TRAIN(80,T,NAME) TRAIN(96,T,NAME) TRAIN(128,T,NAME)
+TRAIN_DIMS(H,attn)
+#if __CUDA_ARCH__ >= 800
+TRAIN_DIMS(__nv_bfloat16,attn_bf16)
+#endif
+
+// Scatter [token, group, dimension] K/V into arbitrary physical cache slots.
+// -1 is padding. Slot assignments must be unique within a write operation.
+ENTRY void cache_write(const H* k, const H* v, H* keys, H* values, const long long* slots,
+                       int tokens, int groups, int d, int size, int count, int stride,
+                       int token, int head, int kstep, int vstep) {
+    const int row=blockIdx.x;
+    if(row>=tokens)return;
+    const long long slot=slots[row];
+    if(slot<0 || slot>=static_cast<long long>(count)*size)return;
+    const Size base=Size(slot/size)*stride+Size(slot%size)*token;
+    for(int i=threadIdx.x;i<groups*(d/8);i+=blockDim.x) {
+        const Size target=base+Size(i/(d/8))*head+(i%(d/8))*8;
+        *reinterpret_cast<uint4*>(keys+target)=*reinterpret_cast<const uint4*>(k+Size(row)*kstep+8*i);
+        *reinterpret_cast<uint4*>(values+target)=*reinterpret_cast<const uint4*>(v+Size(row)*vstep+8*i);
+    }
+}
+
+template<int D, class T>
+KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageMap map,
+                   int row, int end, int heads, int groups, float scale, float (&state)[8][D+2]) {
+    const int tid=threadIdx.x, lane=tid&31, warp=tid/32;
+    const int h=blockIdx.y, b=blockIdx.z, g=h/(heads/groups);
+    const Size dest=Size(row)*heads+h;
+    constexpr int R=(D+31)/32;
+    float qr[R], sums[R]={};
+    #pragma unroll
+    for(int i=0;i<R;i++) {
+        int j=lane+32*i;
+        qr[i]=j<D ? float(q[dest*D+j]) : 0.f;
+    }
+    float maximum=-CUDART_INF_F,den=0.f;
+    bool bad=false;
+    for(int idx=warp;idx<end;idx+=8) {
+        int block=map.physical(b,idx);
+        if(unsigned(block)>=unsigned(map.count)){bad=true;break;}
+        Size off=map.address(block,idx,g);
+        float dot=0.f;
+        #pragma unroll
+        for(int i=0;i<R;i++) {
+            int j=lane+32*i;
+            if(j<D)dot=fmaf(qr[i],float(k[off+j]),dot);
+        }
+        dot=warp_add(dot)*scale;
+        float next=fmaxf(dot,maximum), alpha=__expf(maximum-next), p=__expf(dot-next);
+        #pragma unroll
+        for(int i=0;i<R;i++) {
+            int j=lane+32*i;
+            if(j<D)sums[i]=fmaf(p,float(v[off+j]),alpha*sums[i]);
+        }
+        den=fmaf(den,alpha,p);
+        maximum=next;
+    }
+    #pragma unroll
+    for(int i=0;i<R;i++)if(lane+32*i<D)state[warp][lane+32*i]=sums[i];
+    if(!lane){state[warp][D]=maximum;state[warp][D+1]=den;}
+    if(__syncthreads_or(bad))return;
+    if(tid<D) {
+        float m=-CUDART_INF_F;
+        #pragma unroll
+        for(int w=0;w<8;w++)m=fmaxf(m,state[w][D]);
+        float sum=0.f,z=0.f;
+        #pragma unroll
+        for(int w=0;w<8;w++) {
+            float a=__expf(state[w][D]-m);
+            z=fmaf(a,state[w][D+1],z);
+            sum=fmaf(a,state[w][tid],sum);
+        }
+        out[dest*D+tid]=round16<T>(sum/z);
+        if(lse && !tid)lse[dest]=m+logf(z);
+    }
+}
+
+// Tile prefill queries over the same page table used by short decode. Both
+// kernels see the new tokens after the preceding stream-ordered cache write.
+#define PAGE_ARGS(T) const T* q, const T* k, const T* v, T* out, float* lse, \
+    const int* table, const int* starts, const int* lengths, int tokens, int heads, \
+    int groups, int width, int size, int count, int stride, int token, int head, int causal, float scale
+#define PAGE_ROW \
+    int b=blockIdx.z, first=starts[b], last=starts[b+1], nk=lengths[b]; \
+    if(first<0 || last<=first || last>tokens || nk<last-first || nk>width*size)return; \
+    int nq=last-first; \
+    PageMap map={table,width,size,count,stride,token,head};
+#define PAGE_KERNELS(D,T,TAG) \
+ENTRY void paged_prefill_##TAG##_##D(PAGE_ARGS(T)) { \
+    PAGE_ROW \
+    if(blockIdx.x*64>=unsigned(nq))return; \
+    __shared__ __align__(32) AttentionTile<D,T> tile; \
+    attention<D,true>(q,k,v,out,lse,nq,nk,heads,groups,causal?nk-nq:-1,scale,tile,map,first); \
+} \
+ENTRY void paged_decode_##TAG##_##D(PAGE_ARGS(T)) { \
+    PAGE_ROW \
+    if(blockIdx.x>=unsigned(nq))return; \
+    __shared__ float state[8][D+2]; \
+    paged_step<D>(q,k,v,out,lse,map,first+blockIdx.x,causal?nk-nq+blockIdx.x+1:nk,heads,groups,scale,state); \
+}
+#define PAGE_DIMS(T,TAG) \
+    PAGE_KERNELS(32,T,TAG) PAGE_KERNELS(64,T,TAG) PAGE_KERNELS(80,T,TAG) \
+    PAGE_KERNELS(96,T,TAG) PAGE_KERNELS(128,T,TAG)
+PAGE_DIMS(H,f16)
+#if __CUDA_ARCH__ >= 800
+PAGE_DIMS(__nv_bfloat16,bf16)
+#endif

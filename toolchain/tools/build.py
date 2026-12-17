@@ -27,7 +27,7 @@ def kernel(arch,tmp):
     run(sys.executable,'-B','tools/manifest.py',ptx,params)
     sass=output(OLD/'bin/cuobjdump','--dump-sass','-fun','wmma_gemm',cubin)
     if 'HMMA.' not in sass:
-        raise RuntimeError('Volta/Turing Tensor Core instructions missing')
+        raise RuntimeError('WMMA Tensor Core instructions missing')
     if arch==70:
         q=output(OLD/'bin/cuobjdump','--dump-sass','-fun','q4k_gemv',cubin)
         if 'IDP.4A.U8.S8' not in q:
@@ -57,8 +57,8 @@ def build(tmp):
         raise RuntimeError('KUDA API coverage mismatch')
     print(f'KUDA driver: {len(api)} public calls matched and linked',flush=True)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        images=list(pool.map(lambda a:kernel(a,tmp),(70,75)))
-    if images[0][1].read_bytes()!=images[1][1].read_bytes():
+        images=list(pool.map(lambda a:kernel(a,tmp),(70,75,80,86,87)))
+    if len({manifest.read_bytes() for _,manifest in images}) != 1:
         raise RuntimeError('diverging PTX argument layouts')
     for image,_ in images:
         image.replace(ROOT/'share'/image.name)

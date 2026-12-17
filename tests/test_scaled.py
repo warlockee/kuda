@@ -2,12 +2,13 @@ import pytest
 import torch
 from torch.nn import functional as F
 
+from kuda._arch import CAPABILITIES
 from kuda.scaled import ScaledBF16Linear
 
 devices = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 B = torch.bfloat16
 

@@ -57,3 +57,26 @@ def test_token_table_bounds():
     ):
         with pytest.raises(ValueError):
             _array_end(bad, 0)
+
+
+def test_rank_normalization(tmp_path):
+    from kuda.normalize_gguf import normalize
+
+    src, dst = tmp_path / "in.gguf", tmp_path / "out.gguf"
+    writer = gguf.GGUFWriter(src, arch="qwen2")
+    writer.add_embedding_length(16)
+    matrix = np.arange(16 * 32, dtype=np.float16).reshape(1, 1, 32, 16)
+    writer.add_tensor("output.weight", matrix)
+    writer.add_tensor("output_norm.weight", np.ones((1, 1, 1, 16), dtype=np.float32))
+    writer.write_header_to_file()
+    writer.write_kv_data_to_file()
+    writer.write_tensors_to_file()
+    writer.close()
+    original = src.read_bytes()
+    assert normalize(src, dst)[0] == 2
+    new = gguf.GGUFReader(dst)
+    np.testing.assert_equal(new.tensors[0].data, matrix[0, 0])
+    assert new.tensors[1].data.shape == (16,)
+    assert src.read_bytes() == original
+    with pytest.raises(FileExistsError):
+        normalize(src, dst)

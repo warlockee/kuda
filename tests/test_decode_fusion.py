@@ -7,13 +7,14 @@ import torch
 import torch.nn.functional as F
 
 from kuda import decode_attention, quantize, rms_norm
+from kuda._arch import CAPABILITIES
 from kuda.gguf import BLOCKS, repack
 from kuda.quant import _linear_add, _mixed_qkv
 
 devices = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 
 

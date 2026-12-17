@@ -2,6 +2,7 @@
 
 import torch
 
+from ._arch import SUPPORTED
 from ._driver import capability
 from ._replay import Replay
 from .attention import DIMS, decode_attention
@@ -27,10 +28,10 @@ class WhisperSession:
             or c._attn_implementation != "sdpa"
             or model.dtype != torch.float16
             or model.device.type != "cuda"
-            or capability(model.device) not in (70, 75)
+            or capability(model.device) not in SUPPORTED
         ):
             raise ValueError(
-                "Use WhisperForConditionalGeneration in eval, FP16 and SDPA mode on sm_70/75"
+                "Use WhisperForConditionalGeneration in eval, FP16 and SDPA mode on a KUDA target"
             )
         if not g.is_multilingual or f"<|{language}|>" not in g.lang_to_id or c.scale_embedding:
             raise ValueError("Expected multilingual Whisper and a supported language code")

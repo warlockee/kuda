@@ -4,6 +4,7 @@ import math
 
 import torch
 
+from ._arch import SUPPORTED
 from ._driver import capability, launch
 from ._replay import Replay
 
@@ -83,9 +84,9 @@ class VitsSession:
             or c.depth_separable_channels != 2
             or model.dtype != torch.float32
             or model.device.type != "cuda"
-            or capability(model.device) not in (70, 75)
+            or capability(model.device) not in SUPPORTED
         ):
-            raise ValueError("Expected single-speaker FP32 MMS VITS eval model on sm_70/sm_75")
+            raise ValueError("Expected single-speaker FP32 MMS VITS eval model on a KUDA target")
         if not 1 <= max_frames <= 65536:
             raise ValueError("Invalid frame limit")
         self.max_frames = max_frames

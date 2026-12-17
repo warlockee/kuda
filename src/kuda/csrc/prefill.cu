@@ -98,6 +98,7 @@ ENTRY void mm_##F##_##M##_##N(const Byte*w,const void*t,const H*x,const float*bi
     TILE(F,128,128,A,B)
 GROUP(4,4,2)
 GROUP(41,4,2)
+GROUP(44,4,2)
 GROUP(42,4,2)
 GROUP(6,2,4)
 GROUP(61,2,4)

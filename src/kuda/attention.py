@@ -5,6 +5,7 @@ import math
 import torch
 from torch.autograd.function import once_differentiable
 
+from ._arch import AMPERE, SUPPORTED
 from ._driver import capability, launch
 
 DIMS = (32, 64, 80, 96, 128)
@@ -33,18 +34,19 @@ def _shape(q, k, v):
 
 class _Attn(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, off, scale):
+    def forward(ctx, q, k, v, off, scale, return_lse):
         b, h, m, d = q.shape
         g, n = k.shape[1:3]
         out = torch.empty_like(q)
         lse = (
             torch.empty((b, h, m), device=q.device, dtype=torch.float32)
-            if any(ctx.needs_input_grad[:3])
+            if return_lse or any(ctx.needs_input_grad[:3])
             else None
         )
+        ctx.name = "attn_bf16" if q.dtype == torch.bfloat16 else "attn"
         launch(
             "attention",
-            f"attn_{d}",
+            f"{ctx.name}_{d}",
             ((m + 63) // 64, h, b),
             128,
             (q, k, v, out, lse, m, n, h, g, off, scale),
@@ -52,30 +54,39 @@ class _Attn(torch.autograd.Function):
         if lse is not None:
             ctx.save_for_backward(q, k, v, out, lse)
             ctx.params = (m, n, h, g, off, scale)
+        if return_lse:
+            ctx.mark_non_differentiable(lse)
+            return out, lse
         return out
 
     @staticmethod
     @once_differentiable
-    def backward(ctx, grad):
+    def backward(ctx, grad, *_):
         q, k, v, out, lse = ctx.saved_tensors
         b, h, m, d = q.shape
         g, n = k.shape[1:3]
         grad = _aligned(grad)
         delta = torch.empty_like(lse)
         launch(
-            "attention", "attn_delta", (b * h * m + 3) // 4, 128, (out, grad, delta, b * h * m, d)
+            "attention",
+            f"{ctx.name}_delta",
+            (b * h * m + 3) // 4,
+            128,
+            (out, grad, delta, b * h * m, d),
         )
         dq, dk, dv = (torch.empty_like(t) for t in (q, k, v))
         args = (q, k, v, grad, lse, delta, dq, dk, dv, *ctx.params)
         if ctx.needs_input_grad[0]:
-            launch("attention", f"attn_dq_{d}", ((m + 3) // 4, h, b), 128, args)
+            launch("attention", f"{ctx.name}_dq_{d}", ((m + 3) // 4, h, b), 128, args)
         if any(ctx.needs_input_grad[1:3]):
-            launch("attention", f"attn_dkv_{d}", ((n + 3) // 4, g, b), 128, args)
-        return dq, dk, dv, None, None
+            launch("attention", f"{ctx.name}_dkv_{d}", ((n + 3) // 4, g, b), 128, args)
+        return dq, dk, dv, None, None, None
 
 
-def flash_attention(q, k, v, *, causal=False, offset=0, scale=None):
-    """FP16 flash-style attention [B,H,S,D]. Supports GQA and first derivatives.
+def flash_attention(q, k, v, *, causal=False, offset=0, scale=None, return_lse=False):
+    """Flash-style attention [B,H,S,D]. Supports GQA and first derivatives.
+
+    FP16 runs on all KUDA targets. Native BF16 requires Ampere.
 
     With causal=True, query i may see keys through i+offset inclusive.
     Use offset=0 for PyTorch's upper-left mask, n-m for a cached prefix.
@@ -83,17 +94,20 @@ def flash_attention(q, k, v, *, causal=False, offset=0, scale=None):
     _b, _h, _m, d, _g, _n = _shape(q, k, v)
     if (
         not q.is_cuda
-        or q.dtype != torch.float16
+        or q.dtype not in (torch.float16, torch.bfloat16)
+        or (q.dtype == torch.bfloat16 and capability(q.device) not in AMPERE)
         or d not in DIMS
-        or capability(q.device) not in (70, 75)
+        or capability(q.device) not in SUPPORTED
     ):
-        raise ValueError(f"Expected FP16 CUDA sm_70/sm_75 with head dimension in {DIMS}")
+        raise ValueError(f"Expected FP16 or Ampere BF16 CUDA with head dimension in {DIMS}")
     if not isinstance(offset, int) or offset < 0 or offset >= 2**30 or (offset and not causal):
         raise ValueError("Offset must be a nonnegative integer for causal attention")
     factor = float(scale) if scale is not None else d**-0.5
     if not math.isfinite(factor) or abs(factor) > 1e10:
         raise ValueError("Invalid scale")
-    return _Attn.apply(_aligned(q), _aligned(k), _aligned(v), offset if causal else -1, factor)
+    return _Attn.apply(
+        _aligned(q), _aligned(k), _aligned(v), offset if causal else -1, factor, return_lse
+    )
 
 
 def decode_attention(q, k, v, position, *, scale=None, splits=None):

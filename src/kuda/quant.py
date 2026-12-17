@@ -13,6 +13,7 @@ FORMATS = {
     6: (6, 16, torch.float16, 1),
     8: (8, 32, torch.float16, 1),
     41: (4, 32, torch.float32, 2),
+    44: (4, 128, torch.float32, 2),  # affine INT4, 128 original values per group
     61: (6, 16, torch.float32, 1),
     42: (4, 256, torch.uint8, 16),
     62: (6, 256, torch.uint8, 18),
@@ -122,7 +123,7 @@ class PackedWeight:
 
 @torch.no_grad()
 def pack_codes(codes, scales, fmt):
-    """Pack prequantized signed integer values. For format 41, pass q4_K minus 8."""
+    """Pack prequantized signed integer values. For formats 41 and 44, pass q4_K minus 8."""
     if fmt not in FORMATS or fmt in (42, 62):
         raise ValueError("Unknown format")
     bits, _group, dtype, _terms = FORMATS[fmt]
@@ -317,7 +318,7 @@ def _linear_add(x, w, residual):
         or residual.shape != (*x.shape[:-1], w.n)
         or x.dtype != torch.float16
         or residual.dtype != x.dtype
-        or w.gemv_format not in (42, 43, 62, 8)
+        or w.gemv_format not in (42, 43, 44, 62, 8)
     ):
         raise ValueError("Invalid residual projection")
     out = x.new_empty(residual.shape)

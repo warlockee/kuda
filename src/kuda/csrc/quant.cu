@@ -63,6 +63,7 @@ GEN(4)
 GEN(6)
 GEN(8)
 GEN(41)
+GEN(44)
 GEN(61)
 GEN(42)
 GEN(62)
@@ -102,6 +103,7 @@ MIXED(43,1) MIXED(43,2) MIXED(43,3) MIXED(43,4)
 }
 RESIDUAL(42)
 RESIDUAL(43)
+RESIDUAL(44)
 RESIDUAL(62)
 RESIDUAL(8)
 
@@ -130,3 +132,30 @@ KD void wide_project(const Byte* w,const void* table,const H* x,const float* bia
     __shared__ float s[4];wide_project<F>(w,t,x,bias,r,y,k,s); }
 WIDE(62)
 WIDE(8)
+
+// Reorder checkpoint INT4 nibbles once at load time. Preserve the original
+// codes, scale and zero point. No dense weight matrix is constructed.
+ENTRY void affine_repack(const unsigned* weights, const unsigned* zeros, const float* scales,
+                         uint2* out, float2* coeff, int n, int k, int group_size,
+                         int target_group, int awq, int zero_offset) {
+    const int row=blockIdx.x*32+threadIdx.x;
+    const int base=(blockIdx.y*8+threadIdx.y)*16;
+    if(row>=n || base>=k)return;
+    // AWQ GEMM stores logical output columns 0,2,4,6,1,3,5,7 in each word.
+    const int col=awq ? (row%8)/2+4*(row%2) : row%8;
+    const int shift=4*col;
+    unsigned words[2]={};
+    #pragma unroll
+    for(int i=0;i<16;i++) {
+        unsigned word=awq ? weights[Size(base+i)*(n/8)+row/8] : weights[Size((base+i)/8)*n+row];
+        unsigned code=(word>>(awq ? shift : 4*(i%8)))&15;
+        words[i/8] |= code<<((i%2)*16+((i/2)%4)*4);
+    }
+    out[Size(row)*(k/16)+base/16]=make_uint2(words[0],words[1]);
+    if(base%target_group==0) {
+        const int group=base/group_size;
+        int zero=int((zeros[Size(group)*(n/8)+row/8]>>shift)&15)+zero_offset;
+        float scale=scales[Size(group)*n+row];
+        coeff[Size(row)*(k/target_group)+base/target_group]=make_float2(scale,-scale*zero);
+    }
+}

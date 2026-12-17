@@ -1,0 +1,156 @@
+"""Optional vLLM plugin tests. Install the wheel so entry points are discoverable."""
+
+import importlib.metadata
+import os
+
+import pytest
+import torch
+from vllm.platforms.interface import DeviceCapability
+from vllm.v1.attention.backend import AttentionType, CommonAttentionMetadata
+from vllm.v1.attention.backends.registry import AttentionBackendEnum, register_backend
+
+from kuda._arch import AMPERE, SUPPORTED
+from kuda.vllm_backend import KudaBackend, KudaBuilder, KudaImpl
+from kuda.vllm_plugin import register
+
+
+def test_plugin(monkeypatch):
+    slot = AttentionBackendEnum.CUSTOM
+    entries = importlib.metadata.entry_points(group="vllm.general_plugins", name="kuda")
+    assert len(entries) == 1 and next(iter(entries)).load() is register
+    assert not slot.is_overridden(), (
+        "Run this check in a fresh process without another CUSTOM plugin"
+    )
+    monkeypatch.delenv("KUDA_VLLM", raising=False)
+    monkeypatch.delenv("KUDA_VLLM_INT4", raising=False)
+    register()
+    assert not slot.is_overridden()
+    try:
+        monkeypatch.setenv("KUDA_VLLM", "1")
+        register()
+        register()
+        assert slot.get_class() is KudaBackend
+        assert slot.get_class().get_impl_cls() is KudaImpl
+        assert slot.get_class().get_builder_cls() is KudaBuilder
+        slot.clear_override()
+        register_backend(slot, "another.plugin.Attention")
+        with pytest.raises(RuntimeError, match="already registered"):
+            register()
+        assert slot.get_path() == "another.plugin.Attention"
+    finally:
+        slot.clear_override()
+
+
+def config_errors(sm, dtype, *, kv_dtype="auto", width=64, block=16):
+    return KudaBackend.validate_configuration(
+        head_size=width,
+        dtype=dtype,
+        kv_cache_dtype=kv_dtype,
+        block_size=block,
+        use_mla=False,
+        has_sink=False,
+        use_sparse=False,
+        use_mm_prefix=False,
+        use_per_head_quant_scales=False,
+        device_capability=DeviceCapability(*divmod(sm, 10)),
+        attn_type=AttentionType.DECODER,
+    )
+
+
+@pytest.mark.parametrize("sm", [61, *SUPPORTED, 89, 90])
+def test_capabilities(sm):
+    assert bool(config_errors(sm, torch.float16)) == (sm not in SUPPORTED)
+    assert bool(config_errors(sm, torch.bfloat16)) == (sm not in AMPERE)
+    assert config_errors(sm, torch.float16, width=40)
+    assert config_errors(sm, torch.float16, block=15)
+    assert config_errors(sm, torch.float16, kv_dtype="fp8")
+    assert config_errors(sm, torch.bfloat16, kv_dtype="float16")
+
+
+def test_decoder_contract():
+    assert not KudaBackend.__abstractmethods__ and not KudaBuilder.__abstractmethods__
+    assert KudaBackend.get_kv_cache_shape(8, 16, 2, 64) == (8, 2, 16, 2, 64)
+    impl = KudaImpl(4, 64, 0.125, 2)
+    q = torch.ones((3, 4, 64), dtype=torch.half)
+    out = torch.empty_like(q)
+    assert impl.forward(None, q, None, None, None, None, out) is out
+    assert not out.any()
+    for args in ({"sliding_window": 256}, {"kv_cache_dtype": "fp8"}, {"alibi_slopes": [1.0]}):
+        with pytest.raises(NotImplementedError):
+            KudaImpl(4, 64, 0.125, 2, **args)
+
+
+@pytest.mark.skipif(os.environ.get("KUDA_TEST_CUDA") != "1", reason="set KUDA_TEST_CUDA=1")
+@pytest.mark.parametrize("mode", ["interleaved", "hnd"])
+@pytest.mark.parametrize("width", [64, 128])
+def test_cache_and_attention(mode, width):
+    device = torch.device("cuda")
+    assert torch.cuda.is_available()
+    sm = torch.cuda.get_device_capability(device)
+    torch.manual_seed(41)
+    for dtype in [torch.half] + ([torch.bfloat16] if sm[0] * 10 + sm[1] in AMPERE else []):
+        impl = KudaImpl(6, width, 0.125, 2)
+        shape = (5, 2, 16, 2, width) if mode == "interleaved" else (5, 2, 16, 2 * width)
+        cache = torch.zeros(shape, device=device, dtype=dtype)
+        table = torch.tensor([[3, 1], [4, 0]], dtype=torch.int32, device=device)
+        q = torch.randn(35, 6, width, device=device, dtype=dtype)
+        k, v = torch.randn(2, 35, 2, width, device=device, dtype=dtype)
+        for start, lengths, seqs in [(0, [18, 15], [18, 15]), (33, [1, 1], [19, 16])]:
+            slots = []
+            ys = []
+            for i, (n, context) in enumerate(zip(lengths, seqs)):
+                pos = torch.arange(context - n, context, device=device)
+                slots.append(16 * table[i, pos // 16] + pos % 16)
+                j = start + sum(lengths[:i])
+                indices = list(range(18, 33) if i else range(18))
+                if start:
+                    indices.append(j)
+                key = k[indices].float().transpose(0, 1).repeat_interleave(3, 0)
+                value = v[indices].float().transpose(0, 1).repeat_interleave(3, 0)
+                scores = q[j : j + n].transpose(0, 1).float() @ key.mT * 0.125
+                mask = torch.ones((n, context), dtype=torch.bool, device=device).triu(
+                    context - n + 1
+                )
+                ys.append(
+                    (scores.masked_fill(mask, -torch.inf).softmax(-1) @ value).transpose(0, 1)
+                )
+            offsets = torch.tensor([0, lengths[0], sum(lengths)], dtype=torch.int32)
+            meta = CommonAttentionMetadata(
+                query_start_loc=offsets.to(device),
+                query_start_loc_cpu=offsets,
+                seq_lens=torch.tensor(seqs, dtype=torch.int32, device=device),
+                num_reqs=2,
+                num_actual_tokens=sum(lengths),
+                max_query_len=max(lengths),
+                max_seq_len=max(seqs),
+                block_table_tensor=table,
+                slot_mapping=torch.cat(slots),
+                causal=True,
+            )
+            out = torch.empty_like(q[start : start + sum(lengths)])
+            y = impl.forward(None, q[start:], k[start:], v[start:], cache, meta, out)
+            assert y is out
+            tol = 0.02 if dtype == torch.bfloat16 else 0.003
+            torch.testing.assert_close(y.float(), torch.cat(ys), atol=tol, rtol=tol)
+
+
+@pytest.mark.parametrize("method", ["awq", "gptq"])
+def test_int4_plugin(method):
+    from vllm.model_executor.layers.quantization import get_quantization_config
+
+    from kuda.vllm_int4 import KudaAWQConfig, KudaGPTQConfig
+
+    name = "kuda_" + method
+    cls = get_quantization_config(name)
+    assert cls is (KudaAWQConfig if method == "awq" else KudaGPTQConfig)
+    config = {"quant_method": method, "group_size": 128, "bits": 4}
+    assert cls.override_quantization_method(config, method) is None
+    assert cls.override_quantization_method(config, None) is None
+    assert cls.override_quantization_method(config, name) == name
+    layer_cfg = cls.from_config(config)
+    assert layer_cfg.get_name() == name
+    assert layer_cfg.get_supported_act_dtypes() == [torch.float16]
+    assert layer_cfg.get_quant_method(torch.nn.Identity(), "unrelated") is None
+    for bad in [{"bits": 8}, {"group_size": 0}, {"group_size": 40}]:
+        with pytest.raises(ValueError):
+            cls.from_config({**config, **bad})

@@ -1,12 +1,13 @@
 import pytest
 import torch
 
+from kuda._arch import CAPABILITIES
 from kuda.bf16 import bf16_linear, bf16_rms_norm, bf16_swiglu, from_bf16, to_bf16
 
 devices = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 B = torch.bfloat16
 

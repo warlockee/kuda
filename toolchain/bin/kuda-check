@@ -43,9 +43,9 @@ def main():
     if a.list:
         return
     if a.all:
-        gpu=[g for g in gpu if g[2] in (70,75)]
+        gpu=[g for g in gpu if g[2] in (70,75,80,86,87)]
     elif a.device is not None:
-        gpu=[g for g in gpu if g[0]==a.device and g[2] in (70,75)]
+        gpu=[g for g in gpu if g[0]==a.device and g[2] in (70,75,80,86,87)]
     else:
         gpu=[g for g in gpu if 'TITAN V' in g[1] and g[2]==70][:1]
     if not gpu:
@@ -65,12 +65,12 @@ def main():
             base=Path(tmp)
             kv=ROOT/'bin/kvcc'
             probe=ROOT/'examples/probe.cu'
-            run(kv,'--arch=both',probe,'-o',base/'probe')
+            run(kv,'--arch=all',probe,'-o',base/'probe')
             run('cuobjdump','--list-elf',base/'probe')
-            run(kv,'--arch=both','-c',ROOT/'tests/intdot.cu','-o',base/'dot.o')
+            run(kv,'--arch=all','-c',ROOT/'tests/intdot.cu','-o',base/'dot.o')
             run(kv,base/'dot.o','-o',base/'dot')
             run(ROOT/'bin/nvcc-volta','-std=c++20','-O2',probe,
-                '-gencode=arch=compute_70,code=sm_70','-gencode=arch=compute_75,code=sm_75',
+                *(f'-gencode=arch=compute_{sm},code=sm_{sm}' for sm in (70,75,80,86,87)),
                 '-o',base/'nvcc-probe')
             for i,name,sm in gpu:
                 for exe in ['probe','dot','nvcc-probe']:

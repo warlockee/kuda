@@ -2,6 +2,7 @@ import numpy as np
 import pytest
 import torch
 
+from kuda._arch import CAPABILITIES
 from kuda.gguf import BLOCKS, repack
 
 
@@ -21,7 +22,7 @@ def test_repack(fmt):
         )
     expected = gguf.quants.dequantize(raw, getattr(gguf.GGMLQuantizationType, fmt)).reshape(n, k)
     for dev in range(torch.cuda.device_count()):
-        if torch.cuda.get_device_capability(dev) not in ((7, 0), (7, 5)):
+        if torch.cuda.get_device_capability(dev) not in CAPABILITIES:
             continue
         w = repack(torch.from_numpy(raw).to(f"cuda:{dev}"), fmt, n, k)
         result = w.dequantize().cpu()

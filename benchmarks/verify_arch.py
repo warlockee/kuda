@@ -1,0 +1,128 @@
+"""Inspect native KUDA cubins without a CUDA device or importing torch.
+
+Build first with python -m kuda.build. Point KUDA_CACHE at the same cache.
+This checks the compiler output, never numerical results on the target GPU.
+"""
+
+import argparse
+import hashlib
+import json
+import re
+import struct
+import subprocess
+from pathlib import Path
+
+from kuda._arch import AMPERE, parse_archs
+from kuda._paths import SRC, fingerprint, target
+
+DIMS = (32, 64, 80, 96, 128)
+REQUIRED = {
+    "attention": {"cache_write", "attn_delta"},
+    "bf16": {"bf_linear", "bf_linear_fp32"},
+    "fusion": {"norm_registers", "qkv_44_44"},
+    "gguf": {"gguf_42", "gguf_62"},
+    "prefill": {"mm_44_64_64"},
+    "quant": {"affine_repack", "mv_add_44"},
+    "speech": {"duration_inverse", "wave_gate"},
+}
+
+
+def inspect_image(module, sm):
+    cubin = target(module, sm)
+    data = cubin.read_bytes()
+    meta = json.loads(cubin.with_suffix(".json").read_text())
+    if (
+        data[:6] != b"\x7fELF\x02\x01"
+        or len(data) < 64
+        or struct.unpack_from("<H", data, 18)[0] != 190  # EM_CUDA
+        or data[48] != sm  # low byte of ELF e_flags
+        or meta["arch"] != sm
+        or meta["sha256"] != hashlib.sha256(data).hexdigest()
+    ):
+        raise ValueError(f"Inconsistent ELF header, target or SHA-256 in {cubin}")
+    symbols = subprocess.check_output(["cuobjdump", "--dump-elf-symbols", cubin], text=True)
+    entries = {line.split()[-1] for line in symbols.splitlines() if "STO_ENTRY" in line}
+    missing = REQUIRED[module] - entries
+    if missing:
+        raise ValueError(f"Missing {sorted(missing)} in {cubin}")
+    return meta, entries
+
+
+def attention_check(sm, entries):
+    cubin = target("attention", sm)
+    if sm not in AMPERE and any("bf16" in name for name in entries):
+        raise ValueError(f"Unexpected native BF16 attention on sm_{sm}")
+    expected = set()
+    forward = {}
+    for tag in ["f16", "bf16"] if sm in AMPERE else ["f16"]:
+        prefix = "attn_bf16" if tag == "bf16" else "attn"
+        expected.add(prefix + "_delta")
+        for width in DIMS:
+            expected.update(
+                (f"{prefix}_dq_{width}", f"{prefix}_dkv_{width}", f"paged_decode_{tag}_{width}")
+            )
+            forward[f"{prefix}_{width}"] = tag
+            forward[f"paged_prefill_{tag}_{width}"] = tag
+    missing = (expected | forward.keys()) - entries
+    if missing:
+        raise ValueError(f"Missing {sorted(missing)} in {cubin}")
+    sass = subprocess.check_output(
+        ["cuobjdump", "--dump-sass", "--function", ",".join(forward), cubin], text=True
+    )
+    sections = re.split(r"Function\s*:\s*(\w+)", sass)[1:]
+    kernels = dict(zip(sections[::2], sections[1::2]))
+    opcodes = {}
+    for name, tag in forward.items():
+        ops = set(re.findall(r"\bHMMA\.[\w.]+", kernels.get(name, "")))
+        if not ops or any(".F32" not in op or ("BF16" in op) != (tag == "bf16") for op in ops):
+            raise ValueError(f"Unexpected tensor instructions {ops} in {cubin.name} {name}")
+        opcodes.setdefault(tag, set()).update(ops)
+    return {
+        "checked_forward_kernels": len(forward),
+        "opcodes": {key: sorted(value) for key, value in opcodes.items()},
+    }
+
+
+def inspect_archs(sms):
+    modules = sorted(f.stem for f in SRC.glob("*.cu"))
+    if set(modules) != REQUIRED.keys():
+        raise ValueError("Module list changed, update the acceptance checks")
+    compilers = set()
+    targets = {}
+    for sm in sms:
+        record = targets[f"sm_{sm}"] = {"modules": {}}
+        for name in modules:
+            meta, entries = inspect_image(name, sm)
+            compilers.add((meta["compiler"], meta["version"]))
+            record["modules"][name] = {"entries": len(entries), "sha256": meta["sha256"]}
+            if name == "attention":
+                record.update(attention_check(sm, entries))
+    if len(compilers) != 1:
+        raise ValueError("Rebuild all targets with one compiler version per cache")
+    compiler, version = compilers.pop()
+    return {
+        "evidence": "offline cubin inspection",
+        "compiler": compiler,
+        "version": version,
+        "sources": {name: fingerprint(name) for name in modules},
+        "targets": targets,
+    }
+
+
+if __name__ == "__main__":
+    p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--arch", default="all")
+    p.add_argument("--output", type=Path)
+    args = p.parse_args()
+    report = inspect_archs(parse_archs(args.arch))
+    if args.output:
+        args.output.write_text(json.dumps(report, indent=2) + "\n")
+    for sm, row in report["targets"].items():
+        print(
+            sm,
+            len(row["modules"]),
+            "cubins,",
+            row["checked_forward_kernels"],
+            "WMMA kernels",
+            row["opcodes"],
+        )

@@ -1,6 +1,7 @@
 import pytest
 import torch
 
+from kuda._arch import CAPABILITIES
 from kuda.model import Config, Decoder, _split_half
 from kuda.quant import quantize
 from kuda.speculative import speculative_generate
@@ -8,7 +9,7 @@ from kuda.speculative import speculative_generate
 devices = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 
 

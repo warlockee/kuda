@@ -18,8 +18,8 @@ KD float2 q4_affine(const void* table,Size index,int g) {
 
 template<int F> KD void decode16(const Byte* __restrict__ data, const void* __restrict__ table,
                                  Size row, int k, int g, H16& result) {
-    constexpr int Bits = (F==41 || F==42) ? 4 : (F==61 || F==62) ? 6 : F;
-    constexpr unsigned center = (F==41 || F==42) ? 0 : 1u << (Bits-1);
+    constexpr int Bits = (F==41 || F==42 || F==44) ? 4 : (F==61 || F==62) ? 6 : F;
+    constexpr unsigned center = (F==41 || F==42 || F==44) ? 0 : 1u << (Bits-1);
     constexpr unsigned base = 0x64006400u;
     const Byte *p = data + row*(Size(k)*Bits/8);
     const Size index = row*(k/16)+g;
@@ -42,8 +42,8 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
         const signed char *m=static_cast<const signed char*>(table)+row*(Size(k)/256*18);
         float d=__half2float(reinterpret_cast<const H*>(m+k/16)[g/16]);
         a=d*int(m[g]);
-    } else if constexpr (F==41) {
-        float2 ab=static_cast<const float2*>(table)[index/2];
+    } else if constexpr (F==41 || F==44) {
+        float2 ab=static_cast<const float2*>(table)[index/(F==44 ? 8 : 2)];
         a=ab.x; b=ab.y;
     } else if constexpr (F==61) {
         a=static_cast<const float*>(table)[index];
@@ -81,13 +81,15 @@ template<int F, int B> KD void gemv_row(const Byte* __restrict__ w, const void* 
     #pragma unroll
     for (int b=0;b<B;b++) sum[b]=0.f;
     for (int g=lane;g<k/16;g+=32) {
-        if constexpr(F==43) {
+        if constexpr(F==43 || F==44) {
             // The same Q4_K bits as 42. Expand directly to FP32 and use
             // the unrounded weight in the dot product. This avoids an
             // FP32 -> FP16 -> FP32 conversion per weight in narrow GEMV.
             Size idx=Size(row)*(k/16)+g;
             uint2 bits=reinterpret_cast<const uint2*>(w)[idx];
-            float2 coeff=q4_affine(table,idx,g);
+            float2 coeff;
+            if constexpr(F==43) coeff=q4_affine(table,idx,g);
+            else coeff=static_cast<const float2*>(table)[idx/8];
             #pragma unroll
             for(int b=0;b<B;b++) {
                 H16 x;

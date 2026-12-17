@@ -1,12 +1,13 @@
 import pytest
 import torch
 
+from kuda._arch import CAPABILITIES
 from kuda.attention import DIMS, decode_attention, flash_attention
 
 devices = [
     f"cuda:{i}"
     for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in ((7, 0), (7, 5))
+    if torch.cuda.get_device_capability(i) in CAPABILITIES
 ]
 
 

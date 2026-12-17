@@ -1,6 +1,6 @@
-"""Offline inference kernels for NVIDIA Volta and Turing."""
+"""Offline inference kernels for NVIDIA Volta, Turing and Ampere."""
 
-__version__ = "0.2.0"
+__version__ = "0.3.0"
 
 
 # Loading the offline build tool should work without torch.
@@ -8,6 +8,8 @@ def __getattr__(name):
     from importlib import import_module
 
     groups = {
+        "int4": ["repack_int4"],
+        "paged": ["cache_write", "paged_attention"],
         "attention": ["flash_attention", "decode_attention", "decode_block"],
         "quant": ["quantize", "pack_codes", "PackedWeight", "linear"],
         "fusion": ["rms_norm", "swiglu", "rotary_table", "rope_cache", "fused_qkv"],
