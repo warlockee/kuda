@@ -73,6 +73,8 @@ class ScaledBF16Linear(torch.nn.Module):
 
     def forward(self, x, *, return_stats=False):
         """Optionally return [encoded rows, exception rows] for the input on device."""
+        if self.training:
+            raise RuntimeError("ScaledBF16Linear is frozen. Use eval() for inference.")
         if torch.is_grad_enabled() and x.requires_grad:
             raise RuntimeError("ScaledBF16Linear is frozen. Use bf16_linear for gradients.")
         x = _check(x)
@@ -141,3 +143,45 @@ class ScaledBF16Linear(torch.nn.Module):
             failed = queue[0]
             return out, torch.stack([m - failed, failed])
         return out
+
+
+@torch.no_grad()
+def freeze_bf16_linears_(model):
+    """Replace the plain BF16 Linear children of an eval model in place.
+
+    This is an explicit inference conversion. It changes the in-memory
+    state_dict layout. Keep a separate copy of the original weights.
+    Only use on modules calling Linear.forward, without parameter hooks,
+    custom subclasses, or subsequent weight tying. Original and encoded
+    weights coexist until all conversions succeed.
+    """
+    if not isinstance(model, torch.nn.Module) or model.training:
+        raise ValueError("Provide an eval-mode torch.nn.Module")
+    if isinstance(model, torch.nn.Linear):
+        raise TypeError("For a single layer use ScaledBF16Linear.from_linear")
+    targets = []
+    prepared = {}
+    for parent in model.modules():
+        # named_children() can elide a second name for the same layer.
+        for name, child in parent._modules.items():
+            if type(child) is not torch.nn.Linear or child.weight.dtype != B:
+                continue
+            if child.training or not child.weight.is_cuda:
+                raise ValueError("Expected BF16 CUDA layers in eval mode")
+            if (
+                child._forward_pre_hooks
+                or child._forward_hooks
+                or child._backward_hooks
+                or child._backward_pre_hooks
+                or any(p._backward_hooks for p in child.parameters())
+            ):
+                raise ValueError("Remove hooks before converting a Linear")
+            targets.append((parent, name, child))
+    if not targets:
+        raise ValueError("No plain BF16 Linear children found")
+    for _, _, child in targets:
+        if child not in prepared:
+            prepared[child] = ScaledBF16Linear.from_linear(child)
+    for parent, name, child in targets:
+        setattr(parent, name, prepared[child])
+    return model

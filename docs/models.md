@@ -16,6 +16,8 @@ Run the following commands inside the checkout, in an environment with the `mode
 
 Use trusted local files and the tokenizer matched to the checkpoint. The loader supports GGUF tensor types F32, F16, BF16, Q4_0, Q4_K, Q6_K and Q8_0. A GGUF name such as `Q4_K_M` describes a mixture of tensor formats. Some quantization presets and architectures require operators this implementation does not provide. The GGUF path repacks each matrix on the GPU and preserves the original quantization levels. The safetensors path can load FP16 projections or apply the project's native symmetric quantizer with `bits=4`, `6` or `8`. This last choice changes model weights. Do not compare it with a different GGUF quantizer as if they used identical weights.
 
+For GGUF input, KUDA's [model-only reader](../src/kuda/_index.py) skips the flat token, merge, score and type arrays used by the embedded tokenizer. This avoids allocating hundreds of thousands of Python objects when a separate tokenizer is already in use. All tensor offsets, types and shapes still come from gguf-py. To read those tokenizer arrays directly use `gguf.GGUFReader`. Use the pinned gguf-py release, as the adapter calls a version-specific metadata reader.
+
 The decoder implements dense Qwen2/2.5, Qwen3 and compatible full-rotary Llama variants. It handles Qwen3 per-head Q/K RMSNorm and head dimensions different from `hidden_size / num_attention_heads`. It restores the rotary layout of Llama GGUF tensors. Verify the specific configuration before assuming support for other models in a family. MoE, sliding-window attention, rescaled rotary embeddings, arbitrary token templates, padding masks and training of the decoder are outside this implementation.
 
 ## Reuse a session

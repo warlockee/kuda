@@ -122,3 +122,44 @@ def test_graph_changes_in_exception_count(dev):
         expected = F.linear(incoming.float(), w.float())
         torch.testing.assert_close(y, expected, rtol=0, atol=0)
     assert replay.captures == 1
+
+
+@pytest.mark.parametrize("dev", devices)
+def test_bf16_model_conversion(dev):
+    import kuda
+
+    torch.manual_seed(65)
+    shared = torch.nn.Linear(64, 64, device=dev, dtype=torch.float32).bfloat16()
+    model = torch.nn.Sequential(shared, torch.nn.SiLU(), shared).eval()
+    x = torch.randn(7, 64, device=dev).bfloat16()
+
+    def ref(t):
+        return F.linear(t.float(), shared.weight.float(), shared.bias.float()).to(B)
+
+    with torch.inference_mode():
+        expected = ref(F.silu(ref(x)))
+        before = shared.register_forward_hook(lambda *args: None)
+        with pytest.raises(ValueError):
+            kuda.freeze_bf16_linears_(model)
+        before.remove()
+        assert model[0] is shared
+        kuda.freeze_bf16_linears_(model)
+        assert isinstance(model[0], kuda.ScaledBF16Linear)
+        assert model[0] is model[2]
+        torch.testing.assert_close(model(x), expected, rtol=0.012, atol=0.003)
+    with pytest.raises(ValueError):
+        kuda.freeze_bf16_linears_(model)
+    with pytest.raises(TypeError):
+        kuda.freeze_bf16_linears_(shared)
+    with pytest.raises(ValueError):
+        kuda.freeze_bf16_linears_(torch.nn.Sequential(shared))
+
+
+def test_no_cpu_replacement():
+    import kuda
+
+    layer = torch.nn.Linear(16, 16).bfloat16()
+    seq = torch.nn.Sequential(layer).eval()
+    with pytest.raises(ValueError):
+        kuda.freeze_bf16_linears_(seq)
+    assert seq[0] is layer

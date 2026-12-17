@@ -104,6 +104,34 @@ The input encoder checks each row on the device and adds rejected rows to a queu
 
 This design trades temporary buffers and an up-front conversion for lower per-request cost. Large exponent spreads within many rows can make straight FP32 preferable. The tests cover changing row counts, non-finite values and subnormals. Lossless input encoding does not guarantee identical rounding or cancellation in the product. Measure error on the actual workload. [The BF16 probe](../benchmarks/bfloat.py) includes rows with opposing exponents, sparse exceptions, and an optional real gate matrix with synthetic inputs.
 
+### Adapting a Transformers model
+
+Use a fresh, eval-mode CUDA model with BF16 weights. The operation below replaces standard BF16 `torch.nn.Linear` children in memory. It leaves the checkpoint on disk untouched. It changes the structure of `state_dict` and requires the dense and encoded projections to fit together during conversion. It may also break a tie between embeddings and the output head. Models that read `.weight` directly on a converted layer, call `tie_weights` later, depend on hooks or replace `Linear` with custom classes need a model-specific adapter.
+
+```python
+from transformers import AutoModelForCausalLM
+from tokenizers import Tokenizer
+from kuda.generate import encode
+import kuda
+import torch
+
+folder = "models/Qwen2.5-0.5B-Instruct"
+model = AutoModelForCausalLM.from_pretrained(
+    folder, dtype=torch.bfloat16, attn_implementation="sdpa",
+    use_safetensors=True, local_files_only=True
+).cuda().eval()
+tokenizer = Tokenizer.from_file(folder + "/tokenizer.json")
+ids = torch.tensor([encode(tokenizer, "What is the capital of France? Reply with one word.")],
+                   device="cuda")
+kuda.freeze_bf16_linears_(model)
+with torch.inference_mode(), kuda.sdpa_kernel(strict=True) as mode:
+    response = model.generate(ids, attention_mask=torch.ones_like(ids), max_new_tokens=8,
+                              do_sample=False, pad_token_id=tokenizer.token_to_id("<|endoftext|>"))
+print(tokenizer.decode(response[0, ids.size(1):].tolist(), skip_special_tokens=True), mode.counts)
+```
+
+The [model-level test](../benchmarks/bf16_model.py) reports BF16 logit differences from FP32, two greedy answers and forward latency with and without graph replay. The conversion can cost more in eager mode. A single fast projection does not guarantee a faster model.
+
 ## Choosing a path
 
 Use native FP16 when its range is sufficient. Use BF16 for storage and range-sensitive operators when needed, and compare against an FP32 reference on representative data. For a fixed local language model, the packed inference path is usually the first one to measure. It reads far fewer bytes per decoded token. Fast SDPA depends on the shape and the PyTorch build. The benchmark tables include PyTorch's default attention as well as its forced math implementation.
