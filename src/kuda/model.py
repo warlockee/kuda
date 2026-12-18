@@ -424,12 +424,16 @@ class Decoder:
         prefill_graph=False,
         fa3=False,
         fa3_kv=None,
+        fa3_kv_splits=0,
         prefill_chunk_size=None,
     ):
         """Set fa3=True for KUDA FA3 prompt attention only.
 
         An explicit fa3_kv="fp16" or "fp8" also selects grouped reads for decode
         and verification, including FA3 prefill. FP8 storage is lossy.
+        fa3_kv_splits sets the number of cache partitions for those reads.
+        Zero uses the existing shape-based plan. Larger values use more
+        FP32 workspace and can change the reduction order.
         With prefill_chunk_size, longer prompts run eagerly in layer-local
         chunks. Decode graph capture and short prompts are unaffected.
         """
@@ -447,6 +451,7 @@ class Decoder:
             prefill_graph=prefill_graph,
             fa3=fa3,
             fa3_kv=fa3_kv,
+            fa3_kv_splits=fa3_kv_splits,
             prefill_chunk_size=prefill_chunk_size,
         )
 
@@ -472,6 +477,7 @@ class Session:
         prefill_graph=False,
         fa3=False,
         fa3_kv=None,
+        fa3_kv_splits=0,
         prefill_chunk_size=None,
     ):
         self.model = model
@@ -484,6 +490,11 @@ class Session:
             raise ValueError("prefill_chunk_size must be a positive integer")
         self.prefill_chunk_size = prefill_chunk_size
         self._fa3_step = None
+        if type(fa3_kv_splits) is not int or not 0 <= fa3_kv_splits <= 256:
+            raise ValueError("fa3_kv_splits must be an integer from 0 through 256")
+        if fa3_kv_splits and fa3_kv is None:
+            raise ValueError("fa3_kv_splits requires fa3_kv='fp16' or 'fp8'")
+        self.fa3_kv_splits = fa3_kv_splits
         if fa3_kv is not None:
             if fa3_kv not in ("fp16", "fp8") or cfg.dim not in (64, 128):
                 raise ValueError("Use fa3_kv='fp16' or 'fp8' with head width 64 or 128")

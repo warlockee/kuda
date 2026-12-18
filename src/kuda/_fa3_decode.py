@@ -37,7 +37,9 @@ class DecodeStep:
                 self.cs = self.cs.index_select(0, self.slots)
                 self.position = torch.zeros_like(port)
         if not prompt:
-            self.options = _fa3.options(True, (-1, -1), 0, 0.0, 0, None, False, 0)
+            self.options = _fa3.options(
+                True, (-1, -1), 0, 0.0, session.fa3_kv_splits, None, False, 0
+            )
             self.plan = self.options.cache_plan(port.device, b, count, n, cfg.heads, g, d, d)
 
     def write(self, cache):

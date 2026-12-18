@@ -6,7 +6,7 @@ from pathlib import Path
 
 import torch
 
-from .generate import encode
+from .generate import encode, parse_decoder_args
 from .model import Decoder
 from .routing import LABELS, route
 
@@ -50,17 +50,7 @@ def main():
     p.add_argument("--device", default="cuda:0")
     p.add_argument("--capacity", type=int, default=2048)
     p.add_argument("--max-new-tokens", type=int, default=192)
-    p.add_argument("--no-graph", action="store_true")
-    p.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
-    p.add_argument(
-        "--prefill-chunk-size", type=int, help="Process long prompts in chunks of this many tokens"
-    )
-    p.add_argument(
-        "--fa3-kv",
-        choices=("fp16", "fp8"),
-        help="FA3 prompt and decode with FP16 or lossy E4M3FN cache",
-    )
-    args = p.parse_args()
+    args = parse_decoder_args(p)
     path = args.tokenizer or args.model
     path = path / "tokenizer.json" if path.is_dir() else path
     if not path.is_file() or path.suffix != ".json" or args.max_new_tokens < 1:
@@ -75,6 +65,7 @@ def main():
         graph=not args.no_graph,
         fa3=args.fa3,
         fa3_kv=args.fa3_kv,
+        fa3_kv_splits=args.fa3_kv_splits,
         prefill_chunk_size=args.prefill_chunk_size,
     )
     print(

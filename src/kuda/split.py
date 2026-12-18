@@ -37,6 +37,7 @@ class SplitSession(Session):
         prefill_graph,
         fa3=False,
         fa3_kv=None,
+        fa3_kv_splits=0,
         prefill_chunk_size=None,
     ):
         cut, other = model.split
@@ -49,6 +50,7 @@ class SplitSession(Session):
             "fused": fused,
             "fa3": fa3,
             "fa3_kv": fa3_kv,
+            "fa3_kv_splits": fa3_kv_splits,
             "prefill_chunk_size": prefill_chunk_size,
         }
         super().__init__(front, capacity, batch, **opts)

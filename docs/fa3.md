@@ -57,6 +57,7 @@ python examples/fa3_transformers.py models/Qwen3-0.6B
 ```sh
 python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3-kv fp16
 python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp8
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp16 --fa3-kv-splits 32
 ```
 
 `Decoder.session(fa3_kv="fp16")` also selects FA3 prompt attention. It uses grouped cache reads in one-token decode and short speculative verification. Use equal-length batches of 1 to 4 and head width 64 or 128. Positions live on the GPU, including during CUDA graph replay and in each half of a layer split. An ordinary `--fa3` still changes only prefill.
@@ -64,6 +65,10 @@ python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa
 `fa3_kv="fp8"` halves the persistent KV bytes. This is a lossy option for the standalone decoder. Prompt attention uses uncompressed FP16 values while each layer writes E4M3FN K/V to the cache. Short reads also pack the query. Conversion clips to ±448 and uses unit scales. The grouped kernel reduces in FP32 and its BF16 result returns to the FP16 model. Weights, temporary tensors and runtime memory remain separate. Check generation quality for the intended workload before using it.
 
 For [vLLM](serving.md), `kuda.serve --fa3` instead selects grouped reads from scheduler-owned pages. The engine keeps its own KV precision.
+
+With `--fa3-kv`, `--fa3-kv-splits N` or `model.session(8192, fa3_kv="fp16", fa3_kv_splits=N)` sets the number of partitions for decode and short cache verification. The setting applies to both devices in a layer split. Zero keeps the shape-based default. One disables splitting. Values through 256 are allowed, including more partitions than active tokens. Each partition stores FP32 results for a final reduction. More partitions can increase parallel work, merge time and scratch space, and change floating-point rounding. Set this when creating the session. Changing the active length does not change the selected count.
+
+To compare counts for the Qwen3-8B layout, run `python benchmarks/fa3_splits.py splits.json` with a single visible GPU. This tests grouped reads with 32 query heads, 8 KV heads and width 128. Compare end-to-end decode separately on real inputs. Kernel timing alone cannot predict whole-model throughput.
 
 ### Long documents
 

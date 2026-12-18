@@ -140,6 +140,45 @@ def test_fa3_cache_session(device, kind, batch, fused, norm):
 
 
 @pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("kind", ["fp16", "fp8"])
+@pytest.mark.parametrize("splits", [1, 20, 32, 256])
+def test_fa3_decoder_partitions(device, kind, splits):
+    from kuda._fa3_decode import DecodeStep
+
+    model = tiny(device)
+    a = model.session(117, graph=False, fa3_kv=kind)
+    b = model.session(117, graph=True, fa3_kv=kind, fa3_kv_splits=splits)
+    assert DecodeStep(b, 1, False).plan[0] == splits
+    assert DecodeStep(b, 4, False).plan[0] == splits
+    assert a.fa3_kv_splits == 0
+    for n in (79, 7):
+        tokens = torch.randint(0, 256, (1, n + 6), device=device)
+        torch.testing.assert_close(
+            a.prefill(tokens[:, :n]), b.prefill(tokens[:, :n]), rtol=0, atol=0
+        )
+        # The fixed graph must also handle a shorter prefix than the split count.
+        for fn, sample in (("step", tokens[:, n]), ("extend", tokens[:, n + 1 : n + 5])):
+            left, right = getattr(a, fn)(sample), getattr(b, fn)(sample)
+            torch.testing.assert_close(
+                left, right, atol=0.025 if kind == "fp8" else 0.005, rtol=0.008
+            )
+        b.rewind(n)
+        cached = b.step(tokens[:, n])
+        b.rewind(n)
+        torch.testing.assert_close(cached, b.step(tokens[:, n]), rtol=0, atol=0)
+
+
+@pytest.mark.parametrize("device", devices)
+def test_decoder_rejects_bad_partition_counts(device):
+    model = tiny(device)
+    for bad in (-1, 257, True, None, 2.5):
+        with pytest.raises(ValueError, match="fa3_kv_splits"):
+            model.session(32, fa3_kv="fp16", fa3_kv_splits=bad)
+    with pytest.raises(ValueError, match="fa3_kv_splits"):
+        model.session(32, fa3=True, fa3_kv_splits=16)
+
+
+@pytest.mark.parametrize("device", devices)
 @pytest.mark.parametrize("kind", [None, "prefill", "fp16", "fp8"])
 @pytest.mark.parametrize("chunk,batch,norm", [(17, 2, False), (32, 1, True)])
 def test_chunked_prefill(device, kind, chunk, batch, norm):
@@ -210,11 +249,14 @@ def test_chunked_cache_reuses_prefix_storage(device, kind, monkeypatch):
 
 @pytest.mark.skipif(len(devices) < 2, reason="Two local CUDA devices needed")
 @pytest.mark.parametrize("kind", ["fp16", "fp8"])
-def test_chunked_two_devices(kind):
+@pytest.mark.parametrize("splits", [0, 32])
+def test_chunked_two_devices(kind, splits):
     dev, other = devices[:2]
-    single = tiny(dev, bits=None).session(96, batch=2, graph=False, fa3_kv=kind)
+    opts = {"fa3_kv": kind, "fa3_kv_splits": splits}
+    single = tiny(dev, bits=None).session(96, batch=2, graph=False, **opts)
     model = tiny(dev, bits=None, split=(1, torch.device(other)))
-    ctx = model.session(96, batch=2, fa3_kv=kind, prefill_chunk_size=32, prefill_graph=True)
+    ctx = model.session(96, batch=2, prefill_chunk_size=32, prefill_graph=True, **opts)
+    assert ctx.fa3_kv_splits == ctx.back.fa3_kv_splits == splits
     assert ctx.cache.device == torch.device(dev) and ctx.back.cache.device == torch.device(other)
     for n in (65, 25, 61):
         tokens = torch.randint(0, 256, (2, n + 5), device=dev)
@@ -243,7 +285,9 @@ def test_positioned_fa3_read(device, d, m, kind):
     cache = torch.randn(1, 2, b, g, n, d, device=device, dtype=torch.half).to(dtype)
     cs = torch.rand(n, d, device=device)
     position = torch.full((b,), pos, device=device, dtype=torch.int32)
-    state = SimpleNamespace(model=SimpleNamespace(cfg=cfg), cache=cache, cs=cs, position=position)
+    state = SimpleNamespace(
+        model=SimpleNamespace(cfg=cfg), cache=cache, cs=cs, position=position, fa3_kv_splits=0
+    )
     ctx = DecodeStep(state, m, False)
     before = cache.clone()
     if kind == "fp8":

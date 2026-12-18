@@ -17,6 +17,30 @@ def encode(tokenizer, text, *, chat=True):
     return tokenizer.encode(text, add_special_tokens=False).ids
 
 
+def parse_decoder_args(parser):
+    """Add the options shared by the console and single-request generator."""
+    parser.add_argument("--no-graph", action="store_true")
+    parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
+    parser.add_argument(
+        "--prefill-chunk-size", type=int, help="Process long prompts in chunks of this many tokens"
+    )
+    parser.add_argument(
+        "--fa3-kv",
+        choices=("fp16", "fp8"),
+        help="FA3 prompt and decode with FP16 or lossy E4M3FN cache",
+    )
+    parser.add_argument(
+        "--fa3-kv-splits",
+        type=int,
+        default=0,
+        help="Cache partitions for --fa3-kv (0 auto, 1..256)",
+    )
+    args = parser.parse_args()
+    if not 0 <= args.fa3_kv_splits <= 256 or (args.fa3_kv_splits and not args.fa3_kv):
+        parser.error("Use --fa3-kv-splits 1..256 with --fa3-kv, or 0 for automatic selection")
+    return args
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("model", type=Path, help="Local Qwen GGUF or HF safetensors folder")
@@ -37,21 +61,11 @@ def main():
         metavar=("FIRST_SECONDARY_LAYER", "DEVICE"),
         help="Split layers across two GPUs, for example --split 17 cuda:1",
     )
-    parser.add_argument("--no-graph", action="store_true")
     parser.add_argument("--unfused", action="store_true")
-    parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
-    parser.add_argument(
-        "--prefill-chunk-size", type=int, help="Process long prompts in chunks of this many tokens"
-    )
-    parser.add_argument(
-        "--fa3-kv",
-        choices=("fp16", "fp8"),
-        help="FA3 prompt and decode with FP16 or lossy E4M3FN cache",
-    )
     parser.add_argument(
         "--raw", action="store_true", help="Use a plain prompt without Qwen's chat template"
     )
-    args = parser.parse_args()
+    args = parse_decoder_args(parser)
     path = args.tokenizer or args.model
     if path.is_dir():
         path = path / "tokenizer.json"
@@ -80,6 +94,7 @@ def main():
             fused=not args.unfused,
             fa3=args.fa3,
             fa3_kv=args.fa3_kv,
+            fa3_kv_splits=args.fa3_kv_splits,
             prefill_chunk_size=args.prefill_chunk_size,
         )
         out = ctx.generate(torch.tensor([ids], device=args.device), args.max_new_tokens, stop=stop)

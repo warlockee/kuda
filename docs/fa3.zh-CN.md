@@ -57,6 +57,7 @@ python examples/fa3_transformers.py models/Qwen3-0.6B
 ```sh
 python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3-kv fp16
 python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp8
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp16 --fa3-kv-splits 32
 ```
 
 `Decoder.session(fa3_kv="fp16")` 同时开启 FA3 预填充、单词元解码和短序列推测验证。后两者共用分组缓存读取内核。要求批量为 1 到 4，同批请求等长，头宽为 64 或 128。图重放时位置在显卡上更新，分层双卡各自维护位置。单独使用 `--fa3` 时仍只改预填充。
@@ -64,6 +65,10 @@ python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa
 独立解码器的 `fa3_kv="fp8"` 将常驻 KV 字节数减半。预填充注意力使用未压缩的 FP16 值，各层将 K/V 写入 E4M3FN 缓存。短序列读取时还会压缩查询。转换时裁剪到 ±448，缩放系数为 1。分组内核使用 FP32 归约，再把 BF16 结果转回模型的 FP16。权重、临时张量和运行时开销另计。这种压缩会损失精度，建议先用自己的任务核对输出。
 
 [vLLM](serving.zh-CN.md) 中的 `kuda.serve --fa3` 用于读取调度器分配的分页缓存，保留引擎原本的 KV 精度。
+
+使用 `--fa3-kv` 时，可以加 `--fa3-kv-splits N`，或使用 `model.session(8192, fa3_kv="fp16", fa3_kv_splits=N)`。该设置控制解码和短序列验证时的缓存分片，双卡分层时两张卡都生效。0 保留原有的自动策略，1 关闭分片，最大值 256。允许分片数大于当前有效词元数。分片越多，能同时处理的任务越多，合并耗时和 FP32 工作区也可能增大，浮点舍入次序会改变。请在建立会话时设置，图捕获后不会随长度变化。
+
+仅暴露一张卡，运行 `python benchmarks/fa3_splits.py splits.json`，可按 Qwen3-8B 的 32 个查询头、8 个 KV 头和 128 维头宽比较各分片数。还需使用真实输入测试整模型解码，才能判断吞吐收益。
 
 ### 长文档
 
