@@ -1,0 +1,113 @@
+{
+  "compiler": "kvcc",
+  "cubin_sha256": {
+    "attention": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66",
+    "bf16": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21",
+    "fusion": "1db804a907b9b0440e9677f7a172aad5d1c39e413090c6a43fafb18807fd430b",
+    "gguf": "1d493a027aecb4f443d4b269a40d313679d7f1094df853416057a06236f4cc47",
+    "prefill": "d276dbe721c01d6b0f0f637b291de1238a79c1d63c48613cbb5c5f9fb3ddc134",
+    "quant": "420d0c42a682d820bcc51a37c71e574375ea8e7299fcf7ec5779ebd089835941",
+    "speech": "e7b5dc7a1915d5db6dd2ce586f10ad66360fb19cdfaf951c6a1ade28b85efcac"
+  },
+  "case": "bf16",
+  "model_sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "vllm_gguf_plugin": null,
+  "prefix": {
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "sm": [
+      8,
+      9
+    ],
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "vllm": "0.35.0",
+    "dtype": "bfloat16",
+    "chunk": 32,
+    "prompt_length": [
+      447,
+      447,
+      447,
+      447
+    ],
+    "cached_tokens": [
+      432,
+      432,
+      432,
+      432
+    ],
+    "cold": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        151645
+      ]
+    ],
+    "warm": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        151645
+      ]
+    ],
+    "answers": [
+      "Paris",
+      "Tokyo",
+      "Paris",
+      "Rome"
+    ],
+    "attention": [
+      "decode",
+      "prefill"
+    ],
+    "projections": []
+  },
+  "http": {
+    "answers": [
+      "Paris",
+      "Paris",
+      "Paris",
+      "Paris"
+    ],
+    "stream": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "traces": [
+      "paged_prefill executed",
+      "paged_decode executed"
+    ],
+    "projections": [],
+    "prefix_cache": true,
+    "eager": false,
+    "dtype": "bfloat16"
+  }
+}

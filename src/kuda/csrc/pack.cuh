@@ -2,6 +2,16 @@
 #pragma once
 #include "base.cuh"
 
+// Five bits per code with one scale per 32 weights. A row of 32n codes
+// occupies 20n bytes. An odd n guarantees only four-byte alignment, so
+// read and write the low plane as uint32 rather than assuming uint2 alignment.
+// Each byte of the high plane contains the high bits of eight even or odd codes.
+KD void store5(Byte* row, int k, int g, unsigned a, unsigned b, unsigned high) {
+    unsigned *lo=reinterpret_cast<unsigned*>(row)+2*g;
+    lo[0]=a; lo[1]=b;
+    reinterpret_cast<unsigned short*>(row+k/2)[g]=(high&255u)|((high>>8)&0xff00u);
+}
+
 // A lane decodes sixteen contiguous weights. In a 32-bit word the two
 // halves hold even and odd components. Q6 appends a separate 2-bit plane.
 // The half mantissa trick encodes both components as 1024+q in one word.
@@ -26,6 +36,10 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
     uint4 val;
     if constexpr (Bits==8) {
         val = reinterpret_cast<const uint4*>(p)[g];
+    } else if constexpr (Bits==5) {
+        const unsigned *lo=reinterpret_cast<const unsigned*>(p)+2*g;
+        const unsigned high=reinterpret_cast<const unsigned short*>(p+k/2)[g];
+        val.x=lo[0]; val.y=lo[1]; val.z=(high&255u)|((high&0xff00u)<<8);
     } else {
         uint2 lo = reinterpret_cast<const uint2*>(p)[g];
         val.x=lo.x; val.y=lo.y;
@@ -59,6 +73,7 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
         } else {
             unsigned word = i<4 ? val.x : val.y;
             u=(word>>(4*(i&3))) & 0x000f000fu;
+            if constexpr (Bits==5) u |= ((val.z>>i)&0x00010001u)<<4;
             if constexpr (Bits==6) u |= ((val.z>>(2*i)) & 0x00030003u)<<4;
         }
         H2 quant = __hsub2(as_h2(base|u),as_h2(base+(center*0x00010001u)));

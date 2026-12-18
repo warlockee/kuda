@@ -19,8 +19,8 @@ devices = [
 
 
 def weight(dev, fmt, n, width):
-    if fmt == 8:
-        return quantize(torch.randn(n, width, device=dev) * 0.01, 8)
+    if fmt in (5, 8):
+        return quantize(torch.randn(n, width, device=dev) * 0.01, fmt)
     q4 = fmt in (42, 43)
     kind = "Q4_K" if q4 else "Q6_K"
     _, group, size = BLOCKS[kind]
@@ -34,11 +34,11 @@ def weight(dev, fmt, n, width):
 
 
 @pytest.mark.parametrize("dev", devices)
-@pytest.mark.parametrize("fmt", [42, 43])
-def test_mixed(dev, fmt):
+@pytest.mark.parametrize(("fmt", "val"), [(42, 62), (43, 62), (5, 8)])
+def test_mixed(dev, fmt, val):
     torch.manual_seed(347)
     width = 768
-    w = [weight(dev, t, n, width) for t, n in ((fmt, 133), (fmt, 35), (62, 35))]
+    w = [weight(dev, t, n, width) for t, n in ((fmt, 133), (fmt, 35), (val, 35))]
     for rows in (1, 2, 3, 4):
         # Deliberately unaligned input, uneven projection widths, strided bias.
         x = torch.randn(rows * width + 1, dtype=torch.float16, device=dev)[1:].view(1, rows, width)
@@ -54,7 +54,18 @@ def test_mixed(dev, fmt):
 @pytest.mark.parametrize("dev", devices)
 @pytest.mark.parametrize(
     "fmt,width",
-    [(42, 256), (43, 3584), (62, 4096), (62, 8448), (62, 12288), (8, 2048), (8, 8224), (8, 18944)],
+    [
+        (5, 224),
+        (5, 896),
+        (42, 256),
+        (43, 3584),
+        (62, 4096),
+        (62, 8448),
+        (62, 12288),
+        (8, 2048),
+        (8, 8224),
+        (8, 18944),
+    ],
 )
 def test_residual_projection(dev, fmt, width):
     torch.manual_seed(713)
@@ -108,12 +119,17 @@ def test_partition_boundary(dev):
 
 
 @pytest.mark.parametrize("dev", devices)
-def test_qkv_reduction_order(dev):
+@pytest.mark.parametrize(
+    ("fmt", "val", "h", "d", "width"), [(43, 62, 8, 128, 3584), (5, 8, 14, 64, 896)]
+)
+def test_qkv_reduction_order(dev, fmt, val, h, d, width):
     from kuda import fused_qkv, rope_cache, rotary_table
 
     torch.manual_seed(51)
-    h, kv, d, width = 8, 2, 128, 3584
-    projections = [weight(dev, f, heads * d, width) for f, heads in [(43, h), (43, kv), (62, kv)]]
+    kv = 2
+    projections = [
+        weight(dev, f, heads * d, width) for f, heads in [(fmt, h), (fmt, kv), (val, kv)]
+    ]
     bias = torch.randn((h + 2 * kv) * d, device=dev)
     scale = torch.randn(width, device=dev)
     cs = rotary_table(40, d, device=dev)

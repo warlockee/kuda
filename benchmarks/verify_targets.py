@@ -14,7 +14,7 @@ ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "results/targets"
 SRC = ROOT.parent / "src/kuda/csrc"
 ARCHS = (70, 75, 80, 86, 87, 89)
-COUNTS = {"bf16": 11, "fusion": 19, "gguf": 6, "prefill": 33, "quant": 71, "speech": 2}
+COUNTS = {"bf16": 11, "fusion": 21, "gguf": 7, "prefill": 37, "quant": 83, "speech": 2}
 PIN = "27e20e8715c941909a0fabc8d9efb408936a04b1"
 
 

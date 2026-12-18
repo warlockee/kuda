@@ -30,21 +30,23 @@ with torch.inference_mode():
     print(y.shape, table.shape, packed.nbytes)
 ```
 
-Weights have shape `[N, K]` with `K` a multiple of 32. The final dimension of the FP16 activation is `K`. Group size is 32 for native Q4 and Q8, 16 for Q6. Quantizing an FP16 checkpoint this way uses symmetric groups. For an existing GGUF use the loader directly to preserve its original packing and group coefficients.
+Weights have shape `[N, K]` with `K` a multiple of 32. The final dimension of the FP16 activation is `K`. Group size is 32 for native Q4, Q5 and Q8, 16 for Q6. Quantizing an FP16 checkpoint this way uses symmetric groups. For an existing GGUF use the loader directly to preserve its original packing and group coefficients.
 
 | Layout | Bytes per group including metadata | Notes |
 | --- | ---: | --- |
 | Native Q4 or Q4_0 | 18 per 32 | 4-bit codes and an FP16 scale |
+| Native Q5 or Q5_0 | 22 per 32 | 16 low-bit bytes, 4 high-bit bytes and an FP16 scale |
 | Native Q6 | 14 per 16 | Two bit planes and an FP16 scale |
 | Native Q8 or Q8_0 | 34 per 32 | 8-bit codes and an FP16 scale |
 | Compact Q4_K | 144 per 256 | 128 code bytes and 16 bytes of affine metadata |
 | Compact Q6_K | 210 per 256 | 192 code bytes and 18 bytes of signed scales and block metadata |
 
+- In a Q5_0 row, each group keeps the original signed scale and all 32 codes. The kernel unpacks the low nibbles and high bits directly into registers. An odd number of groups can leave the next row aligned to just four bytes. The low plane uses 32-bit loads for this reason. Q5_K uses a different block layout and is unsupported.
 - For one to four activation rows, the kernels unpack weights in registers and use FP32 accumulation and warp reduction. Wide single-row Q6_K and Q8 projections can combine four warps. A residual add rounds the projected value to FP16 before adding it.
 - For more rows, WMMA consumes FP16 activation and weight tiles. Selected output shapes split the K dimension and merge a bounded FP32 scratch buffer. The packed weight is never materialized as a full FP16 matrix in this path.
 - `Decoder.load(..., compact=True, fp32_q4=True)` expands compact Q4_K directly into FP32 for narrow dot products. Setting `fp32_q4=False` rounds the expanded weights to FP16 first. These paths can make different decisions near a logit tie. `compact=False` uses expanded metadata for K blocks.
 - `kuda.PackedLinear.from_linear(layer, bits=4)` creates a frozen `torch.nn.Module`. It stores payload, scale, optional FP32 bias and format information as module state. Use a matching module format for `load_state_dict`. Move by device only. General dtype conversion can change the meaning of the packed metadata.
-- `kuda.rms_norm` optionally returns the rounded residual sum together with the normalized result. `kuda.fused_qkv` combines RMSNorm, low-bit projection, split-half RoPE and cache writes for eligible decode layers. Qwen3 needs separate per-head Q/K normalization. It groups compatible projections and fuses that normalization with the rotation and cache write. `kuda.swiglu` accepts two FP16 inputs or one concatenated tensor.
+- `kuda.rms_norm` optionally returns the rounded residual sum together with the normalized result. `kuda.fused_qkv` combines RMSNorm, low-bit projection, split-half RoPE and cache writes for eligible decode layers. This includes Q5_0 for Q and K with Q8_0 for V. The mixed projection can also run by itself when vLLM manages normalization, RoPE and its KV cache. Qwen3 needs separate per-head Q/K normalization. It groups compatible projections and fuses that normalization with the rotation and cache write. `kuda.swiglu` accepts two FP16 inputs or one concatenated tensor.
 
 ## Attention
 

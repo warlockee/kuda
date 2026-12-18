@@ -19,10 +19,19 @@ DIMS = (32, 64, 80, 96, 128)
 REQUIRED = {
     "attention": {"cache_write", "attn_delta"},
     "bf16": {"bf_linear", "bf_linear_fp32"},
-    "fusion": {"norm_registers", "qkv_44_44"},
-    "gguf": {"gguf_42", "gguf_62"},
-    "prefill": {"mm_44_64_64"},
-    "quant": {"affine_repack", "mv_add_44"},
+    "fusion": {"norm_registers", "qkv_44_44", "qkv_5_5", "qkv_5_8"},
+    "gguf": {"gguf_42", "gguf_62", "gguf_5"},
+    "prefill": {"mm_44_64_64", "mm_5_32_64", "mm_5_64_64", "mm_5_64_128", "mm_5_128_128"},
+    "quant": {
+        "affine_repack",
+        "mv_add_44",
+        "pack_5",
+        "gather_5",
+        "unpack_5",
+        "mv_add_5",
+        *(f"mv_5_{i}" for i in range(1, 5)),
+        *(f"q5q8_5_{i}" for i in range(1, 5)),
+    },
     "speech": {"duration_inverse", "wave_gate"},
 }
 

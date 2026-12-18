@@ -3,13 +3,13 @@
   "compiler": "nvcc",
   "version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Tue_May_27_02:21:03_PDT_2025\nCuda compilation tools, release 12.9, V12.9.86\nBuild cuda_12.9.r12.9/compiler.36037853_0",
   "sources": {
-    "attention": "8afcfda3473aefaf",
-    "bf16": "fe2364fc9151a4fa",
-    "fusion": "c29cb499194b6ebc",
-    "gguf": "d67e89b494f27944",
-    "prefill": "a6300c0ef2e187b1",
-    "quant": "93c414d53be665a6",
-    "speech": "87915a40ecf8fd3a"
+    "attention": "21712eea68c0232b",
+    "bf16": "3eb42885d161f938",
+    "fusion": "04c9518c76ad8379",
+    "gguf": "ff56305a247f9a28",
+    "prefill": "bc0b74b18e7c80ef",
+    "quant": "6fef88e645f61129",
+    "speech": "ef24be2be8aef335"
   },
   "targets": {
     "sm_70": {
@@ -23,20 +23,20 @@
           "sha256": "4a9f620c8f364e04e77ba408e411d2224dc8325822c67880c82c2f855cbff993"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "117f8fe0810181d6344b0bc7814fd4a975625e511bc558c954f5f04cc82678bf"
+          "entries": 21,
+          "sha256": "1b0c5a1693a687e1dd395d0a5a6d487e9d5ee67bb0943dadeb5d048234796b1a"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "5ebb5ebcad3490c0b999a80fb7a1098ec3721d64305101dbdefb4717ee1b7e3c"
+          "entries": 7,
+          "sha256": "9e81083c05913cfbb24a9e107885476766c740a6c967409c5e663b8d250287af"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "60f965a10a4a2e016aa75afe7ad80d62d7a4def028b4783d1cd132c52804c275"
+          "entries": 37,
+          "sha256": "3eb99c12db0cd3ef981d26373a8591a58c22452b82a56149fdcbffa5b2e5614d"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "019f1356ed56bbe87b8a6e9b1bc9c1f60f41c6dd3c143aacd44bef05b8a05ab8"
+          "entries": 83,
+          "sha256": "2c3bb8ca65acd59cfefb1838e93b4762cdf8fddfdaabdd719073f4555bb69dd0"
         },
         "speech": {
           "entries": 2,
@@ -64,20 +64,20 @@
           "sha256": "900a541d15c77aa0b3c4cf11886c6ab29d30485d2e076c2176231c25e7a79b15"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "936b74630434cfc1a6221bf59e9d8fe139d2912878a05793745e4ff2721cdf92"
+          "entries": 21,
+          "sha256": "6e7ca7080d5252b37616085397a86faacc9030cc7d8d613463ab060780e2a506"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "cc4a6179ae1cd47c8bfb56d3432c48a3cd08f41ed777779ac1cadaebb94e1c1f"
+          "entries": 7,
+          "sha256": "ad457c93b65d70edee5cbeeacb9a95e2ed11e7306fcd801adbf4cda492642520"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "f8f4ba7759732b84ef19db3a4aec1d04b486d9e31dfd9a0087c95415230e3566"
+          "entries": 37,
+          "sha256": "5fcc3120fea60e8c943c71e042b15a1ff1d0c44f65bb63b3736865f96c5a5289"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "c91f3ac98245bc91f337be722afec24ea35d361fbd4bb264a3514b52999ea43a"
+          "entries": 83,
+          "sha256": "d78eabfb6d82a80262863bc1ec78e139f32342343e970d0ae22a5b81265c599e"
         },
         "speech": {
           "entries": 2,
@@ -102,20 +102,20 @@
           "sha256": "43360b40b3fcb406960c83ec00e2b27e21332fbe710ea012ef185ed714459651"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "d0f2cf6e4f19744d29079ebf6772fab42e7425b2b98352a3934913c9d062178e"
+          "entries": 21,
+          "sha256": "c39f4225d5888054c9b6328d43437122f560018ffdffc152f2bfda450df2e99b"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "0fcb32d927c7a74f0c7bf2536e1b8527ea8942538ee39b7641ecf1c02aa0dadc"
+          "entries": 7,
+          "sha256": "2edc02637af2f9ebbd106b87a4b773d3a42acee9115fcdfa3600e5ca024aaa62"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "bbcc7de71dedeea1d7c6bfefd987438f9c13d007f5b236995bf4a09bcc6c73c6"
+          "entries": 37,
+          "sha256": "a66240a4171bd5602a22fb80a59b1a39c5dcedcfe968bbea82cb87e69e35bf75"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "90db530dccb0ec76bf975247ee846d9dbcfb3fb43ee49e6ec2ac71a1f9ab7eae"
+          "entries": 83,
+          "sha256": "03e5185278d505a85683de78f925e64350ab19c532b9ead14e07be43e60e0a49"
         },
         "speech": {
           "entries": 2,
@@ -143,20 +143,20 @@
           "sha256": "7a09246411e6260a032745577dab908e779f33079d48ba9d36d210ad57515d54"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "b4b2a4a3945a7915fab99969d8bf25658e8404941d667678ad737722797e2a6c"
+          "entries": 21,
+          "sha256": "b894ea67bd3a8b91cbd17812b88a9e9266e1061183b90118dfee72c4711143be"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "dfb37a1d421d6c6254f98fc38a547612694acdc4eabdeb4a0052918c0c82cf33"
+          "entries": 7,
+          "sha256": "45c49ed8ef09821e1db949af309cfda25a12107c960d41e51d506d4ac1295420"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "17db60c09de395867f0b425866908fb7337546db70f3422d934f3dd891300ea3"
+          "entries": 37,
+          "sha256": "92d55e72f798fbcd1ab2b191919521071c857c1c891739abdd288df96a2ddecd"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "f995d4e8315cbdc92a6089b0d5501fa576c7efde08f34139edfaa0c1ae25c86b"
+          "entries": 83,
+          "sha256": "2596c1913b95d334eecef8abb091f7a2809d676e9c4b7547003ad3e5415fe04d"
         },
         "speech": {
           "entries": 2,
@@ -184,20 +184,20 @@
           "sha256": "5184a9d4e667b893541914baac79b82fe9f2b69ce0586c640005653899f94794"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "ea223cb9fc8803a58368bf8cc2f78974ce51724c089a97711705dc2a96011ce7"
+          "entries": 21,
+          "sha256": "de37bccecae97a8d5cb9005522fd9e9ae54edd9a455300289531eb5a90c99823"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "d3069469dec35a6dbb63ee8b985006682f676beafe24d1785c8d7fbe93ca1189"
+          "entries": 7,
+          "sha256": "2f3f88227eb327e32370a8f4ec69bc864600a8e8fe1df8433c4079236c78a313"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "5fa67df9ee692eb378c0e7f79a9b9111cda239b89d153d74c5273b17c334847c"
+          "entries": 37,
+          "sha256": "a6e1ed056fd2e148610521ced52b0792853a742cc3f4efd94c3856ca718c38c7"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "fd36f9c7487ccf877819ddc3b401910cae789b09db18312eeb5930c907b17b0b"
+          "entries": 83,
+          "sha256": "02b182447f162ded817cc007bf0d1a9c3cdd2a6b4a25f624b0664d1bbb7acdac"
         },
         "speech": {
           "entries": 2,
@@ -225,20 +225,20 @@
           "sha256": "b43e3d39a66797d7be135c3ecd89fa4d4e5a6ca2074e1588e2c338d0fb0ecdd6"
         },
         "fusion": {
-          "entries": 19,
-          "sha256": "3f2e990f1c32ed7b8975c72b331cf3aa6f216005a5f1a6d9d24fbea0243991f2"
+          "entries": 21,
+          "sha256": "999574f19d2406090420879f825458ae768fbc245db7a85ef08555287c845201"
         },
         "gguf": {
-          "entries": 6,
-          "sha256": "e51399634f717d227e1fa477e906e6a4d54f46fa1b0703b14c03a9e623d78f1f"
+          "entries": 7,
+          "sha256": "8d227b794ab122d5a7296f5e68d77ae72eeda1701dab4fc4fd6e58e3f2ef01da"
         },
         "prefill": {
-          "entries": 33,
-          "sha256": "c6fee03f846157f7be590a9d30f00ea6226e177c93b14665a8664b1513d04bfe"
+          "entries": 37,
+          "sha256": "b5f6da8f950510efd9e358fd1f5d7a716c49349be1260cd317715c356912b0d1"
         },
         "quant": {
-          "entries": 71,
-          "sha256": "b6063eb3f4b65689ddf7d20893eb43d2a035abc5d7946bf37d057b7ef37ab7a6"
+          "entries": 83,
+          "sha256": "d9be94461460d9c14cb93731575877eaea6b98cce71e1d6c20bcbbc7f6813b64"
         },
         "speech": {
           "entries": 2,

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Convert the GGML block layout directly to the KUDA lane layout on GPU.
 // No dense matrix, no re-quantization. K-block factors can be kept compact.
-#include "base.cuh"
+#include "pack.cuh"
 
 KD float fp16_le(const Byte *p) {
     return __half2float(__ushort_as_half(unsigned(p[0])|(unsigned(p[1])<<8)));
@@ -11,7 +11,7 @@ template<int F>
 KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
     constexpr int bits=(F==41 || F==42) ? 4 : (F==61 || F==62) ? 6 : F;
     constexpr int elems=F>=40 ? 256 : 32;
-    constexpr int bytes=(F==41 || F==42) ? 144 : (F==61 || F==62) ? 210 : F==4 ? 18 : 34;
+    constexpr int bytes=(F==41 || F==42) ? 144 : (F==61 || F==62) ? 210 : F==4 ? 18 : F==5 ? 22 : 34;
     Size idx=Size(blockIdx.x)*blockDim.x+threadIdx.x;
     if(idx>=Size(n)*(k/16)) return;
     int row=idx/(k/16),group=idx%(k/16);
@@ -66,6 +66,10 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
             q=ql|(qh<<4);
         } else if constexpr(F==4) {
             q=(p[2+j%16]>>(4*(j/16)))&15u;
+        } else if constexpr(F==5) {
+            // GGML Q5_0 stores one FP16 scale, 4 high-bit bytes, then 16
+            // pairs of nibbles. Preserve the signed code shifted by 16.
+            q=((p[6+j%16]>>(4*(j/16)))&15u)|(((p[2+j/8]>>(j%8))&1u)<<4);
         } else {
             q=unsigned(p[2+j])^128u;
         }
@@ -73,10 +77,12 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
         if constexpr(bits==8) vals[i/4]|=q<<(pos+(i/2%2)*8);
         else{
             vals[i/8]|=(q&15u)<<(pos+(i/2%4)*4);
+            if constexpr(bits==5) hi|=(q>>4)<<(pos+i/2);
             if constexpr(bits==6) hi|=(q>>4)<<(pos+(i/2)*2);
         }
     }
     if constexpr(bits==8) reinterpret_cast<uint4*>(r)[group]=make_uint4(vals[0],vals[1],vals[2],vals[3]);
+    else if constexpr(bits==5) store5(r,k,group,vals[0],vals[1],hi);
     else {
         reinterpret_cast<uint2*>(r)[group]=make_uint2(vals[0],vals[1]);
         if constexpr(bits==6) reinterpret_cast<unsigned*>(r+k/2)[group]=hi;
@@ -88,4 +94,5 @@ CONVERT(62)
 CONVERT(41)
 CONVERT(61)
 CONVERT(4)
+CONVERT(5)
 CONVERT(8)

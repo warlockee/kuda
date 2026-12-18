@@ -13,7 +13,7 @@ from .quant import PackedWeight, quantize
 
 
 class PackedLinear(torch.nn.Module):
-    """A frozen W4/W6/W8 projection with packed state_dict buffers.
+    """A frozen W4/W5/W6/W8 projection with packed state_dict buffers.
 
     Construct on a CUDA device from an existing Linear or PackedWeight.
     Move by device only. Dtype conversion of the metadata is unsupported.

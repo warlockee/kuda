@@ -17,10 +17,12 @@ template<int Bits> KD void pack_row(const signed char *codes, Byte *out, int n, 
         if constexpr (Bits==8) v[i>>1]|=ab<<((i&1)*8);
         else {
             v[i>>2]|=(ab&0x000f000fu)<<((i&3)*4);
+            if constexpr (Bits==5) hi|=((ab>>4)&0x00010001u)<<i;
             if constexpr (Bits==6) hi|=((ab>>4)&0x00030003u)<<(2*i);
         }
     }
     if constexpr (Bits==8) reinterpret_cast<uint4*>(row)[g]=make_uint4(v[0],v[1],v[2],v[3]);
+    else if constexpr (Bits==5) store5(row,k,g,v[0],v[1],hi);
     else {
         reinterpret_cast<uint2*>(row)[g]=make_uint2(v[0],v[1]);
         if constexpr (Bits==6) reinterpret_cast<unsigned*>(row+k/2)[g]=hi;
@@ -28,6 +30,7 @@ template<int Bits> KD void pack_row(const signed char *codes, Byte *out, int n, 
 }
 #define PACK(B) ENTRY void pack_##B(const signed char *q, Byte *w, int n,int k){pack_row<B>(q,w,n,k);}
 PACK(4)
+PACK(5)
 PACK(6)
 PACK(8)
 
@@ -60,6 +63,7 @@ ENTRY void gather_##F(const Byte *w,const void *t,const int *ids,H *out,int n,in
     v.store(out+Size(i)*k+group*16); \
 }
 GEN(4)
+GEN(5)
 GEN(6)
 GEN(8)
 GEN(41)
@@ -71,16 +75,16 @@ GEN(62)
 
 GEMV(43,1) GEMV(43,2) GEMV(43,3) GEMV(43,4)
 
-// Q4_K_M can use Q6_K for V while Q and K use Q4_K. Keep the two
-// representations in their original formats and fill one QKV output.
-template<int F,int B>
+// Qwen GGUF can use Q4_K/Q6_K or Q5_0/Q8_0 for QK/V. Decode
+// each in its native format and fill one contiguous QKV output.
+template<int F,int FV,int B>
 KD void mixed_projection(const Byte* wq,const void* tq,const Byte* wk,const void* tk,
                           const Byte* wv,const void* tv,const H* x,const float* bias,
                           H* out,int nq,int nk,int width) {
     const int j=blockIdx.x*4+threadIdx.x/32, n=nq+2*nk;
     if(j>=n)return;
     float sum[B];
-    if(j>=nq+nk)gemv_row<62,B>(wv,tv,x,j-nq-nk,width,sum);
+    if(j>=nq+nk)gemv_row<FV,B>(wv,tv,x,j-nq-nk,width,sum);
     else gemv_row<F,B>(j<nq?wq:wk,j<nq?tq:tk,x,j<nq?j:j-nq,width,sum);
     if(!(threadIdx.x&31)) {
         #pragma unroll
@@ -88,11 +92,14 @@ KD void mixed_projection(const Byte* wq,const void* tq,const Byte* wk,const void
     }
 }
 
-#define MIXED(F,B) ENTRY void q4q6_##F##_##B(const Byte* wq,const void* tq,const Byte* wk,const void* tk, \
+#define MIXED(NAME,F,FV,B) ENTRY void NAME##_##F##_##B(const Byte* wq,const void* tq,const Byte* wk,const void* tk, \
         const Byte* wv,const void* tv,const H* x,const float* bias,H* out,int nq,int nk,int width) { \
-        mixed_projection<F,B>(wq,tq,wk,tk,wv,tv,x,bias,out,nq,nk,width); }
-MIXED(42,1) MIXED(42,2) MIXED(42,3) MIXED(42,4)
-MIXED(43,1) MIXED(43,2) MIXED(43,3) MIXED(43,4)
+        mixed_projection<F,FV,B>(wq,tq,wk,tk,wv,tv,x,bias,out,nq,nk,width); }
+#define MIXED_BATCHES(NAME,F,FV) \
+    MIXED(NAME,F,FV,1) MIXED(NAME,F,FV,2) MIXED(NAME,F,FV,3) MIXED(NAME,F,FV,4)
+MIXED_BATCHES(q4q6,42,62)
+MIXED_BATCHES(q4q6,43,62)
+MIXED_BATCHES(q5q8,5,8)
 
 // Match the separate FP16 projection followed by the FP16 residual.
 #define RESIDUAL(F) ENTRY void mv_add_##F(const Byte *w,const void *table,const H *x,const H *residual,H *out,int n,int k){ \
@@ -101,6 +108,7 @@ MIXED(43,1) MIXED(43,2) MIXED(43,3) MIXED(43,4)
     float sum[1]; gemv_row<F,1>(w,table,x,row,k,sum); \
     if(!(threadIdx.x&31))out[row]=__hadd(residual[row],__float2half_rn(sum[0])); \
 }
+RESIDUAL(5)
 RESIDUAL(42)
 RESIDUAL(43)
 RESIDUAL(44)

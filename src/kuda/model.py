@@ -16,7 +16,7 @@ from .attention import DIMS, decode_attention, decode_block, flash_attention
 from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from .gguf import Weights
 from .int4 import checkpoint_format, repack_int4
-from .quant import PackedWeight, _linear_add, _mixed_qkv, concatenate, quantize
+from .quant import MIXED_QKV, PackedWeight, _linear_add, _mixed_qkv, concatenate, quantize
 
 
 @dataclass(frozen=True)
@@ -111,7 +111,7 @@ class Block:
             and x.numel() <= 4 * x.size(-1)
             and len(self.qkv) == 3
             and all(isinstance(w, PackedWeight) for w in self.qkv)
-            and tuple(w.gemv_format for w in self.qkv) in ((42, 42, 62), (43, 43, 62))
+            and tuple(w.gemv_format for w in self.qkv) in MIXED_QKV
         ):
             return _mixed_qkv(x, self.qkv, self.bias)
         biases = (
@@ -250,8 +250,8 @@ class Decoder:
         split=(first_layer_on_secondary, "cuda:1") leaves embedding and head on device.
         fp32_q4 expands compact Q4_K weights directly in FP32 during narrow projections.
         """
-        if bits not in (None, 4, 6, 8):
-            raise ValueError("Use bits=None, 4, 6, or 8")
+        if bits not in (None, 4, 5, 6, 8):
+            raise ValueError("Use bits=None, 4, 5, 6, or 8")
         device = torch.device(device)
         if device.type != "cuda":
             raise ValueError("The KUDA decoder requires CUDA")
@@ -382,7 +382,9 @@ class Decoder:
             can_fuse = False
             if len(qkv) == 3 and all(isinstance(t, PackedWeight) for t in qkv):
                 a, b, c = [t.format for t in qkv]
-                can_fuse = a == b and (a == c or (a, c) in ((41, 61), (42, 62))) and width < 8192
+                can_fuse = (
+                    a == b and (a == c or (a, c) in ((41, 61), (42, 62), (5, 8))) and width < 8192
+                )
             gate, up = mat("ffn_gate"), mat("ffn_up")
             if any(_weight_shape(w) != (cfg.intermediate, width) for w in (gate, up)):
                 raise ValueError("Incompatible gate or up projection")
@@ -493,7 +495,7 @@ class Session:
                 and not (prompt or verify)
                 and self.batch == 1
                 and isinstance(layer.down, PackedWeight)
-                and layer.down.gemv_format in (42, 43, 44, 62, 8)
+                and layer.down.gemv_format in (5, 42, 43, 44, 62, 8)
             ):
                 x = _linear_add(y, layer.down, x)
             else:

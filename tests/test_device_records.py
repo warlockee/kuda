@@ -54,6 +54,14 @@ def test_missing_gradient_kernel(sample):
         nd.verify(sample)
 
 
+@pytest.mark.parametrize("module, prefix", [("quant", "mv_5_1"), ("prefill", "mm_5_")])
+def test_missing_low_bit_launch(sample, module, prefix):
+    calls = sample["functions"]
+    calls[module] = [name for name in calls[module] if not name.startswith(prefix)]
+    with pytest.raises(ValueError, match="W5"):
+        nd.verify(sample)
+
+
 def test_missing_dtype(sample):
     del sample["device"]["attention"]["torch.bfloat16"]
     with pytest.raises(ValueError, match="precision"):

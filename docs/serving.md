@@ -13,9 +13,15 @@ The serving path uses a vLLM V1 general plugin. vLLM schedules requests, owns th
 | TITAN V, sm_70 | FP16 | GPU execution, Qwen2.5-7B, vLLM 0.19.1 and 1Cat-vLLM 1.6.1 |
 | RTX 2080, sm_75 | FP16 | GPU execution, concurrent chat, streaming and shared prompt tests |
 | Ampere, sm_80, sm_86, sm_87 | FP16 and BF16 | Both compilers produced native images. Device validation remains open. The sm_87 build covers device code only. Jetson Linux and ARM host packages are untested. |
-| Ada, sm_89 | FP16 and BF16 | [RTX 4090](../benchmarks/ADA.md) dense and paged attention, gradients and GGUF were tested separately from the vLLM benchmarks. |
+| Ada, sm_89 | FP16 and BF16 | [RTX 4090](../benchmarks/ADA.md) ran vLLM 0.35.0 with Qwen2.5-0.5B-Instruct, BF16 safetensors and FP16 activations over mixed GGUF weights. |
 
-The pinned engines use the vLLM Python package name. Install each in a separate Linux x86-64 environment. The GPU tests used Python 3.12 and PyTorch 2.10 with CUDA 12.8. An independent vLLM 0.35.0 CPU environment exercised plugin registration and configuration checks only. Plugin registration cannot add a missing GPU target to PyTorch, vLLM, Triton or another dependency. Check [upstream requirements](https://docs.vllm.ai/en/stable/getting_started/installation/gpu/) before changing the versions. Avoid mixing the standalone Transformers 4 media environment or a different PyTorch build with engine wheels containing native extensions.
+The pinned engines use the vLLM Python package name. Install each in a separate Linux x86-64 environment. The earlier GPUs used Python 3.12 and PyTorch 2.10 with CUDA 12.8. RTX 4090 used Python 3.12 and PyTorch 2.14.0+cu130 with vLLM 0.35.0. Plugin registration cannot add a missing GPU target to PyTorch, vLLM, Triton or another dependency. Check [upstream requirements](https://docs.vllm.ai/en/stable/getting_started/installation/gpu/) before changing the versions. Avoid mixing the standalone Transformers 4 media environment or a different PyTorch build with engine wheels containing native extensions.
+
+## vLLM 0.35 on Ada
+
+The [upstream GGUF loader](https://docs.vllm.ai/en/v0.35.0/features/quantization/gguf/) lives in the [GGUF plugin](https://github.com/vllm-project/vllm-gguf-plugin). The verified environment used `vllm==0.35.0`, `vllm-gguf-plugin==0.0.5`, `gguf==0.19.0` and `transformers==5.25.1` in a dedicated environment. Install this project with `python -m pip install --no-deps .` there and use the matching `sm_89` cache. Qwen2 uses the engine's Transformers model backend in this configuration. The older engines keep their built-in loader.
+
+Fetch `qwen05b qwen05q4` with [fetch_inputs.py](../examples/fetch_inputs.py). For the BF16 check use `VLLM_PLUGINS=kuda python integration/check_prefix.py models/Qwen2.5-0.5B-Instruct --dtype bfloat16 --memory 0.43`. For the GGUF check use `VLLM_PLUGINS=kuda,gguf python integration/check_server.py models/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf --tokenizer models/Qwen2.5-0.5B-Instruct --prefix-cache --memory 0.43`. The original file works directly. The [paired checks](../benchmarks/ada_serving.py) validate KUDA worker traces, cold and cached token IDs and concurrent streaming.
 
 ## Try a local model
 
@@ -64,7 +70,7 @@ python -m kuda.serve normalized.gguf --tokenizer models/Qwen2.5-7B-Instruct \
   --gguf-projections --trace
 ```
 
-Omit `--gguf-projections` to retain the engine's GGUF projection methods. With this flag, the launcher requests the model-specific `KudaQwen2ForCausalLM` class. It packs Q4_K, Q6_K and Q8_0 matrices after the loader resolves fused Q/K/V and gate/up shards. This path requires the corresponding GGUF support in the engine. Other GGUF model families should use [the standalone decoder](models.md) where supported.
+Omit `--gguf-projections` to retain the engine's GGUF projection methods. With this flag, the launcher reads the architecture from GGUF and chooses `KudaQwen2ForCausalLM` or `KudaQwen3ForCausalLM`. It packs Q4_0, Q4_K, Q5_0, Q6_K and Q8_0 matrices after the loader resolves fused Q/K/V and gate/up shards. This path requires the corresponding GGUF support in the engine. Other GGUF model families should use [the standalone decoder](models.md) where supported.
 
 ### Selecting the projection path
 

@@ -97,7 +97,7 @@ def check_device(index, full=False):
                 for width in (DIMS if full else [64])
                 for context in ([21, 1027] if full else [21])
             ]
-        for bits in (4, 6, 8):
+        for bits in (4, 5, 6, 8):
             packed = quantize(rand(128, 256) * 0.025, bits)
             x = rand(7, 256)
             reference = x.float() @ packed.dequantize().float().T

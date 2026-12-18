@@ -233,6 +233,8 @@ def fused_qkv(x, weight, projections, bias, cs, position, k, v, eps=1e-6):
         raise ValueError("Cache mismatch with projection widths")
     if wq.gemv_format != wk.gemv_format or (wq.gemv_format, wv.gemv_format) not in (
         (4, 4),
+        (5, 5),
+        (5, 8),
         (6, 6),
         (8, 8),
         (41, 41),

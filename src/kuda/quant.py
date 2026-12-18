@@ -10,6 +10,7 @@ from ._driver import launch
 # format -> bits, group width, metadata dtype, coefficients per group
 FORMATS = {
     4: (4, 32, torch.float16, 1),
+    5: (5, 32, torch.float16, 1),
     6: (6, 16, torch.float16, 1),
     8: (8, 32, torch.float16, 1),
     41: (4, 32, torch.float32, 2),
@@ -150,12 +151,12 @@ def quantize(weight, bits=4, chunk=1024):
     Compute group maxima in FP32 and reject unsafe inputs before packing.
     """
     if (
-        bits not in (4, 6, 8)
+        bits not in (4, 5, 6, 8)
         or not weight.is_cuda
         or weight.ndim != 2
         or not weight.is_floating_point()
     ):
-        raise ValueError("Expected a CUDA [N,K] matrix, bits in {4,6,8}")
+        raise ValueError("Expected a CUDA [N,K] matrix, bits in {4,5,6,8}")
     if chunk < 1:
         raise ValueError("chunk must be positive")
     n, k = weight.shape
@@ -268,8 +269,12 @@ def concatenate(*weights):
     )
 
 
+MIXED_QKV = {(42, 42, 62): "q4q6_42", (43, 43, 62): "q4q6_43", (5, 5, 8): "q5q8_5"}
+
+
 def _mixed_qkv(x, projections, bias):
     q, k, v = projections
+    symbol = MIXED_QKV.get((q.gemv_format, k.gemv_format, v.gemv_format))
     m = prod(x.shape[:-1])
     if (
         not 1 <= m <= 4
@@ -277,9 +282,7 @@ def _mixed_qkv(x, projections, bias):
         or q.k != k.k
         or k.k != v.k
         or k.n != v.n
-        or q.gemv_format not in (42, 43)
-        or k.gemv_format != q.gemv_format
-        or v.format != 62
+        or symbol is None
         or x.dtype != torch.float16
     ):
         raise ValueError("Invalid mixed projection")
@@ -289,7 +292,7 @@ def _mixed_qkv(x, projections, bias):
     out = x.new_empty((*x.shape[:-1], n))
     launch(
         "quant",
-        f"q4q6_{q.gemv_format}_{m}",
+        f"{symbol}_{m}",
         (n + 3) // 4,
         128,
         (
@@ -318,7 +321,7 @@ def _linear_add(x, w, residual):
         or residual.shape != (*x.shape[:-1], w.n)
         or x.dtype != torch.float16
         or residual.dtype != x.dtype
-        or w.gemv_format not in (42, 43, 44, 62, 8)
+        or w.gemv_format not in (5, 42, 43, 44, 62, 8)
     ):
         raise ValueError("Invalid residual projection")
     out = x.new_empty(residual.shape)

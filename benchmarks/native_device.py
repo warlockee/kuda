@@ -192,6 +192,11 @@ def verify(row, images=None):
         "Invalid symbol list",
     )
     require(all(calls[k] for k in ("attention", "quant", "prefill")), "Missing native launches")
+    require(
+        {"pack_5", "mv_5_1", "unpack_5"} <= set(calls["quant"])
+        and any(sym.startswith("mm_5_") for sym in calls["prefill"]),
+        "Missing W5 launches",
+    )
     dtypes = ["torch.float16", "torch.bfloat16"]
     require(set(device["attention"]) == set(dtypes), "Missing precision")
     for dtype in dtypes:
@@ -227,7 +232,7 @@ def verify(row, images=None):
                 "Invalid error",
             )
     require(
-        device["linear"] == {f"W{w}A16": "decode and prefill passed" for w in (4, 6, 8)},
+        device["linear"] == {f"W{w}A16": "decode and prefill passed" for w in (4, 5, 6, 8)},
         "Missing quantization check",
     )
     if row["model"] is not None:

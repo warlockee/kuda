@@ -1,0 +1,154 @@
+{
+  "compiler": "nvcc",
+  "cubin_sha256": {
+    "attention": "d04c5f760903e296b1a36944724fb21af129c47c40043860a98f51137e77f96a",
+    "bf16": "b43e3d39a66797d7be135c3ecd89fa4d4e5a6ca2074e1588e2c338d0fb0ecdd6",
+    "fusion": "999574f19d2406090420879f825458ae768fbc245db7a85ef08555287c845201",
+    "gguf": "8d227b794ab122d5a7296f5e68d77ae72eeda1701dab4fc4fd6e58e3f2ef01da",
+    "prefill": "b5f6da8f950510efd9e358fd1f5d7a716c49349be1260cd317715c356912b0d1",
+    "quant": "d9be94461460d9c14cb93731575877eaea6b98cce71e1d6c20bcbbc7f6813b64",
+    "speech": "da264e0af11fd2343938eb7fe276633e27594c5581f0f925909ac48074c1613f"
+  },
+  "case": "gguf",
+  "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "vllm_gguf_plugin": "0.0.5",
+  "prefix": {
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "sm": [
+      8,
+      9
+    ],
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "vllm": "0.35.0",
+    "dtype": "half",
+    "chunk": 32,
+    "prompt_length": [
+      447,
+      447,
+      447,
+      447
+    ],
+    "cached_tokens": [
+      432,
+      432,
+      432,
+      432
+    ],
+    "cold": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        13,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        13,
+        151645
+      ]
+    ],
+    "warm": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        13,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        13,
+        151645
+      ]
+    ],
+    "answers": [
+      "Paris",
+      "Tokyo.",
+      "Paris",
+      "Rome."
+    ],
+    "attention": [
+      "decode",
+      "prefill"
+    ],
+    "projections": [
+      [
+        5
+      ],
+      [
+        5,
+        5,
+        8
+      ],
+      [
+        8
+      ],
+      [
+        42
+      ],
+      [
+        62
+      ]
+    ]
+  },
+  "http": {
+    "answers": [
+      "Paris",
+      "Paris",
+      "Paris",
+      "Paris"
+    ],
+    "stream": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "traces": [
+      "paged_prefill executed",
+      "paged_decode executed",
+      "GGUF projection executed"
+    ],
+    "projections": [
+      [
+        5
+      ],
+      [
+        5,
+        5,
+        8
+      ],
+      [
+        8
+      ],
+      [
+        42
+      ],
+      [
+        62
+      ]
+    ],
+    "prefix_cache": true,
+    "eager": false,
+    "dtype": "half"
+  }
+}

@@ -160,6 +160,8 @@ KD void qkv_step(const H *x, const float* norm_w,
     qkv_step<F,V>(x,norm_w,wq,tq,wk,tk,wv,tv,bias,cs,pos,q,k,v,heads,kv,d,capacity,width,eps,dynamic_x,sums); \
 }
 QKV(4,4)
+QKV(5,5)
+QKV(5,8)
 QKV(6,6)
 QKV(8,8)
 QKV(41,41)

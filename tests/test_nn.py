@@ -15,7 +15,7 @@ devices = [
 
 
 @pytest.mark.parametrize("device", devices)
-@pytest.mark.parametrize("bits", [4, 6, 8])
+@pytest.mark.parametrize("bits", [4, 5, 6, 8])
 def test_frozen_and_serialized(device, bits):
     torch.manual_seed(35)
     dense = torch.nn.Linear(256, 80, device=device, dtype=torch.float16)

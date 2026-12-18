@@ -47,7 +47,7 @@ def tiny(dev, bits=4, seed=5):
 
 
 @pytest.mark.parametrize("device", devices)
-@pytest.mark.parametrize("bits", [4, 6, 8, None])
+@pytest.mark.parametrize("bits", [4, 5, 6, 8, None])
 def test_verification_matches_progressive_steps(device, bits):
     model = tiny(device, bits)
     prompt = torch.randint(0, 256, (1, 17), device=device)

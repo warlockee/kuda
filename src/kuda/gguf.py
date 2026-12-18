@@ -1,4 +1,4 @@
-"""Lossless code repacking for the FP16, Q4_0, Q4_K, Q6_K and Q8_0 GGUF tensors."""
+"""Lossless code repacking for the FP16, Q4_0, Q4_K, Q5_0, Q6_K and Q8_0 GGUF tensors."""
 
 from pathlib import Path
 
@@ -7,7 +7,13 @@ import torch
 from ._driver import launch
 from .quant import FORMATS, PackedWeight
 
-BLOCKS = {"Q4_K": (41, 256, 144), "Q6_K": (61, 256, 210), "Q4_0": (4, 32, 18), "Q8_0": (8, 32, 34)}
+BLOCKS = {
+    "Q4_K": (41, 256, 144),
+    "Q6_K": (61, 256, 210),
+    "Q4_0": (4, 32, 18),
+    "Q5_0": (5, 32, 22),
+    "Q8_0": (8, 32, 34),
+}
 
 
 def repack(raw, kind, n, k, *, compact=True):

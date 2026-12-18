@@ -11,7 +11,7 @@ Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)或 [vLLM CPU 调度�
 | Volta `sm_70` | FP16 注意力与 KV，FP32 累加 | TITAN V 上跑通 Qwen2.5-7B、官方 vLLM 0.19.1 和 1Cat-vLLM 1.6.1 |
 | Turing `sm_75` | FP16 注意力与 KV，FP32 累加 | RTX 2080 上跑通并发聊天、流式响应、分块预填充和共享前缀 |
 | Ampere `sm_80/86/87` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | NVCC 和 kvcc 已离线编译，检查了机器码。尚无 Ampere 实机数值或吞吐结果。`sm_87` 仅覆盖设备代码，未测试 Jetson 主机环境 |
-| Ada `sm_89` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | [RTX 4090](../benchmarks/ADA.md) 已验证普通与分页注意力、梯度和 GGUF。vLLM 性能数据来自 TITAN V。 |
+| Ada `sm_89` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | [RTX 4090](../benchmarks/ADA.md) 已在 vLLM 0.35.0 验证 BF16 与混合量化 GGUF、分块预填充、共享前缀、普通与流式并发聊天。7B 服务性能数据来自 TITAN V。 |
 
 KUDA 提供常用的 FlashAttention 2 和 3 Python 调用，包括稠密、变长、GQA、缓存追加、RoPE 和部分反向传播。用 `from kuda import flash_attn as fa2, flash_attn_3 as fa3` 显式导入。[上游 FlashAttention-3](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) 依赖 Hopper 硬件。这里使用 KUDA 自己的实现。暂未支持 FP8、dropout、ALiBi、QV、确定性选项和上游专用调度元数据。
 
@@ -51,7 +51,13 @@ curl -sS --noproxy '*' http://127.0.0.1:8000/v1/chat/completions \
 - 默认上下文 2,048 个 token，最多四路并发，占用预算为显存的 80%。`--memory` 可以下调预算。`--eager` 关闭 CUDA Graph。`--prefix-cache --chunk 32` 启用共享前缀，每步预填充预算为 32 个 token。
 - AWQ GEMM 和连续分组的 GPTQ INT4 自动启用 KUDA 投影，使用 FP16 激活。GPTQ 排序分组、AWQ GEMV、分片权重和量化输出头尚未支持。7B 的全 FP16 权重已超过 12 GB。
 - 对 Qwen2/2.5 GGUF，先用 `python -m kuda.normalize_gguf original.gguf normalized.gguf` 单独生成形状规范化的文件，保留原件。启动 `python -m kuda.serve normalized.gguf --tokenizer models/Qwen2.5-7B-Instruct --gguf-projections --trace`。去掉 `--gguf-projections` 可以只换注意力后端。
-- vLLM 负责排队、连续批处理和缓存页分配。KUDA 负责写入 KV、分块预填充、解码和可选的低比特投影。当前限单 GPU、全局因果自注意力和 32/64/80/96/128 维注意力头。vLLM 0.35.0 仅做过 CPU 侧接口检查。
+- vLLM 负责排队、连续批处理和缓存页分配。KUDA 负责写入 KV、分块预填充、解码和可选的低比特投影。当前限单 GPU、因果自注意力和 32/64/80/96/128 维注意力头。
+
+## RTX 4090 与 vLLM 0.35
+
+4090 实测环境为 Python 3.12、PyTorch 2.14.0+cu130、vLLM 0.35.0、Transformers 5.25.1 和 gguf 0.19.0。请在独立环境用 `python -m pip install --no-deps .` 安装 KUDA 并选择 `sm_89` 缓存。[上游 GGUF 支持](https://docs.vllm.ai/en/v0.35.0/features/quantization/gguf/)已迁至[独立插件](https://github.com/vllm-project/vllm-gguf-plugin)，本次使用 `vllm-gguf-plugin==0.0.5`。如果通过 `VLLM_PLUGINS` 筛选插件，加载 GGUF 时应同时启用 `kuda,gguf`。原来的 vLLM 0.19.1 和 1Cat 路径仍然使用内置加载器。
+
+用 `python examples/fetch_inputs.py qwen05b qwen05q4` 获取官方小模型和分词器。这个 Q4_K_M 直接使用原文件，内部含有 133 个 Q5_0 张量。KUDA 可将 Q5_0 的 Q、K 与 Q8_0 的 V 合并计算。Q5_K 格式暂未支持。[验证脚本](../benchmarks/ada_serving.py)会比对冷热缓存下的完整 token 序列，并核对四路并发服务中的实际算子。
 
 ## 根据实测选择投影
 

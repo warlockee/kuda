@@ -181,7 +181,8 @@ def test_int4_plugin(method):
 
 @pytest.mark.skipif(os.environ.get("KUDA_TEST_CUDA") != "1", reason="set KUDA_TEST_CUDA=1")
 @pytest.mark.parametrize("qkv", [True, False])
-def test_gguf_shard_order(qkv):
+@pytest.mark.parametrize(("format_name", "value_name"), [("Q4_K", "Q6_K"), ("Q5_0", "Q8_0")])
+def test_gguf_shard_order(qkv, format_name, value_name):
     # Deliberately load shards out of order, as a sharded state dict can do.
     import gguf
     import numpy as np
@@ -196,10 +197,10 @@ def test_gguf_shard_order(qkv):
     data = {}
     dense = []
     for name, n in widths.items():
-        fmt = "Q6_K" if name == "v" else "Q4_K"
+        fmt = value_name if name == "v" else format_name
         _, block, size = BLOCKS[fmt]
         raw = rng.integers(0, 256, (n * k // block, size), dtype=np.uint8)
-        for pos in [208] if fmt == "Q6_K" else [0, 2]:
+        for pos in {"Q6_K": [208], "Q4_K": [0, 2], "Q5_0": [0], "Q8_0": [0]}[fmt]:
             raw[:, pos : pos + 2] = (
                 rng.uniform(-0.0003, 0.0003, (len(raw), 1)).astype("<f2").view(np.uint8)
             )
@@ -217,7 +218,9 @@ def test_gguf_shard_order(qkv):
     parts.data_container = [data[name] for name in reversed(widths)]
     method = _PackedMethod()
     method.process_weights_after_loading(layer)
-    assert method.formats == ((42, 42, 62) if qkv else (42,))
+    primary = {"Q4_K": 42, "Q5_0": 5}[format_name]
+    value = {"Q6_K": 62, "Q8_0": 8}[value_name]
+    assert method.formats == ((primary, primary, value) if qkv else (primary,))
     assert not hasattr(layer, "qweight")
     reference = torch.cat(dense).cuda().half().float()
     x = torch.randn(9, k, device="cuda", dtype=torch.float16)

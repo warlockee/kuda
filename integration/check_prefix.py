@@ -1,6 +1,7 @@
 """Check chunked prefill and cache reuse with a real local Qwen2.5 model."""
 
 import argparse
+import json
 import os
 from pathlib import Path
 
@@ -8,15 +9,28 @@ from pathlib import Path
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
+    p.add_argument("--tokenizer", type=Path, help="Matching local tokenizer directory for GGUF")
+    p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
     p.add_argument("--memory", type=float, default=0.8)
     p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
     args = p.parse_args()
-    if not (args.model / "config.json").is_file():
-        p.error("Provide a local unquantized Qwen2.5 directory")
+    gguf = args.model.is_file() and args.model.suffix.lower() == ".gguf"
+    extra = {}
+    if gguf:
+        if args.dtype != "half" or not args.tokenizer or not args.tokenizer.is_dir():
+            p.error("A GGUF needs --dtype half and a local --tokenizer directory")
+        from kuda.vllm_plugin import gguf_model_class
+
+        extra = {
+            "tokenizer": str(args.tokenizer.resolve()),
+            "hf_overrides": {"architectures": [gguf_model_class(args.model)]},
+        }
+    elif args.tokenizer or not (args.model / "config.json").is_file():
+        p.error("Provide a local Qwen2.5 directory or GGUF with --tokenizer")
     os.environ.update(
         KUDA_VLLM="1",
         KUDA_VLLM_INT4="0",
-        KUDA_VLLM_GGUF="0",
+        KUDA_VLLM_GGUF=str(int(gguf)),
         KUDA_VLLM_TRACE="1",
         HF_HUB_OFFLINE="1",
         VLLM_ENABLE_V1_MULTIPROCESSING="0",
@@ -33,6 +47,7 @@ def main():
     n = 32
     llm = LLM(
         model=str(args.model.resolve()),
+        **extra,
         dtype=args.dtype,
         attention_backend="CUSTOM",
         block_size=16,
@@ -92,7 +107,34 @@ def main():
         for city, answer in zip(["Paris", "Tokyo", "Paris", "Rome"], answers):
             if city.casefold() not in answer.casefold():
                 raise ValueError(f"Unexpected answer for {city}, got {answer!r}")
+        formats = []
+        if gguf:
+            from kuda.vllm_gguf import _seen
+
+            if not _seen:
+                raise RuntimeError("Missing KUDA GGUF projection")
+            formats = sorted(_seen)
         print(torch.cuda.get_device_name(), length, "prompt tokens", hits, "cached", answers)
+        if args.report:
+            import vllm
+
+            stats = {
+                "gpu": torch.cuda.get_device_name(),
+                "sm": list(torch.cuda.get_device_capability()),
+                "torch": str(torch.__version__),
+                "cuda": torch.version.cuda,
+                "vllm": vllm.__version__,
+                "dtype": args.dtype,
+                "chunk": n,
+                "prompt_length": [len(o.prompt_token_ids) for o in outputs],
+                "cached_tokens": hits,
+                "cold": cold,
+                "warm": cached,
+                "answers": answers,
+                "attention": sorted(_traced),
+                "projections": formats,
+            }
+            print("KUDA_PREFIX " + json.dumps(stats), flush=True)
     finally:
         llm.llm_engine.engine_core.shutdown(timeout=20)
         cleanup_dist_env_and_memory()

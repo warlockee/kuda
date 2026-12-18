@@ -24,7 +24,7 @@ def main():
         "--tokenizer", type=Path, help="Matching tokenizer.json or folder (required for GGUF)"
     )
     parser.add_argument(
-        "--bits", type=int, choices=[4, 6, 8], help="Quantize safetensors when loading"
+        "--bits", type=int, choices=[4, 5, 6, 8], help="Quantize safetensors when loading"
     )
     parser.add_argument("--prompt", default="What is the capital of France? Reply with one word.")
     parser.add_argument("--max-new-tokens", type=int, default=32)

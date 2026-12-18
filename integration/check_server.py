@@ -3,6 +3,7 @@
 import argparse
 import json
 import os
+import re
 import signal
 import socket
 import subprocess
@@ -82,12 +83,14 @@ def check(port, process, timeout):
     with ThreadPoolExecutor(max_workers=4) as pool:
         answers = list(pool.map(lambda stream: chat(port, stream), [False, True, True, False]))
     print("OpenAI chat and SSE", answers, flush=True)
+    return answers
 
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
     p.add_argument("--tokenizer", type=Path, help="Supply a local tokenizer for KUDA GGUF")
+    p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
     p.add_argument("--prefix-cache", action="store_true")
     p.add_argument("--timeout", type=int, default=360)
     p.add_argument("--memory", type=float, default=0.80)
@@ -133,7 +136,7 @@ def main():
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             try:
-                check(port, proc, args.timeout)
+                answers = check(port, proc, args.timeout)
             finally:
                 if proc.poll() is None:
                     proc.send_signal(signal.SIGINT)
@@ -151,6 +154,20 @@ def main():
                 if "KUDA " + item not in trace:
                     raise RuntimeError("Missing backend trace " + item)
             print("Worker path verified", expected)
+            if args.report:
+                formats = re.findall(r"KUDA GGUF projection executed, formats=\(([\d, ]+)\)", trace)
+                stats = {
+                    "answers": answers,
+                    "stream": [False, True, True, False],
+                    "traces": expected,
+                    "projections": sorted(
+                        {tuple(int(n) for n in group.split(",") if n.strip()) for group in formats}
+                    ),
+                    "prefix_cache": args.prefix_cache,
+                    "eager": args.eager,
+                    "dtype": args.dtype,
+                }
+                print("KUDA_HTTP " + json.dumps(stats), flush=True)
         except BaseException:
             log.seek(0)
             print(log.read()[-4000:], file=sys.stderr)

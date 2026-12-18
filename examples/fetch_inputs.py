@@ -10,6 +10,7 @@ MODELS = {
     "qwen7gptq": ("Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4", "e9c932ac1893a49ae0fc497ad6e1e86e2e39af20"),
     "qwen7b": ("Qwen/Qwen2.5-7B-Instruct", "a09a35458c702b33eeacc393d103063234e8bc28"),
     "qwen05b": ("Qwen/Qwen2.5-0.5B-Instruct", "7ae557604adf67be50417f59c2c2f167def9a775"),
+    "qwen05q4": ("Qwen/Qwen2.5-0.5B-Instruct-GGUF", "9217f5db79a29953eb74d5343926648285ec7e67"),
     "qwen3small": ("Qwen/Qwen3-0.6B", "c1899de289a04d12100db370d81485cdf75e47ca"),
     "qwen3tokenizer": ("Qwen/Qwen3-8B", "b968826d9c46dd6066d109eabc6255188de91218"),
     "qwen3q4": ("Qwen/Qwen3-8B-GGUF", "7c41481f57cb95916b40956ab2f0b139b296d974"),
@@ -71,6 +72,8 @@ def main():
             patterns = ["*.safetensors", "*.json", "*.txt", "*.model"]
             if item == "qwen3tokenizer":
                 patterns = ["tokenizer*.json", "vocab.json", "merges.txt", "*.jinja"]
+            elif item == "qwen05q4":
+                patterns = ["qwen2.5-0.5b-instruct-q4_k_m.gguf"]
             elif item == "qwen3q4":
                 patterns = ["Qwen3-8B-Q4_K_M.gguf"]
             elif item == "qwen3q6":

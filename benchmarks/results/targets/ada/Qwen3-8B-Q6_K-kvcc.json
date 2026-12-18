@@ -5,10 +5,10 @@
   "cubin_sha256": {
     "attention": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66",
     "bf16": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21",
-    "fusion": "85a8d39b14f6548512021d977e0704d73e01689f3bb7488c0f1492a16112803c",
-    "gguf": "4dfa176e22835c22802209280efb83d8b378084a5741dbc3110340b4b04c4c57",
-    "prefill": "6910ffeec19d01c59b86c9615acfc2a582938024ac5e089870ebbef7f26ca6ac",
-    "quant": "86810ea85036e2402eb135124761c421cf27f3eb464986bdac3d0a3caa5bccd6",
+    "fusion": "1db804a907b9b0440e9677f7a172aad5d1c39e413090c6a43fafb18807fd430b",
+    "gguf": "1d493a027aecb4f443d4b269a40d313679d7f1094df853416057a06236f4cc47",
+    "prefill": "d276dbe721c01d6b0f0f637b291de1238a79c1d63c48613cbb5c5f9fb3ddc134",
+    "quant": "420d0c42a682d820bcc51a37c71e574375ea8e7299fcf7ec5779ebd089835941",
     "speech": "e7b5dc7a1915d5db6dd2ce586f10ad66360fb19cdfaf951c6a1ade28b85efcac"
   },
   "driver_api": 13050,
@@ -266,6 +266,7 @@
     },
     "linear": {
       "W4A16": "decode and prefill passed",
+      "W5A16": "decode and prefill passed",
       "W6A16": "decode and prefill passed",
       "W8A16": "decode and prefill passed"
     }
@@ -353,6 +354,7 @@
     "prefill": [
       "merge_mm",
       "mm_4_32_64",
+      "mm_5_32_64",
       "mm_62_128_128",
       "mm_6_32_64",
       "mm_8_32_64"
@@ -360,13 +362,16 @@
     "quant": [
       "gather_62",
       "mv_4_1",
+      "mv_5_1",
       "mv_62_1",
       "mv_6_1",
       "mv_8_1",
       "pack_4",
+      "pack_5",
       "pack_6",
       "pack_8",
       "unpack_4",
+      "unpack_5",
       "unpack_6",
       "unpack_8",
       "wide_62"

@@ -10,16 +10,41 @@ from math import prod
 
 import torch
 from gguf import GGMLQuantizationType
-from vllm.model_executor.layers.quantization.gguf import (
-    GGUFConfig,
-    GGUFEmbeddingMethod,
-    GGUFLinearMethod,
-)
-from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM
 from vllm.model_executor.models.qwen3 import Qwen3ForCausalLM
 
 from .gguf import repack
-from .quant import PackedWeight, _mixed_qkv, concatenate
+from .quant import MIXED_QKV, PackedWeight, _mixed_qkv, concatenate
+
+try:
+    from vllm.model_executor.models.qwen2 import Qwen2ForCausalLM
+except ModuleNotFoundError as exc:
+    if exc.name != "vllm.model_executor.models.qwen2":
+        raise
+    # The 0.35 registry runs Qwen2 through its Transformers backend.
+    from vllm.model_executor.models.transformers import TransformersForCausalLM as Qwen2ForCausalLM
+
+
+# Earlier vLLM ships the classes in tree. vLLM 0.35 uses the official
+# external plugin. Do not mask failures in either implementation's dependencies.
+try:
+    from vllm.model_executor.layers.quantization.gguf import (
+        GGUFConfig,
+        GGUFEmbeddingMethod,
+        GGUFLinearMethod,
+    )
+except ModuleNotFoundError as exc:
+    if exc.name != "vllm.model_executor.layers.quantization.gguf":
+        raise
+    try:
+        from vllm_gguf_plugin.quantization import GGUFConfig, GGUFEmbeddingMethod, GGUFLinearMethod
+    except ModuleNotFoundError as plugin_error:
+        if plugin_error.name != "vllm_gguf_plugin":
+            raise
+        raise ImportError(
+            "This engine needs vllm-gguf-plugin for GGUF models. "
+            "If VLLM_PLUGINS is set, include both gguf and kuda."
+        ) from plugin_error
+
 
 _seen = set()
 
@@ -79,7 +104,7 @@ class _PackedMethod:
         weights = self._parts(layer)
         if len(weights) == 1:
             out = weights[0](x, bias)
-        elif self.formats == (42, 42, 62) and 1 <= prod(x.shape[:-1]) <= 4:
+        elif self.formats in MIXED_QKV and 1 <= prod(x.shape[:-1]) <= 4:
             out = _mixed_qkv(x, weights, bias.float() if bias is not None else None)
         else:
             pieces = (None,) * len(weights) if bias is None else bias.split([w.n for w in weights])
@@ -128,7 +153,7 @@ def _config(vllm_config, family, mapping):
 
 class KudaQwen2ForCausalLM(Qwen2ForCausalLM):
     def __init__(self, *, vllm_config, prefix=""):
-        config = _config(vllm_config, "qwen2", self.packed_modules_mapping)
+        config = _config(vllm_config, "qwen2", getattr(self, "packed_modules_mapping", {}))
         super().__init__(vllm_config=config, prefix=prefix)
 
 

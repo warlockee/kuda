@@ -12,7 +12,7 @@ gpu = [
 
 
 @pytest.mark.parametrize("dev", gpu)
-@pytest.mark.parametrize("fmt", [4, 6, 8, 41, 61])
+@pytest.mark.parametrize("fmt", [4, 5, 6, 8, 41, 61])
 @pytest.mark.parametrize("n,k", [(1, 32), (97, 224), (129, 3584)])
 def test_codes(dev, fmt, n, k):
     torch.manual_seed(190)
@@ -47,7 +47,7 @@ def test_codes(dev, fmt, n, k):
 
 
 @pytest.mark.parametrize("dev", gpu)
-@pytest.mark.parametrize("bits", [4, 6, 8])
+@pytest.mark.parametrize("bits", [4, 5, 6, 8])
 def test_pack(dev, bits):
     torch.manual_seed(78)
     t = torch.randn(113, 512, device=dev)

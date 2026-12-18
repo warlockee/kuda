@@ -12,8 +12,8 @@
 
 | 场景 | 已实现 | 适用范围 |
 | --- | --- | --- |
-| 本地模型和路由 | 直接读取 GGUF、AWQ GEMM 和 GPTQ INT4，Q4、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
-| [vLLM 服务](docs/serving.zh-CN.md) | V1 插件、分页 KV 缓存、连续批处理、混合请求长度、滑动窗口、logit 软截断、解码图和可选的 KUDA 投影 | 单卡因果解码器，已在 vLLM 0.19.1 和 1Cat-vLLM 1.6.1 实测。 |
+| 本地模型和路由 | 直接读取 GGUF、AWQ GEMM 和 GPTQ INT4，Q4、Q5、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
+| [vLLM 服务](docs/serving.zh-CN.md) | V1 插件、分页 KV 缓存、连续批处理、混合请求长度、滑动窗口、logit 软截断、解码图和可选的 KUDA 投影 | 单卡因果解码器。TITAN V 实测 vLLM 0.19.1 和 1Cat-vLLM 1.6.1，RTX 4090 实测 vLLM 0.35.0。 |
 | 低显存注意力 | 在线 softmax、分组查询、局部窗口、分块掩码、软截断及一阶反向传播 | 支持 32、64、80、96、128 维。六个 PyTorch 目标均可使用 FP16 和 BF16 存储。提供部分 FlashAttention 2 和 3 的 Python 接口。 |
 | BF16 | Volta 和 Turing 在寄存器中展开 BF16 注意力输入，使用 FP32 计算。Ampere 和 Ada 的普通与分页注意力使用原生 BF16 矩阵指令和 FP32 累加。 | 保持设备能力和自动混合精度策略不变。接口子集不包含 Hopper 专用的 FlashAttention-3 内核和 FP8。 |
 | 语音和图像 | Whisper 多语种识别、MMS-TTS 英语合成和 ViT 分类 | 每段 ASR 最长 30 秒，无时间戳。合成示例为单说话人。变长输入可能触发重新捕获。 |
@@ -47,6 +47,8 @@ python examples/router.py models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf \
 要让模型常驻显存，执行 `python -m kuda.console models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf --tokenizer models/Qwen3-8B`。每行是独立请求，输入 `/route 我被重复扣款了` 可进行分类，`/quit` 退出。
 
 使用 Q6 时改用 `qwen3q6` 和 `Qwen3-8B-Q6_K.gguf`。想用更小的模型，可执行 `python examples/fetch_inputs.py qwen05b` 和 `python -m kuda.generate models/Qwen2.5-0.5B-Instruct`。7B 的 FP16 权重超过单卡 12 GB，已验证用 TITAN V 和 RTX 2080 分层运行。[更多示例](docs/models.md)包含双卡、逐 token 调用、路由和草稿验证。
+
+用 `python examples/fetch_inputs.py qwen05b qwen05q4` 可下载小模型的混合量化 GGUF 和分词器。[三张卡的配对实测](benchmarks/ADA.md#mixed-q5_0-and-q8_0-decode)使用相同的 Qwen2.5-0.5B 权重。TITAN V 在单请求、kvcc 编译下，关闭解码融合时为 437.2 token/s，开启后为 526.3 token/s。两组都使用 KUDA。
 
 ## 在 PyTorch 里调用
 

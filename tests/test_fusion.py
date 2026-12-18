@@ -42,7 +42,7 @@ def rotate(x, cs):
 
 
 @pytest.mark.parametrize("dev", gpus)
-@pytest.mark.parametrize("fmt", [4, 6, 8, 41, 61])
+@pytest.mark.parametrize("fmt", [4, 5, 6, 8, 41, 61])
 def test_fuse(dev, fmt):
     torch.manual_seed(123)
     b, w, h, g, d, n = 2, 640, 6, 2, 64, 48
