@@ -1,0 +1,137 @@
+{
+  "device": "NVIDIA GeForce RTX 4090",
+  "sm": 89,
+  "torch": "2.16.0+cu132",
+  "cuda": "13.2",
+  "vs_fp64": {
+    "float16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.0010558695550160202,
+        "max_fraction": 0.12728528387277901
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.0011575147606319725,
+        "max_fraction": 0.13242759689260486
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.0022295186917569154,
+        "max_fraction": 0.13832841797663775
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.001943738092068159,
+        "max_fraction": 0.061054046627302266
+      }
+    },
+    "bfloat16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.00839325462156948,
+        "max_fraction": 0.14155440074444153
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.00959038148392461,
+        "max_fraction": 0.22636956705462627
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.010140053873446853,
+        "max_fraction": 0.17140528804665478
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.015533533966975988,
+        "max_fraction": 0.07203835549899995
+      }
+    }
+  },
+  "reference_sha256": "c9695a3f7fd81742b6d471bfe3c0a0382f41ea2827adffd5e1bc6243b95d3da4",
+  "vs_flash": {
+    "float16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.00048828125,
+        "max_fraction": 0.10843634786380395
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.001953125,
+        "max_fraction": 0.10656436487638533
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.00390625,
+        "max_fraction": 0.13167134831460672
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.00390625,
+        "max_fraction": 0.17507002801120447
+      }
+    },
+    "bfloat16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.00390625,
+        "max_fraction": 0.13020833333333334
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.015625,
+        "max_fraction": 0.12135922330097088
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.015625,
+        "max_fraction": 0.19858781994704325
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.03125,
+        "max_fraction": 0.21008403361344538
+      }
+    }
+  },
+  "compiler": "nvcc",
+  "attention_sha256": "d04c5f760903e296b1a36944724fb21af129c47c40043860a98f51137e77f96a",
+  "inputs_sha256": "7de50bda6005ede63a0671e95ba9760df07c110211aba59aba9c13c39a30e5b9",
+  "outputs_sha256": "cec8e5b5d34b46e47b18ad6964c78bda3fc6c7387042bfde1d85a8bd2a651a0e",
+  "symbols": [
+    "attn_128",
+    "attn_32",
+    "attn_64",
+    "attn_80",
+    "attn_96",
+    "attn_bf16_128",
+    "attn_bf16_32",
+    "attn_bf16_64",
+    "attn_bf16_80",
+    "attn_bf16_96",
+    "attn_bf16_delta",
+    "attn_bf16_dkv_128",
+    "attn_bf16_dkv_32",
+    "attn_bf16_dkv_64",
+    "attn_bf16_dkv_80",
+    "attn_bf16_dkv_96",
+    "attn_bf16_dq_128",
+    "attn_bf16_dq_32",
+    "attn_bf16_dq_64",
+    "attn_bf16_dq_80",
+    "attn_bf16_dq_96",
+    "attn_delta",
+    "attn_dkv_128",
+    "attn_dkv_32",
+    "attn_dkv_64",
+    "attn_dkv_80",
+    "attn_dkv_96",
+    "attn_dq_128",
+    "attn_dq_32",
+    "attn_dq_64",
+    "attn_dq_80",
+    "attn_dq_96"
+  ]
+}

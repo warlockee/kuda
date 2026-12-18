@@ -1,0 +1,79 @@
+{
+  "device": {
+    "name": "NVIDIA GeForce RTX 2080",
+    "sm": 75,
+    "cuda": "12.9",
+    "pytorch_git": "27e20e8715c941909a0fabc8d9efb408936a04b1",
+    "suite_sha256": "6ee2d76432d3caaac17f592ab6c9090d851a47ea2cc97c3ec09a925849b1741e"
+  },
+  "reference": {
+    "wheel": "torch-2.16.0+ku129.multi-cp312-cp312-linux_x86_64.whl",
+    "sha256": "04347eeb6e48c071f169a9e4414183005058343e5fe0c4fe081055b176c80729",
+    "libtorch_cuda_sha256": "8c67d72c93faa9be2969996f8f6c5db2fcf80e1b0f8a37f81ab08e23d6124e00"
+  },
+  "snapshot_sha256": "e2009b347a03fecc817787fba15c20d0acf4280aa9cf678249a3f758a23fdb22",
+  "reference_checks": {
+    "forward_gradient_pairs": 192,
+    "variants": 16,
+    "bit_identical": 0,
+    "compared_tensors": 0,
+    "different_tensors": {},
+    "outside_unadjusted_fp64": 7,
+    "peak_unadjusted_abs_in_failed_cases": 0.0067209601402282715
+  },
+  "hybrid": {
+    "wheel": "torch-2.16.0+ku129.multi.kv135-cp312-cp312-linux_x86_64.whl",
+    "sha256": "a3d543be19a00fa535061fc903a11744e4e1c0d2d3565e1913bc69b4ce33e80e",
+    "libtorch_cuda_sha256": "f2e5d34fe5cae751dbd91bed6059d77364c0af93afef8ee01e34e73575a94f8b"
+  },
+  "hybrid_checks": {
+    "forward_gradient_pairs": 192,
+    "variants": 16,
+    "bit_identical": 372,
+    "compared_tensors": 396,
+    "different_tensors": {
+      "torch.float64": {
+        "gelu_erf.input_gradient": {
+          "count": 3,
+          "max_abs": 4.440892098500626e-16
+        }
+      },
+      "torch.float32": {
+        "elu.output": {
+          "count": 3,
+          "max_abs": 1.1920928955078125e-07
+        },
+        "gelu_erf.output": {
+          "count": 3,
+          "max_abs": 2.384185791015625e-07
+        },
+        "gelu_erf.input_gradient": {
+          "count": 3,
+          "max_abs": 2.384185791015625e-07
+        }
+      },
+      "torch.float16": {
+        "gelu_erf.output": {
+          "count": 3,
+          "max_abs": 3.814697265625e-06
+        },
+        "gelu_erf.input_gradient": {
+          "count": 3,
+          "max_abs": 7.62939453125e-06
+        }
+      },
+      "torch.bfloat16": {
+        "gelu_erf.output": {
+          "count": 3,
+          "max_abs": 1.52587890625e-05
+        },
+        "gelu_erf.input_gradient": {
+          "count": 3,
+          "max_abs": 5.960464477539063e-08
+        }
+      }
+    },
+    "outside_unadjusted_fp64": 7,
+    "peak_unadjusted_abs_in_failed_cases": 0.0067209601402282715
+  }
+}

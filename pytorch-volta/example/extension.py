@@ -1,18 +1,21 @@
 """Build the same native LibTorch operator through either supported compiler."""
-from pathlib import Path
 import argparse
 import os
 import subprocess as sp
 import tempfile
+from pathlib import Path
+
 import torch
 from torch.nn.functional import rms_norm
+
 
 def build(compiler,work):
     src = Path(__file__).with_name("rmsnorm.cu").resolve()
     torch_root = Path(torch.__file__).resolve().parent
     if compiler=="kvcc":
         lib = work/"rmsnorm_kvcc.so"
-        sp.check_call(["kvcc","--arch=both","-O3","-std=c++20","-shared","-fPIC",
+        targets = os.environ.get("VOLTATORCH_TARGETS", "both")
+        sp.check_call(["kvcc",f"--arch={targets}","-O3","-std=c++20","-shared","-fPIC",
             "-I"+str(torch_root/"include"),"-I"+str(torch_root/"include/torch/csrc/api/include"),
             "-D_GLIBCXX_USE_CXX11_ABI="+str(int(torch._C._GLIBCXX_USE_CXX11_ABI)),
             str(src),"-L"+str(torch_root/"lib"),"-ltorch_cpu","-lc10_cuda","-lc10","-o",str(lib)])

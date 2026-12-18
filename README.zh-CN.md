@@ -6,6 +6,8 @@
 
 **0.3.0 开发快照。** 已在 WSL2 的 Ubuntu 24.04 上实测 TITAN V（sm_70）、RTX 2080（sm_75）和 [RTX 4090（sm_89）](benchmarks/ADA.md)。Ampere 的 sm_80、sm_86、sm_87 均通过 NVCC 和 kvcc 交叉编译与[指令检查](benchmarks/results/targets)。Ampere 的数值正确性、性能及 Jetson 主机环境仍待真机验证。源码包不含权重或 GPU 二进制。
 
+**PyTorch 2.16.0 源码版。** [同一对安装包](benchmarks/ADA.md#pytorch-2160-from-source)已在上述三张 GPU 上通过 576 组激活函数前向和梯度检查。混合版嵌入了 15 个由 `kvcc` 编译的 ATen 单元。TITAN V 运行 Qwen3-8B Q4 和 Q6，在测量的所有固定位置与 4090 选出相同的 token。另有[跨卡注意力复核](benchmarks/ADA.md#replay-native-flash-sdpa-across-gpus)，可用 4090 的原生 PyTorch Flash SDPA 作为参照。
+
 **Kepler 请看[独立推理指南](docs/kepler.zh-CN.md)。** 可以独立推理，也可使用 [vLLM CPU 引擎](docs/kepler-vllm.zh-CN.md)调度，显卡缓存由 KUDA 管理。已检查 sm_30、sm_32、sm_35、sm_37 的六份原生二进制，标量实现通过 NumPy 对照。同一批 PTX 在两张较新的卡上重新汇编后通过 [180 次 GPU 检查](benchmarks/results/targets/kepler-replay.json)。TITAN V 上的 [HTTP 回放](docs/kepler-vllm.zh-CN.md#http-验证)与直接解码的 420 个 token 全部一致。尚无 Kepler 真机验证。下文的 CUDA 12.9 安装与功能说明适用于 Volta、Turing、Ampere 和 Ada。
 
 ## 能力和限制

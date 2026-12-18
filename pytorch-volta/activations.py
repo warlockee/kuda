@@ -3,6 +3,7 @@
 import argparse
 import struct
 from pathlib import Path
+
 import torch
 import torch.nn.functional as F
 
@@ -71,6 +72,7 @@ def run(args):
     torch.manual_seed(20261216)
     ref = torch.load(args.compare, weights_only=True, map_location="cpu") if args.compare else {}
     produced = {}
+    different_tensors = {}
     failed = []
     n, literal_fail, literal_peak, identical, outputs = 0,0,0.,0,0
     if args.compare:
@@ -112,14 +114,24 @@ def run(args):
                             torch.testing.assert_close(v.double(),expected,rtol=rtol,atol=atol)
                             if args.compare:
                                 original = ref[key][j]
-                                identical += int(torch.equal(v.contiguous().view(torch.uint8),
-                                                             original.contiguous().view(torch.uint8)))
+                                if torch.equal(v.contiguous().view(torch.uint8),
+                                               original.contiguous().view(torch.uint8)):
+                                    identical += 1
+                                else:
+                                    kind = ("output", "input_gradient", "weight_gradient")[j]
+                                    group = different_tensors.setdefault(str(dt), {})
+                                    stats = group.setdefault(
+                                        f"{name}.{kind}", {"count": 0, "max_abs": 0.0}
+                                    )
+                                    stats["count"] += 1
+                                    delta = (v.double() - original.double()).abs().max().item()
+                                    stats["max_abs"] = max(stats["max_abs"], delta)
                                 outputs += 1
                                 torch.testing.assert_close(v,original,rtol=rtol,atol=atol)
                         if args.save:
                             produced[key]=gpu
                         n+=1
-                    except Exception as e:
+                    except (AssertionError, RuntimeError, ValueError, KeyError, IndexError, TypeError) as e:
                         msg = f"{key} | {type(e).__name__} {str(e)[:550]}"
                         failed.append(msg)
                         if len(failed)<=10:
@@ -138,6 +150,15 @@ def run(args):
         torch.save(produced,args.save)
     print("PASS",n,"forward + gradient pairs,",len(ops),"activation variants, CPU FP64 with kernel rounding",
           "+ local NVCC baseline" if args.compare else "",flush=True)
+    return {
+        "forward_gradient_pairs": n,
+        "variants": len(ops),
+        "bit_identical": identical,
+        "compared_tensors": outputs,
+        "different_tensors": different_tensors,
+        "outside_unadjusted_fp64": literal_fail,
+        "peak_unadjusted_abs_in_failed_cases": literal_peak,
+    }
 
 
 if __name__ == "__main__":

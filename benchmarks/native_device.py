@@ -277,6 +277,41 @@ def ada_matrix(directory=DATA / "ada"):
     return reports
 
 
+def hybrid_matrix(ada, directory=DATA / "torch-models"):
+    """Compare the source build on Volta with the same GGUFs on official Ada PyTorch."""
+    files = {f"{Path(m).stem}-{c}.json" for m, c in ada}
+    require({p.name for p in directory.glob("*.json")} == files, "Incomplete Volta matrix")
+    results = {}
+    for (name, compiler), baseline in ada.items():
+        file = directory / f"{Path(name).stem}-{compiler}.json"
+        row = read(file)
+        require(
+            row["device"]["sm"] == 70
+            and row["device"]["name"] == "NVIDIA TITAN V"
+            and row["compiler"] == compiler
+            and row["cuda"] == "12.9"
+            and row["torch"] == "2.16.0+ku129.multi.kv135"
+            and baseline["torch"] == "2.16.0+cu132",
+            f"Wrong paired environment in {file.name}",
+        )
+        result = verify(row)
+        got, expected = row["model"], baseline["model"]
+        require(
+            result
+            and all(
+                got[key] == expected[key] for key in ("name", "sha256", "fixture_sha256", "vocab")
+            ),
+            "Different model or input",
+        )
+        for key in ("top1", "greedy"):
+            result[f"ada_{key}_differences"] = [
+                i for i, (a, b) in enumerate(zip(got[key], expected[key], strict=True)) if a != b
+            ]
+        results[name, compiler] = result
+        print("TITAN V", compiler, json.dumps(result))
+    return results
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("record", type=Path, nargs="?", help="Omit to check published Ada results")
@@ -288,7 +323,8 @@ def main():
     if a.record is None:
         if a.capture or a.model or a.images:
             p.error("Supply a record path for a single run")
-        ada_matrix()
+        ada = ada_matrix()
+        hybrid_matrix(ada)
         return
     if a.model and not a.capture:
         p.error("Supply --capture to evaluate a model")

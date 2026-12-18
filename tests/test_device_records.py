@@ -115,3 +115,18 @@ def test_software_bf16(sm, name):
     row["functions"]["attention"].remove("paged_local_decode_wide_128")
     with pytest.raises(ValueError, match="kernels"):
         nd.verify(row)
+
+
+def test_hybrid_model_matrix():
+    runs = nd.hybrid_matrix(nd.ada_matrix())
+    assert len(runs) == 4
+    for (name, _), record in runs.items():
+        assert record["ada_top1_differences"] == []
+        assert record["ada_greedy_differences"] == []
+        assert record["kuda_differences"] == []
+        assert record["llama_differences"] == ([56, 57] if "Q4_K_M" in name else [])
+
+
+def test_missing_hybrid_model(tmp_path):
+    with pytest.raises(ValueError, match="Incomplete Volta"):
+        nd.hybrid_matrix(nd.ada_matrix(), tmp_path)

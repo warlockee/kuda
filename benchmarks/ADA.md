@@ -21,6 +21,54 @@ The [TITAN V and RTX 2080 records](results/targets/pre-ampere) use a locally bui
 
 [Additional tests](../tests/test_local_attention.py) cover windows, attention chunks, soft-capping, empty rows, packed requests, left-padded KV pages and replay of short cache updates with retired pages. The operator records contain the basic sweep. To exercise the additional cases use `python -m pytest -q tests/test_local_attention.py`. The [vLLM tests](../integration/test_vllm.py) separately exercise the two KV layouts, window sizes including one, logit soft-capping and split decoding. Use FP16 with the vLLM plugin on Volta and Turing.
 
+## PyTorch 2.16.0 from source
+
+We built two Linux x86-64 CPython 3.12 wheels from the same [PyTorch commit](https://github.com/pytorch/pytorch/commit/27e20e8715c941909a0fabc8d9efb408936a04b1). Both use CUDA 12.9. The [wheel audit](results/targets/torch.json) found 324 CUDA images per target in each `libtorch_cuda.so` for sm_70, sm_75, sm_80, sm_86, sm_87 and sm_89. The NVCC baseline contained zero of the 15 `kvcc` activation fatbins. The hybrid contained all 15, with 1,107 device entry points per target. We have execution results for three SM versions.
+
+| GPUs | Forward and gradient cases | Tensors within tolerance vs NVCC | Bit-identical tensors |
+| --- | ---: | ---: | ---: |
+| [TITAN V](results/targets/torch-devices/sm_70.json) | 192 | 396/396 | 372/396 |
+| [RTX 2080](results/targets/torch-devices/sm_75.json) | 192 | 396/396 | 372/396 |
+| [RTX 4090](results/targets/torch-devices/sm_89.json) | 192 | 396/396 | 372/396 |
+
+We installed the very same wheels on the second host. The [device check](../pytorch-volta/device_evidence.py) hashes both the wheel and the loaded CUDA library. Each card compared 16 activation variants in FP64, FP32, FP16 and BF16 across contiguous, offset and strided layouts. PReLU adds a weight gradient. The [suite](../pytorch-volta/activations.py) also checks a CPU FP64 reference that accounts for CUDA rounding in hard sigmoid, hard swish and PReLU. Direct comparison against unadjusted FP64 exceeded those bounds in seven cases per card, including on the NVCC baseline. A second comparison located the byte differences in ELU output and the erf form of GELU (output and input gradient). Each GPU had the same 24 differences, with these largest absolute deviations from its own NVCC run.
+
+| Precision | Tensors with different bytes per GPU | Peak absolute difference |
+| --- | ---: | ---: |
+| FP64 | 3 | 4.441 × 10⁻¹⁶ |
+| FP32 | 9 | 2.385 × 10⁻⁷ |
+| FP16 | 6 | 7.630 × 10⁻⁶ |
+| BF16 | 6 | 1.526 × 10⁻⁵ |
+
+The bounds above round up. The individual reports include exact maxima and counts by operation. The joint two-GPU run and the separate single-GPU replays on the same two cards agree. Each physical GPU counts once in the table.
+
+Both builds passed the [framework checks](../pytorch-volta/verify.py) and [extended checks](../pytorch-volta/extended.py) on all three GPUs, including AdamW, FP16 AMP, memory-efficient attention backward, CUDA Graph replay and `torch.compile` with `aot_eager`. Two local NCCL ranks on TITAN V and RTX 2080 synchronized all 5,200 parameters after five DDP updates. The [RMSNorm extension](../pytorch-volta/example/extension.py) ran five input shapes per GPU with both compilers. These are focused tests. The full upstream PyTorch test suite and Triton/Inductor workflows remain outside this validation.
+
+## Replay native Flash SDPA across GPUs
+
+An RTX 4090 can supply a hardware reference for an older device. The [capture and replay script](flash_replay.py) restricts official PyTorch 2.16.0+cu132 to `SDPBackend.FLASH_ATTENTION` and checks the resulting Flash backward node. It saves the output and gradients for Q, K and V. KUDA calls the dense `flash_attn_3.flash_attn_func` adapter on the same input bits. A second check evaluates each implementation against CPU FP64 using the rounded inputs. This experiment tests numerical agreement. The Python adapter does not execute Hopper FlashAttention-3 instructions.
+
+The [records](results/targets/flash-replay) cover one sequence with four query heads and two KV heads, widths 32, 64, 80, 96 and 128, lengths 127 (unmasked) and 257 (causal), in FP16 and BF16. Equal query and key lengths keep mask alignment identical. Each replay checks 20 cases, 80 tensors and 32 resolved KUDA symbols. The native reference was captured once. Fresh GPU reductions can vary in their low bits.
+
+We use the same pointwise absolute and relative tolerances as `kuda.doctor`. Both tolerances are 0.003 for FP16 and 0.02 for BF16, doubled for gradients. Each record gives the largest absolute error and the largest fraction of the permitted error, `abs(actual - expected) / (atol + rtol * abs(expected))`. A fraction above one fails the check.
+
+The worst differences from the same captured reference are below. Each row covers both compilers. On RTX 4090 the per-compiler KUDA output and gradient digests also matched across official PyTorch and the hybrid wheel.
+
+| KUDA execution | Precision | Max output error | Max gradient error | Max fraction of tolerance |
+| --- | --- | ---: | ---: | ---: |
+| TITAN V and RTX 2080, hybrid | FP16 | 0.00048828125 | 0.00390625 | 17.51% |
+| TITAN V and RTX 2080, hybrid | BF16 | 0.015625 | 0.03125 | 25.39% |
+| RTX 4090, official and hybrid | FP16 | 0.00048828125 | 0.00390625 | 17.51% |
+| RTX 4090, official and hybrid | BF16 | 0.00390625 | 0.03125 | 21.01% |
+
+On a machine with native PyTorch Flash SDPA and NumPy, run the first command in a fresh directory. Transfer `reference.json` and `reference.bin` together to the test machine. The binary is a 7,372,800-byte tensor snapshot. Its digest and the input digest appear in the JSON records. Run the second command from the repository root with KUDA installed and its compiled cache selected. Use a new output path for each GPU and compiler. The last command checks the archived records on a CPU.
+
+```bash
+python benchmarks/flash_replay.py capture ./reference --device 0
+python benchmarks/flash_replay.py replay ./reference ./my-result.json --device 0
+python benchmarks/verify_targets.py
+```
+
 ## Mixed Q5_0 and Q8_0 decode
 
 The [official Qwen2.5-0.5B-Instruct Q4_K_M](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf) has 133 Q5_0 tensors. Twelve of 24 layers use Q5_0 for Q and K with Q8_0 for V. The [benchmark](mixed_qkv.py) compares the same packed weights with `Session.fused` disabled and enabled. This switch covers QKV, normalization, RoPE and cache writes, plus eligible residual projections. Both modes already use KUDA. The previous loader could not open this file.
@@ -57,6 +105,8 @@ The same [128 prompt IDs and 64 fixed continuation IDs](results/titan-v/fixtures
 
 Each run also started free generation twice from the same prompt. The 32 greedy tokens agreed across replays and compilers for each model. These small fixtures test reproducibility. They cannot establish general model quality, performance on another GPU, or upstream FlashAttention-3 support.
 
+We repeated these four runs on [TITAN V with the hybrid PyTorch 2.16.0 wheel](results/targets/torch-models). For each compiler and quantization, all 65 top predictions and all 32 free-generation tokens matched the corresponding RTX 4090 run. The two Q4 differences from the stored TITAN V llama.cpp baseline remained. `python benchmarks/native_device.py` checks model hashes, token inputs, GPU identities, resolved kernels and predictions. These are correctness checks using one short prompt.
+
 During the initial suite, one NVCC run exited with SIGSEGV after reporting 273 passed and one optional CPU vLLM skip. WSL recorded the fault in `libcuda` on a PyTorch autograd thread. Three fresh runs (NVCC, kvcc, NVCC) then finished with the same counts and exit status zero. The cause is unresolved. All four model runs finished normally.
 
 ## Reproduce
@@ -64,10 +114,10 @@ During the initial suite, one NVCC run exited with SIGSEGV after reporting 273 p
 Check the records without a GPU or model weights in a source checkout.
 
 ```bash
-python benchmarks/verify_targets.py --images-only
+python benchmarks/verify_targets.py
 python benchmarks/native_device.py
 python benchmarks/ada_serving.py
-python -m pytest -q tests/test_device_records.py tests/test_mixed_records.py
+python -m pytest -q tests/test_device_records.py tests/test_mixed_records.py tests/test_flash_records.py tests/test_wheel_records.py
 ```
 
 To generate a new capture, start in the project root with `.[gguf,test]` and a CUDA-enabled PyTorch. Set `MODEL` to a [pinned GGUF](results/titan-v/manifest.json) with the original filename. For a split setup, build and inspect on the compiler host and transfer the KUDA checkout, compiler-specific caches and JSON manifests to a compatible Linux runtime. Keep each cache separate and use trusted binaries. File hashes detect changes but cannot establish provenance. A locally built NVCC cubin can differ from a published digest, for example when line information changes.
@@ -98,3 +148,5 @@ RTX 4090 已在 WSL2 上运行两套原生 `sm_89` 内核。FP16、BF16 注意�
 混合量化的 Qwen2.5-0.5B 使用同一份权重，分别关闭和开启解码融合，逐轮核对全部 65 个生成 token。上表是单卡配对结果。4090 上的 vLLM 0.35.0 还通过了 BF16 和 GGUF 的共享前缀、并发聊天与流式响应测试。四个请求各命中 432 个缓存 token，输入长度均为 447。
 
 最初的一轮 NVCC 测试在打印通过数后发生退出阶段段错误，后续三轮均正常退出，原因仍未查明。这里使用的是官方 PyTorch wheel。实测范围限于 Ada，不能据此推断 Ampere 或 Kepler 的真机表现。
+
+同一对 PyTorch 2.16.0 源码安装包在三张卡上通过 576 组前向和梯度验证。与 NVCC 对照的 1,188 个张量均在容差内，1,116 个逐位一致。TITAN V 和 2080 的 BF16 使用软件路径。与 4090 原生 Flash SDPA 的固定输出和梯度相比，三张卡中最大的逐元素误差占容许值的 25.39%。这组数据只衡量数值一致性，未测量速度，也不代表 Volta 已具备 Hopper 的硬件指令。

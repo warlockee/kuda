@@ -66,6 +66,40 @@ python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list())'
 
 Lower `VOLTATORCH_JOBS` on memory-constrained systems. The recipe produces a reference wheel and a hybrid build of [PyTorch v2.16.0](https://github.com/pytorch/pytorch/releases/tag/v2.16.0). The latter replaces 15 ATen activation translation units with `kvcc` objects and retains the NVCC baseline for other CUDA sources. The default profile builds native images for Volta and Turing. PyTorch reports CUDA 12.9. The source build retains memory-efficient attention and disables upstream FlashAttention. KUDA supplies a separate opt-in implementation. Compatibility with all Triton or Inductor workflows has not been established.
 
+A second Linux x86-64 GPU host can run the exact six-target wheel pair without compiling PyTorch. Provide the matching Python 3.12 environment and CUDA 12.9 runtime libraries, and verify both wheel hashes against the build manifest. Expose one GPU. With the reference wheel installed, run `python pytorch-volta/device_evidence.py "$REFERENCE_WHEEL" --directory pair`. Close processes using that environment, install the hybrid wheel, then repeat with `"$HYBRID_WHEEL"` and the same directory. Use a fresh directory for each GPU.
+
+The runner checks the loaded `libtorch_cuda.so` against the supplied wheel. It reports nonidentical tensor counts and peak absolute deviations by precision and operator. It saves a local reference snapshot and compares 396 output and gradient tensors across 192 cases. Only `pair/device.json` is intended for sharing. Keep the two wheels, cached tensors and host paths private. The offline [verifier](../benchmarks/verify_targets.py) checks a report named `torch-devices/sm_XX.json` against the wheel hashes and activation script in the matching build record.
+
+### Restore a private wheel backup
+
+Use a trusted source checkout with the [build record](../benchmarks/results/targets/torch.json) for that pair. Independent builds may have different hashes. With `WHEEL_BACKUP` set to the directory containing the two archived wheels, `python3 benchmarks/verify_targets.py --wheels "$WHEEL_BACKUP"` checks both files and the embedded CUDA libraries without installing packages or using a GPU. An archive from a different build needs its own matching records. The repository contains hashes only.
+
+For a fresh compatible Ubuntu installation, complete the optional toolchain setup above. The steps below install the pinned dependencies and build the small `volta_ops` extension. They skip the PyTorch source checkout and multi-hour framework compilation. Dependency setup can require network access. Use a new installation prefix and run from the repository root.
+
+```bash
+export WHEEL_BACKUP="$(realpath -- "$WHEEL_BACKUP")"
+(
+  set -e
+  python3 benchmarks/verify_targets.py --wheels "$WHEEL_BACKUP"
+  export VOLTATORCH_TARGETS=all
+  cd pytorch-volta
+  source targets.sh
+  test ! -e "$P"
+  bash bootstrap.sh --deps-only
+  for variant in multi multi.kv135; do
+    file="torch-2.16.0+ku129.$variant-cp312-cp312-linux_x86_64.whl"
+    install -m 600 "$WHEEL_BACKUP/$file" "$P/wheels/$file"
+  done
+  (cd "$P/wheels" && sha256sum torch-*.whl > SHA256SUMS)
+  python3 ../benchmarks/verify_targets.py --wheels "$P/wheels"
+  bash select.sh hybrid
+  source "$P/env.sh"
+  python "$P/tests/smoke.py"
+)
+```
+
+### Use an isolated model environment
+
 To use a separate package environment over that build, create a venv using the same Python minor version and expose the existing PyTorch site directory via a `.pth` file. This preserves the framework build's pinned dependencies.
 
 ```bash

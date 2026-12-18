@@ -6,6 +6,8 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 
 **0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70), RTX 2080 (sm_75) and [RTX 4090 (sm_89)](benchmarks/ADA.md) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
 
+**PyTorch 2.16.0 from source.** [The same two wheels](benchmarks/ADA.md#pytorch-2160-from-source) passed 576 activation and gradient cases across those three GPUs. The hybrid build embeds 15 `kvcc` activation units. On TITAN V it matched the RTX 4090 at every tested Qwen3-8B Q4 and Q6 next-token position. [Replay the attention check](benchmarks/ADA.md#replay-native-flash-sdpa-across-gpus) using native PyTorch Flash SDPA on the 4090 as a reference.
+
 **Kepler has a [separate experimental decoder](docs/kepler.md).** It runs standalone or with an optional [vLLM CPU scheduler](docs/kepler-vllm.md) and a private GPU cache. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. On TITAN V, the [HTTP replay](docs/kepler-vllm.md#http-checks) matched all 420 tokens from the standalone decoder. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing, Ampere and Ada.
 
 ## What works

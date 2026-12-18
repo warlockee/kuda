@@ -1,0 +1,55 @@
+{
+  "device": "NVIDIA GeForce RTX 4090",
+  "sm": 89,
+  "torch": "2.16.0+cu132",
+  "cuda": "13.2",
+  "vs_fp64": {
+    "float16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.0010558695550160202,
+        "max_fraction": 0.12728528387277901
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.0013725431419380207,
+        "max_fraction": 0.13242759689260486
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.0020095710815728474,
+        "max_fraction": 0.17024060375904512
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.003968632786751414,
+        "max_fraction": 0.18253266053676512
+      }
+    },
+    "bfloat16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.00839325462156948,
+        "max_fraction": 0.14155440074444153
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.011836948990555207,
+        "max_fraction": 0.23213221660869593
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.019391910267148926,
+        "max_fraction": 0.2606139471416509
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.02627979517085599,
+        "max_fraction": 0.21121315277192404
+      }
+    }
+  },
+  "backward": "ScaledDotProductFlashAttentionBackward0",
+  "inputs_sha256": "7de50bda6005ede63a0671e95ba9760df07c110211aba59aba9c13c39a30e5b9",
+  "outputs_sha256": "c9695a3f7fd81742b6d471bfe3c0a0382f41ea2827adffd5e1bc6243b95d3da4"
+}

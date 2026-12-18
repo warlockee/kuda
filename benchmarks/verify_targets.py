@@ -8,6 +8,7 @@ import argparse
 import hashlib
 import json
 import re
+import zipfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
@@ -70,6 +71,152 @@ def verify_images(directory):
     print("Both compilers match the current CUDA sources, 7 modules on each of 6 targets")
 
 
+def verify_flash_run(row, ref, directory):
+    """Check replay coverage, the reference identity and the selected CUDA image."""
+    if __package__:
+        from . import flash_replay as fr
+    else:
+        import flash_replay as fr
+
+    for key in ("inputs_sha256", "outputs_sha256"):
+        sha(row[key])
+    if ref is None:
+        require(row["backward"] == fr.FLASH, "Missing PyTorch Flash backend")
+    else:
+        require(
+            row["inputs_sha256"] == ref["inputs_sha256"]
+            and row["reference_sha256"] == ref["outputs_sha256"],
+            "Changed Flash replay inputs or reference",
+        )
+        sm, compiler = row["sm"], row["compiler"]
+        require(sm in ARCHS and compiler in ("kvcc", "nvcc"), "Replay target")
+        target = read(directory / (compiler + ".json"))["targets"][f"sm_{sm}"]
+        digest = target["modules"]["attention"]["sha256"]
+        require(row["attention_sha256"] == digest, "Unexpected attention cubin")
+        require(row["symbols"] == fr.symbols(sm), "Unexpected attention symbols")
+    for group in ("vs_fp64",) if ref is None else ("vs_fp64", "vs_flash"):
+        metrics = row[group]
+        require(metrics.keys() == fr.TOL.keys(), "Missing precision")
+        for stats in metrics.values():
+            require(set(stats) == set(fr.NAMES), "Incomplete gradient coverage")
+            for result in stats.values():
+                require(
+                    result["count"] == fr.CASES
+                    and 0 <= result["max_fraction"] <= 1
+                    and 0 <= result["max_abs"] < float("inf"),
+                    "Invalid Flash comparison",
+                )
+
+
+def verify_flash(directory):
+    """Check the recorded three-device matrix without importing torch."""
+    folder = directory / "flash-replay"
+    ref = read(folder / "reference.json")
+    names = {70: "NVIDIA TITAN V", 75: "NVIDIA GeForce RTX 2080", 89: "NVIDIA GeForce RTX 4090"}
+    official = ("2.16.0+cu132", "13.2")
+    hybrid = ("2.16.0+ku129.multi.kv135", "12.9")
+    verify_flash_run(ref, None, directory)
+    require(
+        ref["sm"] == 89 and ref["device"] == names[89] and (ref["torch"], ref["cuda"]) == official,
+        "Flash reference environment",
+    )
+    checked = {"reference.json"}
+    for mode, sm in (("official", 89), ("hybrid", 70), ("hybrid", 75), ("hybrid", 89)):
+        for compiler in ("kvcc", "nvcc"):
+            file = f"{compiler}-{sm}-{mode}.json"
+            row = read(folder / file)
+            require(
+                row["compiler"] == compiler
+                and row["sm"] == sm
+                and row["device"] == names[sm]
+                and (row["torch"], row["cuda"]) == (official if mode == "official" else hybrid),
+                f"Replay environment mismatch for {file}",
+            )
+            verify_flash_run(row, ref, directory)
+            checked.add(file)
+    require({p.name for p in folder.glob("*.json")} == checked, "Unexpected replay records")
+    print("Native Flash SDPA replay verified on TITAN V, RTX 2080 and RTX 4090")
+
+
+def verify_device_pair(row, wheels):
+    """Validate a paired runtime check against both previously audited wheel images."""
+    dev = row["device"]
+    require(
+        dev["name"]
+        and dev["sm"] in wheels["sm"]
+        and dev["cuda"] == "12.9"
+        and dev["pytorch_git"] == wheels["pytorch_git"] == PIN,
+        "Runtime identity",
+    )
+    suite = ROOT.parent / "pytorch-volta" / "activations.py"
+    require(dev["suite_sha256"] == hashlib.sha256(suite.read_bytes()).hexdigest(), "Suite mismatch")
+    sha(row["snapshot_sha256"])
+    for name in ("reference", "hybrid"):
+        expected = {k: wheels[name][k] for k in ("wheel", "sha256", "libtorch_cuda_sha256")}
+        require(row[name] == expected, f"Unmatched {name} wheel")
+        counts = row[name + "_checks"]
+        # Four dtypes, three layouts and 16 variants. PReLU also returns a weight gradient.
+        expected_tensors = (16 * 2 + 1) * 4 * 3 if name == "hybrid" else 0
+        require(
+            counts["forward_gradient_pairs"] == 192
+            and counts["variants"] == 16
+            and counts["compared_tensors"] == expected_tensors
+            and type(counts["bit_identical"]) is int
+            and 0 <= counts["bit_identical"] <= expected_tensors,
+            "Invalid per-device activation counts",
+        )
+        require(
+            type(counts["outside_unadjusted_fp64"]) is int
+            and 0 <= counts["outside_unadjusted_fp64"] <= 192
+            and 0 <= counts["peak_unadjusted_abs_in_failed_cases"] < float("inf"),
+            "Invalid unadjusted comparison",
+        )
+        different = 0
+        for dtype, details in counts["different_tensors"].items():
+            require(
+                dtype in {"torch.float64", "torch.float32", "torch.float16", "torch.bfloat16"},
+                "Unexpected precision",
+            )
+            for field, stats in details.items():
+                require(
+                    re.fullmatch(r"[a-z_]+\.(output|input_gradient|weight_gradient)", field)
+                    and type(stats["count"]) is int
+                    and 1 <= stats["count"] <= 3
+                    and 0 <= stats["max_abs"] < float("inf"),
+                    "Incorrect per-activation difference",
+                )
+                different += stats["count"]
+        require(different + counts["bit_identical"] == expected_tensors, "Incomplete differences")
+
+
+def stream_digest(stream):
+    digest = hashlib.sha256()
+    while block := stream.read(2 << 20):
+        digest.update(block)
+    return digest.hexdigest()
+
+
+def verify_wheels(directory, build):
+    """Check backed-up wheels without installing a package or importing PyTorch."""
+    library = "torch/lib/libtorch_cuda.so"
+    for name in ("reference", "hybrid"):
+        record = build[name]
+        filename = record["wheel"]
+        require(Path(filename).name == filename and filename.endswith(".whl"), "Wheel filename")
+        wheel = directory / filename
+        require(wheel.is_file(), f"Missing {filename}")
+        with wheel.open("rb") as stream:
+            require(stream_digest(stream) == record["sha256"], f"Wheel mismatch for {name}")
+            with zipfile.ZipFile(stream) as archive:
+                require(archive.namelist().count(library) == 1, f"Expected one {library}")
+                with archive.open(library) as image:
+                    require(
+                        stream_digest(image) == record["libtorch_cuda_sha256"],
+                        f"Library mismatch for {name}",
+                    )
+        print("Verified", filename, "and", library)
+
+
 def verify_torch(path):
     data = read(path)
     require(data["pytorch_git"] == PIN and data["sm"] == list(ARCHS), "PyTorch version or targets")
@@ -107,17 +254,50 @@ def verify_torch(path):
     )
     require(
         0 <= run["bit_identical"] <= run["compared_tensors"]
-        and run["compared_tensors"] >= run["forward_gradient_pairs"] * 2,
+        and run["compared_tensors"] == 396 * len(run["devices"]),
         "Activation agreement",
     )
     print("PyTorch wheel evidence, 15 hybrid activation objects. Runtime devices", run["devices"])
+    by_sm = {}
+    for extra in sorted((path.parent / "torch-devices").glob("*.json")):
+        row = read(extra)
+        verify_device_pair(row, data)
+        require(extra.stem == "sm_" + str(row["device"]["sm"]), "Wrong device filename")
+        by_sm[row["device"]["sm"]] = row
+        checks = row["hybrid_checks"]
+        print(
+            "Installed pair on",
+            row["device"]["name"],
+            "identical tensors",
+            checks["bit_identical"],
+            "of",
+            checks["compared_tensors"],
+        )
+    if by_sm and all(device["sm"] in by_sm for device in run["devices"]):
+        members = [by_sm[device["sm"]] for device in run["devices"]]
+        require(
+            [row["device"]["name"] for row in members] == [d["name"] for d in run["devices"]],
+            "Inconsistent device names",
+        )
+        for field in ("forward_gradient_pairs", "bit_identical", "compared_tensors"):
+            require(
+                sum(row["hybrid_checks"][field] for row in members) == run[field],
+                "Inconsistent joint activation totals",
+            )
+    return data
 
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("directory", type=Path, nargs="?", default=DATA)
-    parser.add_argument("--images-only", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--images-only", action="store_true")
+    mode.add_argument("--wheels", type=Path, help="Check the exact archived pair on disk")
     args = parser.parse_args()
     verify_images(args.directory)
     if not args.images_only:
-        verify_torch(args.directory / "torch.json")
+        build = verify_torch(args.directory / "torch.json")
+        if (args.directory / "flash-replay").is_dir():
+            verify_flash(args.directory)
+        if args.wheels:
+            verify_wheels(args.wheels, build)

@@ -1,0 +1,191 @@
+{
+  "pytorch_git": "27e20e8715c941909a0fabc8d9efb408936a04b1",
+  "sm": [
+    70,
+    75,
+    80,
+    86,
+    87,
+    89
+  ],
+  "kernels": [
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationEluKernel.cu",
+      "source_sha256": "534da30a87c8329767f0cfe01651dbc312a11cd1340c2779185146f8235a2790",
+      "object_sha256": "ed356860072b62c035a4e439d8cecce79b58be55c5e15967e91ace792a4b65dc",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "ac53f7301b563011153266f3125647d9470a90f3afe11715698bfb2e6907dd7f",
+      "bytes": 9006656
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationGeluKernel.cu",
+      "source_sha256": "1a9977ab66af25d999c7ab54feb1afb1a44973ca9fce01b07707b117330bb5f8",
+      "object_sha256": "347b0f662fe852ddaf1792bb0c98d544a1fbd62ec25fe89c2a8b644ba1023fa6",
+      "entries_per_sm": 128,
+      "fatbin_sha256": "a3c390405868478ed8f7cade6cb4b00dc7fd34d99d913a6c105d9dd746697796",
+      "bytes": 18332352
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationGluKernel.cu",
+      "source_sha256": "8d154603a69ec2282ff56b7f22d7b53de0f9a3f7782d0a9d9bc78dcda872abc9",
+      "object_sha256": "073f0c66788f7fb5ea4ac9aa7cf3b3fdcb1bedc18c33a8d799a49332e5b2f662",
+      "entries_per_sm": 67,
+      "fatbin_sha256": "cd2063423d4555b4b4c67464d5376925dcc0fc9aedc879bd98e6ae62673d570b",
+      "bytes": 12062016
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationHardshrinkKernel.cu",
+      "source_sha256": "a80f3bb731a5c0a712ad39a0a66bac67d8ca04f7895d2af0db3fb6f631d36300",
+      "object_sha256": "c345c3810a70b00b1845616196e6d0acd8ca1242709eafac2f1e21887856d6ee",
+      "entries_per_sm": 32,
+      "fatbin_sha256": "8e2ac61556a7cc0a632843f2075a34809378507525a06e997cef09bc217104a8",
+      "bytes": 3485632
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationHardsigmoidKernel.cu",
+      "source_sha256": "55750a249b5538e01117564a366d8b0c8c6e63f7d0fc4abaa8183520f23d8abf",
+      "object_sha256": "bcf46b6ff5bfe9166e14c0bdd682b41f6b987ecb8fed1152ca656276c57bbf3e",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "ea0d5de4da4c8b317868927df95fa19a6516aa59731d20a59737ec0915d84765",
+      "bytes": 7792320
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationHardswishKernel.cu",
+      "source_sha256": "429580735b32d8afca98d6442ff8e9ea3a954d3dc643ca74c7b6991c7c1caa0f",
+      "object_sha256": "6be416d8fa1237397604dbcfa475689363145e5c7d2ca794aa40e3e0e7f03dae",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "51c0975cc29456ef2cd7cc889801c4ebc2dcfff44ad5d2519bed5b82aeb49a63",
+      "bytes": 8522944
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationHardtanhKernel.cu",
+      "source_sha256": "531299e71c27a53f8a616b9e3537ab2ba2273e82c3f5f3b9f73b16228adb4b76",
+      "object_sha256": "f0dc4ed19bb7de600b9904aee1318506ac269a94408e36844715cfbdb522d033",
+      "entries_per_sm": 32,
+      "fatbin_sha256": "8b80815123d503cd56c181e94ca842b09ea862df4ca0c05effac11cbda0dadf1",
+      "bytes": 4366784
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationLeakyReluKernel.cu",
+      "source_sha256": "bd02b52b6d750c4e69dc7ba161ad09409a0349ea9f83e145381939603b08617f",
+      "object_sha256": "133339de90708f108e8105780013e3b2a5980ac44c673c6dfeef17a61ceed493",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "56731c15853bb930f94cea8b82c4368d0d7b204de632c285583bdc0a094074e4",
+      "bytes": 7737408
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationLogSigmoidKernel.cu",
+      "source_sha256": "0fe25db8a531825b4282d7aaadd1f2f3d100de40619748baad0ecaf15b05ab84",
+      "object_sha256": "9542a053a6291c840e423fbeccdfc2675e4d65ef321d0f88b93699aad734563c",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "326f2df592f1771e4a73f53fa1568d2535c6f1349fcc4557f9a76c2d4b8b8db1",
+      "bytes": 9947840
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationMishKernel.cu",
+      "source_sha256": "b5e91449360ec02cff002cdd25b57d065040173bcb3a9fe415ea1d89a422ef8d",
+      "object_sha256": "db12453215626ba69239956caeb1281eb00a0d2eb24e077357b4cf694e5e3ed3",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "7da5a4423418518ca59a990cf542c8e4af5f0ca1e417bf6be9bc1707a1297230",
+      "bytes": 11925184
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationPreluKernel.cu",
+      "source_sha256": "718a2e4ff3e657225c19182f5602fe1fe1c64725118649251f90b82b8cd26265",
+      "object_sha256": "3a2df7659f1d97451a3ca28d355fee721c1475d4d9c950370e464d07c10062c5",
+      "entries_per_sm": 40,
+      "fatbin_sha256": "a8f5971069e997afaf31bf4eb62a6ce1f92d2e532edeae9e0fd78897bd9c6a90",
+      "bytes": 7554880
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationSiluKernel.cu",
+      "source_sha256": "c34b18c7a72368a157eb6fddda2ca631cb57af10ca231a5da03bf47df194d8bc",
+      "object_sha256": "f1e1bcbd995bd27b0b973f7f1da69f2e1fb834a540ae84ce0346ab4dcbedb7ba",
+      "entries_per_sm": 80,
+      "fatbin_sha256": "c24a01f7e2bdb662bbec6441a0e8e320f48c662a400717181b4cee0b884f1880",
+      "bytes": 14749472
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationSoftplusKernel.cu",
+      "source_sha256": "10c0a9aa6ed10471ca9d13e386d7f8ec4eac5b91677b1d6bdb469bb670a577c7",
+      "object_sha256": "fcac7286b866687a77f659ef21d69c1e598093007605eb8af299188c5907f60f",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "0a54a8eede82e19be82bc4f9cf95524a2a835562809b48b520711f09dc4647b0",
+      "bytes": 10542272
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationSoftshrinkKernel.cu",
+      "source_sha256": "f494ebf1e635c27e6e2f23e7e935a7d0899e3b8ff528b883a79ac6e92eae4b98",
+      "object_sha256": "2c7e137b70d0f09fb8540b6915d5db1d2671f12c3f6b966cd3f926c6e7c5e8d0",
+      "entries_per_sm": 64,
+      "fatbin_sha256": "447ae816d5e74a4e1b5836d3687ca0352caa8015a371450ff43597b1014af3dc",
+      "bytes": 8007744
+    },
+    {
+      "source": "aten/src/ATen/native/cuda/ActivationThresholdKernel.cu",
+      "source_sha256": "06e6c5f9bb13852ec55be7833165670fcf98fe67a38b29a537e19724188c5b8c",
+      "object_sha256": "e6e24b234c0104a909be1bc42b2e482c6a6238ad88aa28fb1e1fca9a395a0dfe",
+      "entries_per_sm": 216,
+      "fatbin_sha256": "0237f98fc4842e7a0ee8a565a32ef02e6858bdd11c345e44662b6b529fb0154e",
+      "bytes": 24306624
+    }
+  ],
+  "threshold_headers": [
+    {
+      "source": "aten/src/ATen/native/cuda/Loops.cuh",
+      "original_sha256": "322d9633e2cedaaf7f23aadfebbcf6cbff748bc936e435cf3eb13df650f7bf1b",
+      "overlay_sha256": "7ab1c3cc55b08e5f5d5b96ab262567e9fed4d3d13df03f90bde524e198fa5ca7",
+      "applies_to": "ActivationThresholdKernel.cu"
+    },
+    {
+      "source": "c10/util/C++17.h",
+      "original_sha256": "c6d4b04f9172fcccc5b15f17c0eb6a76d3e88724f10d383657d02f27f44b0168",
+      "overlay_sha256": "e803c194b4a32d805918727be63f89968b1057f31586ddd4a00baaac6e8740a3",
+      "applies_to": "ActivationThresholdKernel.cu"
+    }
+  ],
+  "reference": {
+    "wheel": "torch-2.16.0+ku129.multi-cp312-cp312-linux_x86_64.whl",
+    "sha256": "04347eeb6e48c071f169a9e4414183005058343e5fe0c4fe081055b176c80729",
+    "libtorch_cuda_sha256": "8c67d72c93faa9be2969996f8f6c5db2fcf80e1b0f8a37f81ab08e23d6124e00",
+    "libtorch_cuda_cubins": {
+      "sm_70": 324,
+      "sm_75": 324,
+      "sm_80": 324,
+      "sm_86": 324,
+      "sm_87": 324,
+      "sm_89": 324
+    },
+    "matched_kvcc_fatbins": 0
+  },
+  "hybrid": {
+    "wheel": "torch-2.16.0+ku129.multi.kv135-cp312-cp312-linux_x86_64.whl",
+    "sha256": "a3d543be19a00fa535061fc903a11744e4e1c0d2d3565e1913bc69b4ce33e80e",
+    "libtorch_cuda_sha256": "f2e5d34fe5cae751dbd91bed6059d77364c0af93afef8ee01e34e73575a94f8b",
+    "libtorch_cuda_cubins": {
+      "sm_70": 324,
+      "sm_75": 324,
+      "sm_80": 324,
+      "sm_86": 324,
+      "sm_87": 324,
+      "sm_89": 324
+    },
+    "matched_kvcc_fatbins": 15
+  },
+  "activation_suite": {
+    "devices": [
+      {
+        "name": "NVIDIA TITAN V",
+        "sm": 70
+      },
+      {
+        "name": "NVIDIA GeForce RTX 2080",
+        "sm": 75
+      }
+    ],
+    "forward_gradient_pairs": 384,
+    "variants": 16,
+    "bit_identical": 744,
+    "compared_tensors": 792
+  }
+}
