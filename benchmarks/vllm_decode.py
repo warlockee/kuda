@@ -79,6 +79,49 @@ def timed_batch(engine, prompts, lengths, arrivals, seq, sampling):
     return row
 
 
+def show_answer(engine, sampling, model):
+    """An extra, untimed request for a live Qwen2.5 AWQ walkthrough."""
+    from tokenizers import Tokenizer
+
+    tok = Tokenizer.from_file(str(model / "tokenizer.json"))
+    question = "Why do GPUs help language models?"
+    text = (
+        "<|im_start|>system\nAnswer in one plain English sentence of at most twelve words."
+        "<|im_end|>\n<|im_start|>user\n" + question + "<|im_end|>\n<|im_start|>assistant\n"
+    )
+    prompt = tok.encode(text, add_special_tokens=False).ids
+    params = sampling(
+        temperature=0.0,
+        max_tokens=48,
+        detokenize=False,
+        stop_token_ids=[tok.token_to_id("<|im_end|>")],
+    )
+    engine.add_request("untimed", {"prompt_token_ids": prompt}, params)
+    for _ in range(80):
+        for out in engine.step():
+            if out.request_id != "untimed" or not out.outputs:
+                continue
+            ids = list(out.outputs[0].token_ids)
+            answer = tok.decode(ids, skip_special_tokens=True).strip()
+            print(
+                "KUDA_EVENT",
+                json.dumps(
+                    {
+                        "event": "answer",
+                        "text": answer,
+                        "question": question,
+                        "finished": out.finished,
+                    }
+                ),
+                flush=True,
+            )
+            if out.finished:
+                if not answer or engine.has_unfinished_requests():
+                    raise RuntimeError("Missing or incomplete untimed answer")
+                return {"question": question, "prompt_ids": prompt, "ids": ids, "text": answer}
+    raise RuntimeError("Timed out on the untimed answer")
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
@@ -93,7 +136,17 @@ def main():
     p.add_argument("--reps", type=int, default=5)
     p.add_argument("--memory", type=float, default=0.80)
     p.add_argument("--graph", action="store_true")
+    p.add_argument(
+        "--answer", action="store_true", help="One extra Qwen2.5 AWQ answer after timing"
+    )
+    p.add_argument(
+        "--progress",
+        action="store_true",
+        help="Print JSON markers after engine initialization and a completed warmup",
+    )
     args = p.parse_args()
+    if args.answer and (not args.progress or args.model.name != "Qwen2.5-7B-Instruct-AWQ"):
+        p.error("--answer is for the Qwen2.5-7B-Instruct-AWQ progress demo")
     if args.output.exists() or not args.model.exists() or args.warmup < 1 or args.reps < 1:
         p.error("Check paths, warmups, repetitions and backend")
     if args.gguf_projections and (
@@ -166,6 +219,8 @@ def main():
         data["compilation"] = extra["compilation_config"].copy()
     llm = LLM(model=str(args.model.resolve()), **spec, **extra)
     engine = llm.llm_engine
+    if args.progress:
+        print("KUDA_EVENT", json.dumps({"event": "loaded", "gpu": data["gpu"]}), flush=True)
     try:
         config = engine.vllm_config
         data["quantization"] = config.model_config.quantization
@@ -200,6 +255,12 @@ def main():
                 row["gpu"] = telemetry()
                 batch["rows"].append(row)
                 print(case, i, round(row["wall_ms"], 2), row["gpu"], flush=True)
+                if args.progress and case == "single" and i == -1:
+                    print(
+                        "KUDA_EVENT",
+                        json.dumps({"event": "tokens", "ids": row["outputs"][0]}),
+                        flush=True,
+                    )
             rows = batch["rows"][args.warmup :]
             median = statistics.median(r["wall_ms"] for r in rows)
             print(
@@ -228,6 +289,8 @@ def main():
                 data["projections"] = sorted(_seen)
                 if args.int4 not in _seen:
                     raise RuntimeError("KUDA INT4 did not run")
+        if args.answer:
+            data["untimed_answer"] = show_answer(engine, SamplingParams, args.model)
     finally:
         engine.engine_core.shutdown(timeout=20)
         cleanup_dist_env_and_memory()

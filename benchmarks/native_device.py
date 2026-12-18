@@ -13,11 +13,11 @@ from pathlib import Path
 if __package__:
     from ._records import write_record
     from .kepler_models import TITAN, inputs
-    from .verify_targets import ARCHS, DATA, fingerprints, read, require
+    from .verify_targets import ARCHS, CURRENT, DATA, archived, fingerprints, read, require
 else:
     from _records import write_record
     from kepler_models import TITAN, inputs
-    from verify_targets import ARCHS, DATA, fingerprints, read, require
+    from verify_targets import ARCHS, CURRENT, DATA, archived, fingerprints, read, require
 
 LABEL = "Native KUDA GPU execution"
 WIDTHS = (32, 64, 80, 96, 128)
@@ -170,11 +170,13 @@ def verify(row, images=None):
     require(backend in ("kvcc", "nvcc", "nvcc-volta"), "Unknown compiler")
     if images is None and backend == "nvcc-volta":
         raise ValueError("Use --images with the corresponding nvcc-volta report")
-    manifest = read(images or DATA / (backend + ".json"))
+    historic = images is None and "hybrid" not in row["cubin_sha256"]
+    base = DATA if historic else CURRENT
+    manifest = read(images or base / (backend + ".json"))
     require(
         manifest["compiler"] == backend
         and row["version"] == manifest["version"]
-        and manifest["sources"] == fingerprints(),
+        and (archived(manifest) if historic else manifest["sources"] == fingerprints()),
         "Compiler or source mismatch",
     )
     require(f"sm_{sm}" in manifest["targets"], "Missing binary target")

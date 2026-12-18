@@ -1,0 +1,184 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
+<title>KUDA · TITAN V · Recorded AWQ experiment</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#092326;color:#e6f2ef;font:16px/1.55 system-ui,sans-serif}
+main{max-width:1390px;margin:0 auto;padding:20px}canvas{display:block;width:100%;height:auto;background:#102d31;border-radius:18px}
+nav{margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+button{background:#214a4b;color:#f4f7ed;font:600 15px system-ui,sans-serif;border:none;
+border-radius:7px;padding:10px 15px;cursor:pointer}button:hover{background:#316663}
+#play{min-width:100px;background:#d7f780;color:#102d31}#time{accent-color:#d7f780;min-width:130px;flex:1}
+#stamp{font-variant-numeric:tabular-nums}#readout{color:#c9f881;font-weight:600}
+p{margin:12px 0}a{color:#8be4c7}summary{cursor:pointer}details{margin:12px 0;color:#ccdfdf}
+@media(max-width:720px){main{padding:8px}nav{gap:6px}button{padding:9px}#jump{gap:8px}}
+</style>
+<main>
+<canvas width="1600" height="900" aria-label="Timeline of an independent vLLM AWQ refusal and a verified KUDA run on TITAN V"></canvas>
+<nav aria-label="Playback">
+ <button id="play">Play</button>
+ <input id="time" aria-label="Elapsed seconds" type="range" min="0" max="60" step=".01" value="0">
+ <output id="stamp">00:00 / 01:00</output>
+</nav>
+<nav id="jump" aria-label="Recorded milestones">
+ <button data-t="6">Checkpoint</button>
+ <button data-t="25">Default refusal</button>
+ <button data-t="47">Warm engine</button>
+ <button data-t="53.25">Text answer</button>
+ <button data-t="57">Results</button>
+</nav>
+<p id="readout"></p>
+<details><summary>How to read the replay</summary>
+<p>This interactive replay uses structured events and board samples from one 60-second recording. It performs no inference. The clock starts just before launching the Linux process. The event clock starts in the Python program. The brief offset is startup time.</p>
+<p>The two engines start sequentially on the same GPU with identical local files. The default process selects AWQ from the checkpoint. KUDA uses the official wheel with an explicit plugin, custom attention and KUDA AWQ projections. A capability refusal provides no latency or throughput.</p>
+<p id="rates"></p>
+<p>The GPU samples cover the whole board. They cannot measure energy per token or whole-system power. Input verification, engine initialization, cleanup and the extra English answer are outside the speed measurements. Network traffic and tokenization are excluded. <a href="https://github.com/warlockee/kuda/tree/volta-development/benchmarks/results/targets/qwen35/demo">View the checked-in data</a>.</p>
+</details>
+</main>
+<script>
+
+const c=document.querySelector("canvas").getContext("2d",{alpha:false});
+const bone="#f4f7ed", lime="#d7f780", jade="#8ce4c7", gray="#a4bfbd", ink="#102d31", paper="#13373b", orange="#ffb37e", line="#335355";
+function rect(x,y,w,h,color,r=0){c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
+function path(points,color,width=2){if(!points.length)return;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.lineWidth=width;c.strokeStyle=color;c.stroke()}
+function type(s,x,y,size,fill=bone,weight=550,mono=false,align="left"){
+ c.fillStyle=fill;c.textAlign=align;c.font=weight+" "+size+'px '+(mono?'"Consolas",monospace':'"Segoe UI","Microsoft YaHei",sans-serif');c.fillText(s,x,y);
+ const n=c.measureText(s).width;
+ const [l,r]=align==="left"?[x,x+n]:align==="right"?[x-n,x]:[x-n/2,x+n/2];
+ if(l<0||r>1601)throw Error("Text overflow "+s);
+ return n;
+}
+function label(s,x,y,col=gray){type(s,x,y,19,col,700,true)}
+function tag(s,x,y,color){const width=24+s.length*11.7;rect(x-width,y-23,width,32,color,5);type(s,x-width/2,y,19,ink,700,true,"center")}
+function clock(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')+'.'+Math.floor((t%1)*10+.00001)%10}
+function metric(x,tag,v,u,color=bone){label(tag,x,739);let w=type(v,x,797,44,color,650,true);type(u,x+w+10,795,21,gray,500)}
+function speed(x,tps,info){type(info,x,551,19,gray,600);const w=type(tps.toFixed(2),x,602,47,lime,700,true);type("tok/s",x+w+10,601,20,bone,550)}
+function tile(x,top,head,first,cmd,active,done,name,color){
+ rect(x,top,732,405,paper,21);rect(x+30,top,78,5,active||done?color:line,2);
+ label(first,x+30,top+47,active||done?color:gray);
+ tag(name,x+702,top+46,done?color:active?bone:gray);
+ type(head,x+30,top+101,37,bone,650);
+ rect(x+30,top+121,672,54,"#0d2c30",8);
+ type(cmd,x+47,top+156,22,active||done?bone:gray,600,true);
+}
+function pending(x,t,m,s1,s2,col,active){
+ const yy=472;rect(x,yy-9,665,3,line,1);
+ if(active){const start=t*140%535;rect(x+start,yy-11,130,7,col,3)}
+ type(m,x,yy+48,30,active?col:gray,600);
+ type(s1,x,yy+90,23,gray,440);
+ type(s2,x,yy+125,23,gray,440);
+}
+function frame({t,events,telemetry}){
+ const has=(key,backend)=>events.find(e=>e.event===key&&(!backend||e.backend===backend));
+ const check=has('verified'),base=has('start','default'),no=has('refused'),plugin=has('start','kuda'),up=has('loaded','kuda'),sample=has('sample'),pass=has('verified_run');
+ const trials=events.filter(e=>e.event==="trial"), trial=trials.at(-1);
+ rect(0,0,1600,900,ink);
+ for(let i=0;i<77;i++)rect(750+i*5,53,2,2,line);
+ path([[58,32],[58,64]],lime,8);path([[86,31],[69,48],[86,65]],lime,8);
+ type("KUDA",104,60,32,bone,700);label("/   VOLTA FIELD TEST    01",225,58,jade);
+ type("REPLAY",1285,58,20,jade,700,true,'right');
+ rect(1309,40,14,14,lime,8);
+ type(clock(t),1539,60,35,bone,700,true,'right');
+ rect(57,86,1486,2,line);rect(57,85,1486*Math.min(1,t/60),4,lime);
+ type("Can a 12 GB TITAN V run 7B AWQ in vLLM?",56,155,56,bone,670);
+ type("Qwen2.5-7B-Instruct-AWQ    /    vLLM 0.19.1    /    PyTorch 2.10.0 + cu128    /    FP16",57,203,25,gray,500);
+ if(check)tag("SHA256  "+check.files+"/5 MATCH",1541,197,jade);else tag("HASHING LOCAL FILES",1541,197,bone);
+ tile(57,236,"Default vLLM","01   /   STOCK AWQ","VLLM_PLUGINS=''    ·    quantization=awq",base,no,no?"REJECTED":base?"STARTING":"WAITING",no?orange:jade);
+ tile(811,236,"Same wheel + KUDA","02   /   PLUGIN","VLLM_PLUGINS=kuda   ·   CUSTOM  +  kuda_awq",plugin,pass,pass?"VERIFIED":up?"RUNNING":plugin?"STARTING":"WAITING",lime);
+ if(no){
+  label("AWQ CHECK   /   "+no.seconds.toFixed(2)+" s into test",87,456,orange);
+  type("Minimum   sm_"+no.minimum_sm+"      GPU   sm_"+no.sm,87,510,34,orange,650,true);
+  type("The quantization method awq is not supported",87,556,23,bone,470,true);
+  type("for the current GPU. Minimum capability: "+no.minimum_sm+".",87,586,23,bone,470,true);
+  type("Current capability: "+no.sm+".",87,616,23,bone,470,true);
+ }else pending(87,t,base?"Initializing the stock engine":"Checking the checkpoint",base?"The default engine chooses its own attention backend.":"Verifying configuration, tokenizer and weights.",base?"Unsupported hardware is reported as a refusal.":"The model is already on disk. No download is timed.",jade,!!base||!check);
+ if(sample){
+   const seq=sample.ids.map(k=>k===198?' ':String(k-15)).join('');
+   const answer=events.filter(e=>e.event==='answer').at(-1);
+   if(answer){
+    label("UNTIMED   /   "+answer.question,841,452,jade);
+    let size=25,lines=[];
+    for(;size>=16;size--){
+     c.font="600 "+size+"px 'Segoe UI'";lines=[""];
+     for(let word of answer.text.split(/\s+/)){
+      const candidate=(lines.at(-1)+" "+word).trim();
+      if(c.measureText(candidate).width>660)lines.push(word);
+      else lines[lines.length-1]=candidate;
+     }
+     if(lines.length<=2)break;
+    }
+    if(lines.length>3)throw Error("Full answer requires more space");
+    lines.forEach((line,i)=>type(line,841,(lines.length<=2?486:477)+i*(lines.length<=2?29:20),size,bone,600));
+   }else{
+    label("WARMUP OUTPUT   /   32 TOKENS   /   NEWLINES AS SPACES",841,452,jade);
+    type(seq,841,499,31,bone,650,true);
+   }
+   if(pass){speed(841,pass.single.end_to_end_tps,"1 request   ·   32 tokens");speed(1165,pass.staggered.end_to_end_tps,"4 staggered   ·   78 total tokens")}
+   else if(answer){type("Checking timing and output IDs…",841,585,25,lime,600)}
+   else if(trial){
+    const cases=trial.case==="single"?"1 request":"4 staggered requests";
+    type(cases+"   /   "+(trial.iteration<0?"warmup "+(trial.iteration+3)+" of 2":"run "+(trial.iteration+1)+" of 5"),841,555,27,lime,600);
+    type("Last elapsed time    "+trial.wall_ms.toFixed(2)+" ms",841,600,22,gray,600,true);
+    for(let i=0;i<14;i++)rect(841+i*47,616,42,5,i<trials.length?lime:line,1);
+   }
+ }else pending(841,t,up?"Engine ready · warming up":plugin?"Starting with the KUDA plugin":"Same model, second process",
+ up?"Prompt asks for integers from 1 through 40.":plugin?"Custom attention and AWQ projections selected.":"Only the attention and quantization paths change.",
+ up?"The output is capped at 32 tokens.":plugin?"Engine initialization includes CUDA Graph capture.":"The GPU still reports compute capability 7.0.",lime,!!plugin);
+ const pts=telemetry.filter(e=>e.t<=t&&t-e.t<=60),last=pts.at(-1);
+ rect(57,676,1486,147,"#09262a",16);
+ const green=last&&t-last.t<2;
+ metric(88,"TITAN V  /  GPU",green?Math.round(last.util)+"%":"—","",jade);
+ metric(287,"VRAM USED",green?(last.mem/1024).toFixed(2):"—","GiB");
+ metric(529,"BOARD POWER",green?last.watts.toFixed(0):"—","W");
+ metric(771,"CORE",green?String(last.temp):"—","°C");
+ label("GPU UTILIZATION   /   60 s",983,719);
+ type("100%",1510,718,16,gray,500,true,"right");
+ for(let i=0;i<3;i++)rect(983,738+30*i,527,1,line);
+ path(pts.map(p=>[983+p.t*527/60,798-p.util*.60]),jade,3);
+ type("Two warmups + five runs per case    /    Median wall time includes prefill    /    No prefix cache",58,870,21,gray,480);
+ type("github.com/warlockee/kuda",1542,870,21,lime,650,true,"right");
+}
+
+const data=/* DATA */ null;
+const el=id=>document.getElementById(id);
+let tick=0,player=0,epoch=0;
+function draw(t){
+ tick=Math.max(0,Math.min(t,60));el('time').value=tick;
+ const ev=data.events.filter(e=>e.received<=tick);
+ frame({t:tick,events:ev,telemetry:data.telemetry});
+ el("stamp").textContent=clock(tick).slice(0,5)+" / 01:00";
+ const event=ev.at(-1);
+ const labels={verify:'Checking weights',verified:'Five hashes matched',start:'Starting engine',refused:'AWQ requires sm_75',loaded:'Engine ready',trial:'Measuring requests',sample:'Generated the warmup sample',answer:'Untimed answer',verified_run:'Outputs and medians verified'};
+ const gpu=data.telemetry.filter(x=>x.t<=tick).at(-1);
+ let message=event?labels[event.event]:'Recorded hardware run';
+ if(event?.event==='start')message+=' · '+event.backend;
+ if(event?.event==='verified_run')message+=' · '+event.single.end_to_end_tps.toFixed(2)+' single / '+event.staggered.end_to_end_tps.toFixed(2)+' aggregate tok/s';
+ el("readout").textContent=message+(gpu?'　/　GPU '+gpu.util+'%　·　'+gpu.mem+' MiB　·　'+gpu.watts.toFixed(1)+' W　·　'+gpu.temp+' °C':'');
+}
+function pause(){
+ cancelAnimationFrame(player);player=0;el('play').textContent=tick>=60?'Restart':'Play'
+}
+function advance(){
+ draw((performance.now()-epoch)/1000);
+ if(tick>=60)pause();else player=requestAnimationFrame(advance)
+}
+if(data){
+ el("play").onclick=()=>{
+  if(player){pause();return}
+  epoch=performance.now()-(tick>=60?0:tick*1000);
+  el("play").textContent="Pause";advance()
+ };
+ el("time").oninput=e=>{draw(+e.target.value);pause()};
+ document.querySelectorAll('#jump button').forEach(x=>x.onclick=()=>{draw(+x.dataset.t);pause()});
+ const summary=data.events.at(-1);
+ el("rates").textContent=['single','staggered'].map((name,i)=>{
+   const v=summary[name],count=i?78:32;
+   return (i?'Four staggered requests':'One request')+' · '+count+' tokens / '+v.wall_ms.toFixed(3)+' ms × 1,000 = '+v.end_to_end_tps.toFixed(2)+' tok/s. '
+ }).join('')+'Each case uses two warmups and the median elapsed time of five measured passes.';
+ draw(0)
+}else{
+ el("readout").textContent="Run python benchmarks/replay_awq.py --output demo.html and open the generated file.";
+}
+</script></html>

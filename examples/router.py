@@ -6,7 +6,7 @@ from pathlib import Path
 from tokenizers import Tokenizer
 
 from kuda.model import Decoder
-from kuda.routing import route
+from kuda.routing import Qwen35Router, route
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
@@ -25,9 +25,22 @@ if __name__ == "__main__":
     parser.add_argument(
         "--semantic", action="store_true", help="Use named labels and three examples"
     )
-    args = parser.parse_args()
+    parser.add_argument(
+        "--qwen35",
+        action="store_true",
+        help="Dense Qwen3.5 GGUF with named labels and cached examples",
+    )
+    args = parser.parse_intermixed_args()
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
-    session = Decoder.load(args.model, device=args.device).session(512)
+    if args.qwen35:
+        from kuda.qwen35 import Qwen35
+
+        router = Qwen35Router(Qwen35(args.model, device=args.device), tokenizer, graph_tokens=32)
+    else:
+        session = Decoder.load(args.model, device=args.device).session(512)
     for request in args.requests:
-        label, scores = route(session, tokenizer, request, semantic=args.semantic)
+        if args.qwen35:
+            label, scores = router(request)
+        else:
+            label, scores = route(session, tokenizer, request, semantic=args.semantic)
         print(label, request, [round(s, 4) for s in scores])

@@ -28,8 +28,8 @@ KD float2 q4_affine(const void* table,Size index,int g) {
 
 template<int F> KD void decode16(const Byte* __restrict__ data, const void* __restrict__ table,
                                  Size row, int k, int g, H16& result) {
-    constexpr int Bits = (F==41 || F==42 || F==44) ? 4 : (F==61 || F==62) ? 6 : F;
-    constexpr unsigned center = (F==41 || F==42 || F==44) ? 0 : 1u << (Bits-1);
+    constexpr int Bits = (F==41 || F==42 || F==44) ? 4 : F==52 ? 5 : (F==61 || F==62) ? 6 : F;
+    constexpr unsigned center = (F==41 || F==42 || F==44 || F==52) ? 0 : 1u << (Bits-1);
     constexpr unsigned base = 0x64006400u;
     const Byte *p = data + row*(Size(k)*Bits/8);
     const Size index = row*(k/16)+g;
@@ -47,7 +47,7 @@ template<int F> KD void decode16(const Byte* __restrict__ data, const void* __re
     }
     H2 scale;
     float a=0.f,b=0.f;
-    if constexpr (F==42) {
+    if constexpr (F==42 || F==52) {
         float2 pair=q4_affine(table,index,g);
         a=pair.x; b=pair.y;
     } else if constexpr (F==62) {

@@ -1,0 +1,148 @@
+{
+  "schema": 1,
+  "platform": "WSL2 Ubuntu 24.04 x86-64",
+  "driver": "560.94",
+  "context_sha256": "2ffd4a2dcd75d93810eca125063f7635af5bff3b978b3a78d0cc6fd8a760ef38",
+  "local_image": "sha256:dee20362223c451d1ce3e453e484681fbd9d7828b64dcbd099be9a6adae668a1",
+  "test_modules": [
+    "attention",
+    "bf16",
+    "compact",
+    "decode_fusion",
+    "decoder",
+    "flash_apis",
+    "fusion",
+    "gguf",
+    "int4",
+    "local_attention",
+    "nn",
+    "paged",
+    "quant",
+    "qwen35",
+    "scaled",
+    "sdpa",
+    "speech"
+  ],
+  "parallel": [
+    "check",
+    "tests"
+  ],
+  "sequential": [
+    "smoke",
+    "route",
+    "ask"
+  ],
+  "cards": [
+    {
+      "name": "NVIDIA TITAN V",
+      "sm": 70,
+      "visible_cuda_devices": 1,
+      "uuid_matches": true,
+      "torch": "2.16.0+ku129.multi.kv135",
+      "cuda": "12.9",
+      "numerics": "passed",
+      "linear": [
+        "W4A16",
+        "W5A16",
+        "W6A16",
+        "W8A16"
+      ],
+      "attention": [
+        "torch.bfloat16",
+        "torch.float16"
+      ],
+      "model": "Qwen3.5-9B-Q4_K_M.gguf",
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "smoke": [
+        "Paris",
+        "42",
+        "Paris"
+      ],
+      "peak_torch_mib": 5510,
+      "passed": 473,
+      "skipped": 0
+    },
+    {
+      "name": "NVIDIA GeForce RTX 2080",
+      "sm": 75,
+      "visible_cuda_devices": 1,
+      "uuid_matches": true,
+      "torch": "2.16.0+ku129.multi.kv135",
+      "cuda": "12.9",
+      "numerics": "passed",
+      "linear": [
+        "W4A16",
+        "W5A16",
+        "W6A16",
+        "W8A16"
+      ],
+      "attention": [
+        "torch.bfloat16",
+        "torch.float16"
+      ],
+      "model": "Qwen3.5-9B-Q4_K_M.gguf",
+      "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+      "smoke": [
+        "Paris",
+        "42",
+        "Paris"
+      ],
+      "peak_torch_mib": 5510,
+      "passed": 473,
+      "skipped": 0
+    }
+  ],
+  "route": {
+    "name": "NVIDIA TITAN V",
+    "sm": 70,
+    "visible_cuda_devices": 1,
+    "uuid_matches": true,
+    "torch": "2.16.0+ku129.multi.kv135",
+    "cuda": "12.9",
+    "model": "Qwen3.5-0.8B-Q4_0.gguf",
+    "sha256": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
+    "lines": [
+      "我在安装后登录不了，界面黑屏了。",
+      "想给50个员工购买许可证，能否报价？",
+      "付款重复，帮我核实一下。"
+    ],
+    "results": [
+      {
+        "label": "TECH",
+        "scores": [
+          0.04114175960421562,
+          0.9511279463768005,
+          0.007730307523161173
+        ]
+      },
+      {
+        "label": "SALES",
+        "scores": [
+          0.02546537294983864,
+          0.003905241610482335,
+          0.9706293940544128
+        ]
+      },
+      {
+        "label": "BILLING",
+        "scores": [
+          0.9927003979682922,
+          0.002702504163607955,
+          0.004597114864736795
+        ]
+      }
+    ]
+  },
+  "ask": {
+    "name": "NVIDIA GeForce RTX 2080",
+    "sm": 75,
+    "visible_cuda_devices": 1,
+    "uuid_matches": true,
+    "torch": "2.16.0+ku129.multi.kv135",
+    "cuda": "12.9",
+    "model": "Qwen3.5-0.8B-Q4_0.gguf",
+    "sha256": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
+    "prompt": "What is the capital of France? Only give the name.",
+    "answer": "Paris"
+  }
+}

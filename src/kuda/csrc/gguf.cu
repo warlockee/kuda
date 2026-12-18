@@ -9,16 +9,16 @@ KD float fp16_le(const Byte *p) {
 
 template<int F>
 KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
-    constexpr int bits=(F==41 || F==42) ? 4 : (F==61 || F==62) ? 6 : F;
+    constexpr int bits=(F==41 || F==42) ? 4 : F==52 ? 5 : (F==61 || F==62) ? 6 : F;
     constexpr int elems=F>=40 ? 256 : 32;
-    constexpr int bytes=(F==41 || F==42) ? 144 : (F==61 || F==62) ? 210 : F==4 ? 18 : F==5 ? 22 : 34;
+    constexpr int bytes=(F==41 || F==42) ? 144 : F==52 ? 176 : (F==61 || F==62) ? 210 : F==4 ? 18 : F==5 ? 22 : 34;
     Size idx=Size(blockIdx.x)*blockDim.x+threadIdx.x;
     if(idx>=Size(n)*(k/16)) return;
     int row=idx/(k/16),group=idx%(k/16);
     int start=idx%(elems/16)*16;
     const Byte *p=raw+(idx/(elems/16))*bytes;
     Byte *r=dst+Size(row)*(Size(k)*bits/8);
-    if constexpr(F==42) {
+    if constexpr(F==42 || F==52) {
         if(!start){
             uint4 x=make_uint4(0,0,0,0);
             x.x=unsigned(p[0])|(unsigned(p[1])<<8)|(unsigned(p[2])<<16)|(unsigned(p[3])<<24);
@@ -60,6 +60,11 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
         unsigned q;
         if constexpr (F==41 || F==42) {
             q=(p[16+32*(j/64)+j%32]>>((j/32%2)*4))&15u;
+        } else if constexpr (F==52) {
+            // Q5_K shares Q4_K's affine header. Byte j%32 contains one
+            // high bit from each of the eight groups of 32 values.
+            unsigned lo=(p[48+32*(j/64)+j%32]>>((j/32%2)*4))&15u;
+            q=lo|(((p[16+j%32]>>(j/32))&1u)<<4);
         } else if constexpr (F==61 || F==62) {
             unsigned ql=(p[(j/128)*64+j%64]>>((j/64%2)*4))&15u;
             unsigned qh=(p[128+(j/128)*32+j%32]>>((j/32%4)*2))&3u;
@@ -90,6 +95,7 @@ KD void convert_block(const Byte *raw,Byte *dst,void *meta,int n,int k) {
 }
 #define CONVERT(F) ENTRY void gguf_##F(const Byte *src,Byte *dst,void *meta,int n,int k) {convert_block<F>(src,dst,meta,n,k);}
 CONVERT(42)
+CONVERT(52)
 CONVERT(62)
 CONVERT(41)
 CONVERT(61)

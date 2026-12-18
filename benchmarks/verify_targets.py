@@ -13,9 +13,26 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "results/targets"
+CURRENT = DATA / "qwen35"
+# Complete canonical manifests from 6db76f9. An older vLLM or Qwen3-8B
+# capture only certifies that release. Never relabel it with new cubin hashes.
+ARCHIVED = {
+    "kvcc": "70d14fae2528bc557ded2b12220c01dcc1e00a3b1b65098150fb195eff291133",
+    "nvcc": "d18e229cdbaea71eb890002a7c0f0d2a15aabc4277e19b992945350d8716e756",
+}
 SRC = ROOT.parent / "src/kuda/csrc"
 ARCHS = (70, 75, 80, 86, 87, 89)
-COUNTS = {"bf16": 11, "fusion": 21, "gguf": 7, "prefill": 37, "quant": 83, "speech": 2}
+COUNTS = {
+    "bf16": 11,
+    "fusion": 21,
+    "gguf": 8,
+    "hybrid": 5,
+    "hybrid_split": 2,
+    "hybrid_mm": 4,
+    "prefill": 41,
+    "quant": 89,
+    "speech": 2,
+}
 PIN = "27e20e8715c941909a0fabc8d9efb408936a04b1"
 
 
@@ -30,6 +47,11 @@ def sha(value):
 
 def read(path):
     return json.loads(path.read_text(encoding="utf-8"))
+
+
+def archived(images):
+    data = json.dumps(images, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(data).hexdigest() == ARCHIVED.get(images.get("compiler"))
 
 
 def fingerprints():
@@ -68,7 +90,9 @@ def verify_images(directory):
             else:
                 expected = {"f16": [f"HMMA.884.F32.F32.STEP{i}" for i in range(4)]}
             require(record["opcodes"] == expected, f"Tensor instructions {sm}")
-    print("Both compilers match the current CUDA sources, 7 modules on each of 6 targets")
+    print(
+        f"Both compilers match the current CUDA sources, {len(sources)} modules on each of {len(ARCHS)} targets"
+    )
 
 
 def verify_flash_run(row, ref, directory):
@@ -108,7 +132,7 @@ def verify_flash_run(row, ref, directory):
                 )
 
 
-def verify_flash(directory):
+def verify_flash(directory, *, current=False):
     """Check the recorded three-device matrix without importing torch."""
     folder = directory / "flash-replay"
     ref = read(folder / "reference.json")
@@ -121,7 +145,12 @@ def verify_flash(directory):
         "Flash reference environment",
     )
     checked = {"reference.json"}
-    for mode, sm in (("official", 89), ("hybrid", 70), ("hybrid", 75), ("hybrid", 89)):
+    # The 4090 used both PyTorch builds in the historical comparison. The
+    # new release sweep uses the official wheel as the independent reference.
+    variants = [("official", 89), ("hybrid", 70), ("hybrid", 75)]
+    if not current:
+        variants.append(("hybrid", 89))
+    for mode, sm in variants:
         for compiler in ("kvcc", "nvcc"):
             file = f"{compiler}-{sm}-{mode}.json"
             row = read(folder / file)
@@ -294,10 +323,17 @@ if __name__ == "__main__":
     mode.add_argument("--images-only", action="store_true")
     mode.add_argument("--wheels", type=Path, help="Check the exact archived pair on disk")
     args = parser.parse_args()
-    verify_images(args.directory)
+    is_release = (args.directory / "qwen35").is_dir()
+    if is_release:
+        for name in ARCHIVED:
+            require(archived(read(args.directory / f"{name}.json")), "Altered 6db76f9 manifest")
+    images = args.directory / "qwen35" if is_release else args.directory
+    verify_images(images)
     if not args.images_only:
         build = verify_torch(args.directory / "torch.json")
         if (args.directory / "flash-replay").is_dir():
             verify_flash(args.directory)
+        if is_release:
+            verify_flash(images, current=True)
         if args.wheels:
             verify_wheels(args.wheels, build)

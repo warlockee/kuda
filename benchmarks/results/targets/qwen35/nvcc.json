@@ -1,0 +1,334 @@
+{
+  "evidence": "offline cubin inspection",
+  "compiler": "nvcc",
+  "version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Tue_May_27_02:21:03_PDT_2025\nCuda compilation tools, release 12.9, V12.9.86\nBuild cuda_12.9.r12.9/compiler.36037853_0",
+  "sources": {
+    "attention": "cae86938c5c941d3",
+    "bf16": "59d00ec286ab747d",
+    "fusion": "01631fad2041cb37",
+    "gguf": "c87f0c6c624c9939",
+    "hybrid": "286d4f32a90aed22",
+    "hybrid_mm": "204d818d94c52381",
+    "hybrid_split": "53d7b5e09e6c6383",
+    "prefill": "b11e033e80d3135f",
+    "quant": "74e828db5e4dc7a0",
+    "speech": "706dd2f3dfa24c5c"
+  },
+  "targets": {
+    "sm_70": {
+      "modules": {
+        "attention": {
+          "entries": 106,
+          "sha256": "e4189b68220411218864415ebae6f2b6f0470329accaaa89998cdc4778097dbb"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "1348a39fb835084d35c8f8c0edac5b780c5fcff059edd6b0a97131dd76d48c30"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "0c0e31e3b98630c2dc4e97e7bcd93bdb43ecdd9e92f4fa81ab8f9fee703813be"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "8ae7eb93637ae279fe053363ec2251afe448d1ae02f0c370f782716b50bf8b0d"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "6b49b0f0cd40ebb0f1ccbebab59fe466ce0e9c80c1c780f6011218ea9fc9069d"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "8928e2fbbc52f9bb33c3dfca6b8683f70fd0116e720368020bf06d35e0c29366"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "dcb604e52de2093a723882daa1c2ad2295a4d6555526a1b37eb634a3ac3f9923"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "b906e571d00ccd03b3a4a2000338a8977a0c45a6ecc27184444f27ef98f5d264"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "9666101179fb82e8281d556858af5c90b8683929f294f953de2b927c9795ee21"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "ad00d3831ccb5f3941eb91d9ee40686db563fa5d9e8ba95b16d44775a4a7e55d"
+        }
+      },
+      "checked_forward_kernels": 20,
+      "opcodes": {
+        "f16": [
+          "HMMA.884.F32.F32.STEP0",
+          "HMMA.884.F32.F32.STEP1",
+          "HMMA.884.F32.F32.STEP2",
+          "HMMA.884.F32.F32.STEP3"
+        ]
+      }
+    },
+    "sm_75": {
+      "modules": {
+        "attention": {
+          "entries": 106,
+          "sha256": "b7d29e8e60e890224eaff7cc74032a675ccf34e31b932609620c6a5caace0871"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "23d61db0249a9ebec93f459b5d39f7c3079acbe296d218f62f49571336061d08"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "ac1b735ebd529411560e3c8a4a8e6b4f2386e9c533e9bd365b0a56eee67507cf"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "64bb7772fb43abed982578cc27b82f2584526c1a3fdfca4ef2cd300e696adc63"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "71b31bb76230c419237b95be3d12487189ddc74a490bfe10d3ddeae006ca6f9a"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "49cce64a9e564c11ffdde86b3d213c7d48fd3df1e30cee9ab4f16e587df1ac7d"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "abe5e6e475362277a4d6b48e26e27fdf3401d3236f3a7ea46841275f01563944"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "d606575c8fca3b228c0086e318714d76b29b800e61a5ac62af75ede566614810"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "bd8be742a6b6eca005b8df4ca6153cea1138581c1597e96055ffcf380f2b0f3f"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "19414ed667ddb1c9e262a381a990b051695d8edb3229451b12f108f1c160aae8"
+        }
+      },
+      "checked_forward_kernels": 20,
+      "opcodes": {
+        "f16": [
+          "HMMA.1688.F32"
+        ]
+      }
+    },
+    "sm_80": {
+      "modules": {
+        "attention": {
+          "entries": 141,
+          "sha256": "5b46444680d59801e6332758ccb6de63fbc42faa246d1aab73acdd653baba264"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "8a21633d6d74c0f4f08f3d212323f4fca398c846dafe1f7904098e3c2df92c91"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "436969ec3ac61ef0d5a11de9b3b6a2e6ffaddf4b804f78792f30f5f1ff78ecfc"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "87ffa2f506ec33551af3aff94c09f2c614f366d60a50e7039fdc833c8ddaa7db"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "745e91fcc1e63f1a427c0c3d4adb78a795a5d471c0df5f92f06c7119c3ec17b8"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "199f274f06eb9ecfee1354e9953db98c1160c9f95cf2dc7e5f46e2ee37c1b6d3"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "5ed696c0a55b36297f0b0eaa79222bc75da544df8fc855011ab30b8d04ccf0c3"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "25cde1e62ee5beb14ce453c5f8ffc097a18725204dad78d04c7530b07e6d59a3"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "ce44a72dc2f372b4e00ec8e63bafef5615f5dac715a7f988d6d4fb379ee95f65"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "76d1d4df02c94d33685958c74ca269b2c234c8ed61425aa4043fb763b5a2c2ff"
+        }
+      },
+      "checked_forward_kernels": 40,
+      "opcodes": {
+        "f16": [
+          "HMMA.16816.F32"
+        ],
+        "bf16": [
+          "HMMA.16816.F32.BF16"
+        ]
+      }
+    },
+    "sm_86": {
+      "modules": {
+        "attention": {
+          "entries": 141,
+          "sha256": "54da49b1d007e7be83266172ed2e79753d3527d4943bbc0fa2a194e77f2787b6"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "143c07d62309dd7d036be3a2b38c341251e7959727b65d5c91f48a6691f3c02b"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "b5502e5f088e1acf36bb1ab85667a66f36931d50a36906896b9e249e94cae71d"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "74bde90ec356c2a375d7f85c852fd6f84d0629f6fd4f05bafe93ba8283cf5f10"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "b492eb4df2ce9c2681540c915f5ae5b40e7429c1f12795d573d55d3d00f6adef"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "a51875514026a83b0ef60e839d5cf68bdd4bd75cec990fb27542230c0c0b27f7"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "185c077eb0f1c65a910d124d5d1e470fd59bb96bdcf1d939bf3080c13054ec6d"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "78c861b4dbde419038a87b929930b383f206eaf35253e3c2c9e9650b77c16ce4"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "17c1d9c54f8eb1111af1c985f5268d202e2478c17f66ec5939bd6bc2f51f5218"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "9bdbaeb26b53af44c89d8223d971de235daefcdb52c92383f7e478a055a2209a"
+        }
+      },
+      "checked_forward_kernels": 40,
+      "opcodes": {
+        "f16": [
+          "HMMA.16816.F32"
+        ],
+        "bf16": [
+          "HMMA.16816.F32.BF16"
+        ]
+      }
+    },
+    "sm_87": {
+      "modules": {
+        "attention": {
+          "entries": 141,
+          "sha256": "8a35fc47e5ecb715633cbdb5516f06721eec247e37685cb61e475ee82f75f4ef"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "7d62672f311a18a74266256a9d0fdb0a3d77298d0c1f2704bce0d0f8aecf83fb"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "73a3ce69ae4b0bdf50760c01c8404172a98af09d66eecbc8bf106f05b55b9dcc"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "08c810c85431a23fd783ff8d6868938ba6e2294d4a959acb2f0053022093c301"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "670e26cc6465244dfd7f409eed91f4eb6f2303ba20a938f01ce72e6c5edca6c5"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "bb34903af3aa356ecf5f5ff8a76323cee3eede3bba0bc11c6ca689e8f3681b60"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "d030afb5bda38cfa9b2d0d95071a53e9a514a59bf8088fe827cfb37732b5f2a1"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "61e1e8f2af5e30fd974665c3e80736e6bb68374d8326e15bd50e07dcecced372"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "8319dff3d3f114af1ec7b44d70625e83ac06cca8948a80647c13829b4e896a38"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "228eca2216b5ffc332cc01ce4c5beb03506734b22c98dbf6ca3b1e3aeb9cb293"
+        }
+      },
+      "checked_forward_kernels": 40,
+      "opcodes": {
+        "f16": [
+          "HMMA.16816.F32"
+        ],
+        "bf16": [
+          "HMMA.16816.F32.BF16"
+        ]
+      }
+    },
+    "sm_89": {
+      "modules": {
+        "attention": {
+          "entries": 141,
+          "sha256": "4ac7eb8ae6a6227b05a5af8802036ee12ffc4d664426f6ffa0cae5e3615dd520"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "4d539f4035d01504a6f76b1e73767aed1905f08c28d1aa3e24f2230eacd38ce8"
+        },
+        "fusion": {
+          "entries": 21,
+          "sha256": "c07c1c25662d18ba1eb75a86d011b6b36fe7c37f02e20fff8e8f9bac16a82b30"
+        },
+        "gguf": {
+          "entries": 8,
+          "sha256": "0d08ef2594bc41e4a3f0147d950a768edd1e8ce9fc64220f3a60b3e06a2e12b8"
+        },
+        "hybrid": {
+          "entries": 5,
+          "sha256": "1b4b8166b9d3bbb5a219ed27945fd0b5c8b121c72d6b17dc592a42d3be23b24b"
+        },
+        "hybrid_mm": {
+          "entries": 4,
+          "sha256": "e98fbfcbbbc6113fe70a755e36cd374e40885c82a46667734d79846ab43af064"
+        },
+        "hybrid_split": {
+          "entries": 2,
+          "sha256": "73c8140abf1e4bd50ba13b4b93b383500661369fce160b16a4c2c671c90487cc"
+        },
+        "prefill": {
+          "entries": 41,
+          "sha256": "7f3494271f468c730ce3d8a51fae113f3f06763d28b27cdb070a3b7c4583c3c0"
+        },
+        "quant": {
+          "entries": 89,
+          "sha256": "b46ebea725f3b8b3d068b893c79b83204ecf9ea713b6456184c89364b6b8b24f"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "040c3014a2df94d569156401200be659a47c43815d38f46cd5eccd46591ced03"
+        }
+      },
+      "checked_forward_kernels": 40,
+      "opcodes": {
+        "f16": [
+          "HMMA.16816.F32"
+        ],
+        "bf16": [
+          "HMMA.16816.F32.BF16"
+        ]
+      }
+    }
+  }
+}

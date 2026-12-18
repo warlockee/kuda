@@ -2,9 +2,25 @@
 
 [Installation](build.md) · [Supported operators](operators.md) · [Model sources](sources.md) · [Measurement protocol](../benchmarks/README.md)
 
+## Independent Qwen3.5 prompts
+
+Use the dense text decoder with the two [pinned pairs](sources.md#checkpoints). The download command checks the size and SHA-256 of both files and refuses to replace an existing incorrect file. With `--offline` it performs only the local checks.
+
+```bash
+python examples/qwen35_inputs.py 0.8B
+q=models/Qwen3.5-0.8B-GGUF
+python -m kuda.qwen35 "$q/Qwen3.5-0.8B-Q4_0.gguf" --tokenizer "$q/tokenizer.json" --router
+python examples/qwen35_inputs.py 9B
+q=models/Qwen3.5-9B-GGUF
+python -m kuda.qwen35 "$q/Qwen3.5-9B-Q4_K_M.gguf" --tokenizer "$q/tokenizer.json" \
+  --interactive --adaptive --max-new-tokens 256
+```
+
+Enter one independent prompt per line and use `/quit` to exit. The model stays resident. The generation prompt is plain text with thinking disabled. The router keeps three fixed examples and independently evaluates a billing, technical support or sales ticket. Its three scores are a restricted softmax. Evaluate decisions on your own examples before using them. For a single prompt use `--prompt TEXT` instead of `--interactive`. See [the routing comparison](../benchmarks/QWEN35.md) and the [local pilot](../deploy/README.md#evaluate-a-routing-target).
+
 ## Inputs and formats
 
-Run the following commands inside the checkout, in an environment with the `models`, `gguf` and `media` extras. Only `examples/fetch_inputs.py` downloads inputs. It requests pinned files with no remote model code. It stores weights under `models/` and sample media under `data/`. Use `--root` to select another working directory for data.
+Run the following commands inside the checkout, in an environment with the `models`, `gguf` and `media` extras. The explicit download steps are `examples/fetch_inputs.py` and `examples/qwen35_inputs.py`. It requests pinned files with no remote model code. It stores weights under `models/` and sample media under `data/`. Use `--root` to select another working directory for data.
 
 | Name | Payload |
 | --- | --- |
@@ -16,7 +32,7 @@ Run the following commands inside the checkout, in an environment with the `mode
 | `asr`, `tts`, `vision` | Whisper small, MMS-TTS English, ViT base patch16 at 224 pixels |
 | `samples` | Two short speech samples and a COCO image. Each file is checked against a SHA-256 digest. |
 
-Use trusted local files and the tokenizer matched to the checkpoint. The loader supports GGUF tensor types F32, F16, BF16, Q4_0, Q4_K, Q5_0, Q6_K and Q8_0. A GGUF name such as `Q4_K_M` describes a mixture of tensor formats. For instance, the [official 0.5B file](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf) contains 133 Q5_0 tensors. Q5_K is a separate format and unsupported. Some quantization presets and architectures require operators this implementation does not provide. The GGUF path repacks each matrix on the GPU and preserves the original quantization levels. The safetensors path can load FP16 projections or apply the project's native symmetric quantizer with `bits=4`, `5`, `6` or `8`. This last choice changes model weights. Do not compare it with a different GGUF quantizer as if they used identical weights.
+Use trusted local files and the tokenizer matched to the checkpoint. The loader supports GGUF tensor types F32, F16, BF16, Q4_0, Q4_K, Q5_0, Q5_K, Q6_K and Q8_0. A GGUF name such as `Q4_K_M` describes a mixture of tensor formats. For instance, the [official 0.5B file](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct-GGUF/blob/9217f5db79a29953eb74d5343926648285ec7e67/qwen2.5-0.5b-instruct-q4_k_m.gguf) contains 133 Q5_0 tensors. Q5_K uses a separate compact format with 256-value groups. The [dense Qwen3.5 decoder](../benchmarks/QWEN35.md) uses it in the pinned 9B file. Some quantization presets and architectures require operators this implementation does not provide. The GGUF path repacks each matrix on the GPU and preserves the original quantization levels. The safetensors path can load FP16 projections or apply the project's native symmetric quantizer with `bits=4`, `5`, `6` or `8`. This last choice changes model weights. Do not compare it with a different GGUF quantizer as if they used identical weights.
 
 For GGUF input, KUDA's [model-only reader](../src/kuda/_index.py) skips the flat token, merge, score and type arrays used by the embedded tokenizer. This avoids allocating hundreds of thousands of Python objects when a separate tokenizer is already in use. All tensor offsets, types and shapes still come from gguf-py. To read those tokenizer arrays directly use `gguf.GGUFReader`. Use the pinned gguf-py release, as the adapter calls a version-specific metadata reader.
 

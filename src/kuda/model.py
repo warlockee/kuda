@@ -383,7 +383,10 @@ class Decoder:
             if len(qkv) == 3 and all(isinstance(t, PackedWeight) for t in qkv):
                 a, b, c = [t.format for t in qkv]
                 can_fuse = (
-                    a == b and (a == c or (a, c) in ((41, 61), (42, 62), (5, 8))) and width < 8192
+                    a == b
+                    and a != 52  # Q5_K has no fused QKV specialization
+                    and (a == c or (a, c) in ((41, 61), (42, 62), (5, 8)))
+                    and width < 8192
                 )
             gate, up = mat("ffn_gate"), mat("ffn_up")
             if any(_weight_shape(w) != (cfg.intermediate, width) for w in (gate, up)):

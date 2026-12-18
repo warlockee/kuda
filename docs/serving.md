@@ -23,6 +23,22 @@ The [upstream GGUF loader](https://docs.vllm.ai/en/v0.35.0/features/quantization
 
 Fetch `qwen05b qwen05q4` with [fetch_inputs.py](../examples/fetch_inputs.py). For the BF16 check use `VLLM_PLUGINS=kuda python integration/check_prefix.py models/Qwen2.5-0.5B-Instruct --dtype bfloat16 --memory 0.43`. For the GGUF check use `VLLM_PLUGINS=kuda,gguf python integration/check_server.py models/Qwen2.5-0.5B-Instruct-GGUF/qwen2.5-0.5b-instruct-q4_k_m.gguf --tokenizer models/Qwen2.5-0.5B-Instruct --prefix-cache --memory 0.43`. The original file works directly. The [paired checks](../benchmarks/ada_serving.py) validate KUDA worker traces, cold and cached token IDs and concurrent streaming.
 
+## Replay the TITAN V AWQ check
+
+Use an isolated environment with the official vLLM 0.19.1 wheel, torch 2.10.0+cu128 and the installed KUDA plugin as described below. Build the sm_70 modules in this environment first. Obtain the checkpoint once, then use the local engine offline. This experiment starts no server.
+
+```bash
+python examples/fetch_inputs.py qwen7awq
+mkdir -p local
+CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq.json --answer
+```
+
+The [launcher](../benchmarks/awq_demo.py) verifies five files by SHA-256 and runs two independent Python processes. The first disables general plugins and lets vLLM read `awq` from the model. Only the specific AWQ rejection for minimum capability 75 versus actual 70 counts. The second enables `VLLM_PLUGINS=kuda`, the KUDA opt-in flags, `attention_backend="CUSTOM"` and `quantization="kuda_awq"`. No preload or capability override is used. Both use FP16, a 256-token context, the same inputs and a decode graph configuration. `--answer` adds an untimed, streamed sample after both timing cases.
+
+Two recorded runs produced **88.37–89.52 tok/s** for one 32-token request and **141.55–141.84 tok/s** aggregate for four staggered requests totaling 78 tokens. Each rate divides output count by the median elapsed time of five trials after two warmups. The timer includes prompt processing. Engine initialization, tokenization and HTTP are outside it. Run `python benchmarks/verify_hybrid.py --suites serving` on a CPU to check the [raw records](../benchmarks/results/targets/qwen35/inference/serving).
+
+This demonstrates one capability check in a pinned version. Other stacks already serve AWQ on Volta. In the [1Cat comparison](../benchmarks/SERVING.md), its original four-request path was faster. The [Qwen3.5 text decoder](../benchmarks/QWEN35.md) uses a separate GGUF path.
+
 ## Try a local model
 
 Start at the repository root with GCC and a CUDA 12.9 toolkit on `PATH`. See [build instructions](build.md) for the compiler options. Use a supported GPU index in `CUDA_VISIBLE_DEVICES`. The model fetch step connects to Hugging Face. Existing local checkpoints work offline.

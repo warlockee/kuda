@@ -18,6 +18,8 @@ def __getattr__(name):
         "sdpa": ["backend_for", "sdpa_kernel", "scaled_dot_product_attention"],
         "nn": ["PackedLinear", "bf16_kernel"],
         "model": ["Decoder", "Session"],
+        "qwen35": ["Qwen35"],
+        "routing": ["Qwen35Router"],
         "speculative": ["speculative_generate"],
         "speech": ["VitsSession", "wave_gate", "duration_inverse"],
         "whisper": ["WhisperSession"],

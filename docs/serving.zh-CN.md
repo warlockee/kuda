@@ -24,6 +24,22 @@ KUDA 提供常用的 FlashAttention 2 和 3 Python 调用，包括稠密、变�
 - 在 TITAN V 和 RTX 2080 上，显式注意力接口直接读取 BF16 存储，在寄存器中展开为 FP32 计算，无须复制整份 KV 缓存。vLLM 插件在这两种架构上仍要求 FP16。vLLM 传入的滑动窗口长度包含当前 token，插件还支持 `logits_soft_cap`。
 - [回归测试](../tests/test_local_attention.py)覆盖跨页、已释放的前缀页、变长请求、图重放和超出 FP16 范围的输入。
 
+## 复现 TITAN V 的 AWQ 实验
+
+先在独立环境按下文安装官方 vLLM 0.19.1、PyTorch 2.10.0+cu128 与 KUDA 插件并编译 sm_70 内核。以下命令先获取权重，再用本地引擎验证，无需开放服务端口。
+
+```bash
+python examples/fetch_inputs.py qwen7awq
+mkdir -p local
+CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq.json --answer
+```
+
+[启动器](../benchmarks/awq_demo.py)先校验五个文件的 SHA-256，再从同一 Python 环境启动两个独立进程。第一个禁用通用插件，按模型配置选择 AWQ。它必须报告最低要求 75、当前能力 70，其他错误均判为失败。第二个显式启用 `VLLM_PLUGINS=kuda`、KUDA 开关、`attention_backend="CUSTOM"` 和 `quantization="kuda_awq"`。整个过程不预加载动态库或更改设备能力。两组都配置 FP16、256 个 token 的上下文和解码图。`--answer` 在计时后额外输出一个实时回答。
+
+两次独立实测中，单请求生成 32 个 token 的端到端吞吐为 **88.37–89.52 tok/s**。四个交错请求共生成 78 个 token，合计 **141.55–141.84 tok/s**。每组预热两次，输出数量除以五次计时的中位数。计时包含预填充，排除加载、分词和 HTTP。运行 `python benchmarks/verify_hybrid.py --suites serving` 可在 CPU 上核验[原始记录](../benchmarks/results/targets/qwen35/inference/serving)。
+
+这只证明特定版本的一条路径。[1Cat 的四请求 AWQ 实验](../benchmarks/SERVING.md)中，其原有路径更快。[Qwen3.5 文本解码器](../benchmarks/QWEN35.md)走另一条 GGUF 路径。
+
 ## 启动本地服务
 
 在仓库根目录使用 Linux x86-64、Python 3.12、GCC 和 CUDA 12.9 开发工具。为 vLLM 单独创建环境，避免与独立推理、语音和图像示例的 Transformers 4 依赖冲突。选择对应的 GPU 序号。下载脚本会联网获取固定版本的模型，已有本地权重可以跳过。
@@ -57,7 +73,7 @@ curl -sS --noproxy '*' http://127.0.0.1:8000/v1/chat/completions \
 
 4090 实测环境为 Python 3.12、PyTorch 2.14.0+cu130、vLLM 0.35.0、Transformers 5.25.1 和 gguf 0.19.0。请在独立环境用 `python -m pip install --no-deps .` 安装 KUDA 并选择 `sm_89` 缓存。[上游 GGUF 支持](https://docs.vllm.ai/en/v0.35.0/features/quantization/gguf/)已迁至[独立插件](https://github.com/vllm-project/vllm-gguf-plugin)，本次使用 `vllm-gguf-plugin==0.0.5`。如果通过 `VLLM_PLUGINS` 筛选插件，加载 GGUF 时应同时启用 `kuda,gguf`。原来的 vLLM 0.19.1 和 1Cat 路径仍然使用内置加载器。
 
-用 `python examples/fetch_inputs.py qwen05b qwen05q4` 获取官方小模型和分词器。这个 Q4_K_M 直接使用原文件，内部含有 133 个 Q5_0 张量。KUDA 可将 Q5_0 的 Q、K 与 Q8_0 的 V 合并计算。Q5_K 格式暂未支持。[验证脚本](../benchmarks/ada_serving.py)会比对冷热缓存下的完整 token 序列，并核对四路并发服务中的实际算子。
+用 `python examples/fetch_inputs.py qwen05b qwen05q4` 获取官方小模型和分词器。这个 Q4_K_M 直接使用原文件，内部含有 133 个 Q5_0 张量。KUDA 可将 Q5_0 的 Q、K 与 Q8_0 的 V 合并计算。Q5_K 已在独立的 Qwen3.5 GGUF 解码器上验证，vLLM 此处的实测范围未包含它。[验证脚本](../benchmarks/ada_serving.py)会比对冷热缓存下的完整 token 序列，并核对四路并发服务中的实际算子。
 
 ## 根据实测选择投影
 

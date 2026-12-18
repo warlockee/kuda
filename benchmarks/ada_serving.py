@@ -11,10 +11,10 @@ from pathlib import Path
 
 if __package__:
     from ._records import write_record
-    from .verify_targets import DATA, ROOT, fingerprints, read, require
+    from .verify_targets import DATA, ROOT, archived, fingerprints, read, require
 else:
     from _records import write_record
-    from verify_targets import DATA, ROOT, fingerprints, read, require
+    from verify_targets import DATA, ROOT, archived, fingerprints, read, require
 
 
 GGUF = "qwen2.5-0.5b-instruct-q4_k_m.gguf"
@@ -102,7 +102,7 @@ def verify(row, images):
     modules = images["targets"]["sm_89"]["modules"]
     require(
         row["compiler"] == images["compiler"]
-        and images["sources"] == fingerprints()
+        and (images["sources"] == fingerprints() or archived(images))
         and row["cubin_sha256"] == {k: v["sha256"] for k, v in modules.items()},
         "Image mismatch",
     )

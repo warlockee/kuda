@@ -16,6 +16,8 @@
 
 | Use | Model cards |
 | --- | --- |
+| Qwen3.5-0.8B text | [ggml-org Q4_0](https://huggingface.co/ggml-org/Qwen3.5-0.8B-GGUF/tree/1c0b5292de5ccd62235595d1557c0d70d46c3d9d) and [Qwen tokenizer](https://huggingface.co/Qwen/Qwen3.5-0.8B/tree/2fc06364715b967f1860aea9cf38778875588b17) |
+| Qwen3.5-9B text | [Unsloth Q4_K_M](https://huggingface.co/unsloth/Qwen3.5-9B-GGUF/tree/3885219b6810b007914f3a7950a8d1b469d598a5) and [Qwen tokenizer](https://huggingface.co/Qwen/Qwen3.5-9B/tree/c202236235762e1c871ad0ccb60c8ee5ba337b9a) |
 | Small, full and draft Qwen2.5 | [0.5B Instruct](https://huggingface.co/Qwen/Qwen2.5-0.5B-Instruct) and [7B Instruct](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct) |
 | Qwen2.5-7B INT4 serving | [AWQ](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-AWQ/tree/b25037543e9394b818fdfca67ab2a00ecc7dd641) and [GPTQ-Int4](https://huggingface.co/Qwen/Qwen2.5-7B-Instruct-GPTQ-Int4/tree/e9c932ac1893a49ae0fc497ad6e1e86e2e39af20) |
 | Qwen3 | [0.6B](https://huggingface.co/Qwen/Qwen3-0.6B), [8B tokenizer](https://huggingface.co/Qwen/Qwen3-8B) and [official 8B GGUF](https://huggingface.co/Qwen/Qwen3-8B-GGUF) |

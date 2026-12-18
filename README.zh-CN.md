@@ -10,10 +10,18 @@
 
 **Kepler 请看[独立推理指南](docs/kepler.zh-CN.md)。** 可以独立推理，也可使用 [vLLM CPU 引擎](docs/kepler-vllm.zh-CN.md)调度，显卡缓存由 KUDA 管理。已检查 sm_30、sm_32、sm_35、sm_37 的六份原生二进制，标量实现通过 NumPy 对照。同一批 PTX 在两张较新的卡上重新汇编后通过 [180 次 GPU 检查](benchmarks/results/targets/kepler-replay.json)。TITAN V 上的 [HTTP 回放](docs/kepler-vllm.zh-CN.md#http-验证)与直接解码的 420 个 token 全部一致。尚无 Kepler 真机验证。下文的 CUDA 12.9 安装与功能说明适用于 Volta、Turing、Ampere 和 Ada。
 
+## 先看两个 TITAN V 实验
+
+* **兼容性。** 官方 vLLM 0.19.1 的默认 AWQ 路径拒绝 sm_70。[显式启用 KUDA 插件](docs/serving.zh-CN.md)后，同一份 Qwen2.5-7B AWQ 权重可以完成推理。两轮独立实测中，单次生成 32 个 token，端到端吞吐为 88.37–89.52 tok/s，含预填充。启动失败无法计算加速倍数。
+* **分流延迟。** [独立编译的 llama.cpp 也能在 TITAN V 上运行 Qwen3.5-9B](benchmarks/QWEN35.md)。在 24 个中英文合成工单上，两边复用同一前缀，均答对 24 条。llama.cpp 的合并 P95 为 44.84 ms。KUDA 只恢复前缀时为 62.90 ms，加上计算图回放和三个候选词的投影后为 29.72 ms。计时不含分词、加载和网络。
+
+`python -m kuda.probe` 仅清点硬件与环境。用[本地评估工具](deploy/README.md#evaluate-a-routing-target)可以先在 CPU 上复核样例报告，再用自己的标注数据比较两种引擎。[Docker 模板](deploy/README.md)使用本地运行库，每个进程选择一张 CUDA 卡。
+
 ## 能力和限制
 
 | 场景 | 已实现 | 适用范围 |
 | --- | --- | --- |
+| [稠密 Qwen3.5](benchmarks/QWEN35.md) | Gated DeltaNet、部分 RoPE、带门控的全注意力、紧凑 Q5_K、可选前缀快照和计算图回放 | 独立 GGUF 文本解码器，支持 0.8B Q4_0 和 9B Q4_K_M。单序列，输入加输出最多 4096 个 token。 |
 | 本地模型和路由 | 直接读取 GGUF、AWQ GEMM 和 GPTQ INT4，Q4、Q5、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
 | [vLLM 服务](docs/serving.zh-CN.md) | V1 插件、分页 KV 缓存、连续批处理、混合请求长度、滑动窗口、logit 软截断、解码图和可选的 KUDA 投影 | 单卡因果解码器。TITAN V 实测 vLLM 0.19.1 和 1Cat-vLLM 1.6.1，RTX 4090 实测 vLLM 0.35.0。 |
 | 低显存注意力 | 在线 softmax、分组查询、局部窗口、分块掩码、软截断及一阶反向传播 | 支持 32、64、80、96、128 维。六个 PyTorch 目标均可使用 FP16 和 BF16 存储。提供部分 FlashAttention 2 和 3 的 Python 接口。 |
@@ -33,6 +41,20 @@ python -m pytest -q tests
 ```
 
 `native` 自动选择当前可见且受支持的 GPU。使用 `--arch ampere` 可交叉编译三个 Ampere 目标，`--arch ada` 生成 sm_89，`--arch all` 包含全部六个目标。默认缓存位于 `~/.cache/kuda-volta/kernels`，可通过 `KUDA_CACHE` 更改。每个 CUDA 上下文按需加载离线生成的机器码，KUDA 推理过程中不会调用编译器。
+
+## 运行 Qwen3.5
+
+下列命令下载指定版本并检查文件长度与 SHA-256。已有本地文件时，在第一条命令后加 `--offline` 可以只做校验。
+
+```bash
+python examples/qwen35_inputs.py 9B
+q=models/Qwen3.5-9B-GGUF
+python -m kuda.qwen35 "$q/Qwen3.5-9B-Q4_K_M.gguf" --tokenizer "$q/tokenizer.json" \
+  --adaptive --prompt '计算 13 + 29。仅输出数字。'
+python examples/router.py "$q/Qwen3.5-9B-Q4_K_M.gguf" --qwen35 --tokenizer "$q/tokenizer.json"
+```
+
+用 `python benchmarks/verify_hybrid.py` 在 CPU 上复核提交的实测记录。[对比与复现说明](benchmarks/QWEN35.md)列出了固定输入、自由生成和分流结果及各自的限制。
 
 ## 在单卡上跑 8B
 

@@ -17,6 +17,7 @@ FORMATS = {
     44: (4, 128, torch.float32, 2),  # affine INT4, 128 original values per group
     61: (6, 16, torch.float32, 1),
     42: (4, 256, torch.uint8, 16),
+    52: (5, 256, torch.uint8, 16),
     62: (6, 256, torch.uint8, 18),
 }
 
@@ -125,7 +126,7 @@ class PackedWeight:
 @torch.no_grad()
 def pack_codes(codes, scales, fmt):
     """Pack prequantized signed integer values. For formats 41 and 44, pass q4_K minus 8."""
-    if fmt not in FORMATS or fmt in (42, 62):
+    if fmt not in FORMATS or fmt in (42, 52, 62):
         raise ValueError("Unknown format")
     bits, _group, dtype, _terms = FORMATS[fmt]
     if codes.ndim != 2 or codes.dtype != torch.int8 or not codes.is_cuda:

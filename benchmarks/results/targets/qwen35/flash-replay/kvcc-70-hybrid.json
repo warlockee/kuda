@@ -1,0 +1,137 @@
+{
+  "device": "NVIDIA TITAN V",
+  "sm": 70,
+  "torch": "2.16.0+ku129.multi.kv135",
+  "cuda": "12.9",
+  "vs_fp64": {
+    "float16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.0010558695550160202,
+        "max_fraction": 0.12728528387277901
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.0011575147606319725,
+        "max_fraction": 0.13242759689260486
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.0022295186917569154,
+        "max_fraction": 0.1383284179766305
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.001943738092068159,
+        "max_fraction": 0.061054046627302266
+      }
+    },
+    "bfloat16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.007785667842739041,
+        "max_fraction": 0.12283949894250591
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.01203178773392461,
+        "max_fraction": 0.2839960625953227
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.01144061225632953,
+        "max_fraction": 0.14748867490529466
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.015533533966975988,
+        "max_fraction": 0.07203835549899995
+      }
+    }
+  },
+  "reference_sha256": "c9695a3f7fd81742b6d471bfe3c0a0382f41ea2827adffd5e1bc6243b95d3da4",
+  "vs_flash": {
+    "float16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.00048828125,
+        "max_fraction": 0.10843634786380395
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.001953125,
+        "max_fraction": 0.10656436487638533
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.00390625,
+        "max_fraction": 0.13167134831460672
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.00390625,
+        "max_fraction": 0.17507002801120447
+      }
+    },
+    "bfloat16": {
+      "output": {
+        "count": 10,
+        "max_abs": 0.015625,
+        "max_fraction": 0.25380710659898476
+      },
+      "dq": {
+        "count": 10,
+        "max_abs": 0.015625,
+        "max_fraction": 0.14018134096874252
+      },
+      "dk": {
+        "count": 10,
+        "max_abs": 0.015625,
+        "max_fraction": 0.23168578993821712
+      },
+      "dv": {
+        "count": 10,
+        "max_abs": 0.03125,
+        "max_fraction": 0.21008403361344538
+      }
+    }
+  },
+  "compiler": "kvcc",
+  "attention_sha256": "8e7e2d67fbafe7a1e79c6358e3b850fe6003fc950b8996f9ca436c8ab75f84f7",
+  "inputs_sha256": "7de50bda6005ede63a0671e95ba9760df07c110211aba59aba9c13c39a30e5b9",
+  "outputs_sha256": "88e66653da3864eec89930c19262eda3b0098766ac8ab6fb0743d3939afdc429",
+  "symbols": [
+    "attn_128",
+    "attn_32",
+    "attn_64",
+    "attn_80",
+    "attn_96",
+    "attn_delta",
+    "attn_dkv_128",
+    "attn_dkv_32",
+    "attn_dkv_64",
+    "attn_dkv_80",
+    "attn_dkv_96",
+    "attn_dq_128",
+    "attn_dq_32",
+    "attn_dq_64",
+    "attn_dq_80",
+    "attn_dq_96",
+    "attn_wide_delta",
+    "attn_wide_local_128",
+    "attn_wide_local_32",
+    "attn_wide_local_64",
+    "attn_wide_local_80",
+    "attn_wide_local_96",
+    "attn_wide_local_dkv_128",
+    "attn_wide_local_dkv_32",
+    "attn_wide_local_dkv_64",
+    "attn_wide_local_dkv_80",
+    "attn_wide_local_dkv_96",
+    "attn_wide_local_dq_128",
+    "attn_wide_local_dq_32",
+    "attn_wide_local_dq_64",
+    "attn_wide_local_dq_80",
+    "attn_wide_local_dq_96"
+  ]
+}

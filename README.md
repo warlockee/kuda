@@ -10,10 +10,18 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 
 **Kepler has a [separate experimental decoder](docs/kepler.md).** It runs standalone or with an optional [vLLM CPU scheduler](docs/kepler-vllm.md) and a private GPU cache. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. On TITAN V, the [HTTP replay](docs/kepler-vllm.md#http-checks) matched all 420 tokens from the standalone decoder. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing, Ampere and Ada.
 
+## Try the two TITAN V experiments
+
+* **One compatibility gap.** On the official vLLM 0.19.1 wheel, the default Qwen2.5-7B AWQ path rejects sm_70. The [explicit KUDA plugin](docs/serving.md#replay-the-titan-v-awq-check) completed the same checkpoint at 88.37–89.52 end-to-end tok/s for a single 32-token request across two runs. The plugin uses custom attention and AWQ projections. A refusal has no speed ratio.
+* **A separate routing comparison.** [Unmodified llama.cpp runs Qwen3.5-9B on this card too](benchmarks/QWEN35.md). On 24 synthetic English and Chinese support tickets, both prefix-reusing routes scored 24/24. Pooled P95 was 44.84 ms for llama.cpp and 29.72 ms for KUDA with CUDA Graph replay and a three-token output head. KUDA with ordinary prefix restoration took 62.90 ms. The measurements exclude tokenization, loading and network time.
+
+Use `python -m kuda.probe` for a small hardware inventory. The [offline pilot](deploy/README.md#evaluate-a-routing-target) can check the recorded data without CUDA, then compare both engines on a local, labeled set. The [Docker template](deploy/README.md) mounts a privately staged runtime and selects one CUDA device per process.
+
 ## What works
 
 | Workload | Implementation | Boundaries |
 | --- | --- | --- |
+| [Dense Qwen3.5](benchmarks/QWEN35.md) | Gated DeltaNet, partial RoPE, gated full attention, compact Q5_K, optional prefix snapshots and graph replay | Separate text-only GGUF decoder for 0.8B Q4_0 and 9B Q4_K_M. One sequence, 4,096 tokens including output. |
 | Local language models | GGUF, AWQ GEMM and GPTQ INT4 checkpoints, fused W4/W5/W6/W8 × FP16 decode, FP16 WMMA prompt processing with FP32 accumulation, GPU KV cache and graph replay | Dense Qwen2/2.5/3 and conventional Llama with compatible RoPE. Equal-length batches of 1–4, greedy generation. No MoE or scaled RoPE. |
 | [vLLM serving](docs/serving.md) | V1 plugin, paged KV cache, mixed request lengths, sliding windows, logit soft-capping, graph replay and optional KUDA projections | One GPU, causal decoder attention. Tested with vLLM 0.19.1 and 1Cat-vLLM 1.6.1 on TITAN V and with vLLM 0.35.0 on RTX 4090. |
 | PyTorch attention | Online softmax, GQA, local windows, chunk masks, soft-capping and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 and BF16 storage on all six PyTorch targets. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
@@ -34,6 +42,20 @@ python -m pytest -q tests
 
 Choose `--arch ampere` for the three Ampere targets or `--arch ada` for sm_89. Use `--arch all` for all six. The `native` option selects visible supported GPUs. The build stores native cubins and a shared driver bridge under `~/.cache/kuda-volta/kernels` or `$KUDA_CACHE`. Inference loads the images into the current CUDA context. There is no runtime compilation of KUDA operators.
 
+### Generate from a dense Qwen3.5 checkpoint
+
+Use the pinned GGUF and tokenizer pair. The explicit download checks byte counts and SHA-256. Add `--offline` to the first command to check files already on disk.
+
+```bash
+python examples/qwen35_inputs.py 9B
+q=models/Qwen3.5-9B-GGUF
+python -m kuda.qwen35 "$q/Qwen3.5-9B-Q4_K_M.gguf" --tokenizer "$q/tokenizer.json" \
+  --adaptive --prompt 'Write a Python function square(n). Return only the code.'
+python examples/router.py "$q/Qwen3.5-9B-Q4_K_M.gguf" --qwen35 --tokenizer "$q/tokenizer.json"
+```
+
+Use `python benchmarks/verify_hybrid.py` to check the recorded results on a CPU. See the [comparison and reproduction guide](benchmarks/QWEN35.md) for paired timings, differences and limitations.
+
 ### Generate from a public 8B checkpoint
 
 The explicit download below fetches the [Qwen3-8B tokenizer](https://huggingface.co/Qwen/Qwen3-8B) and [official Q4_K_M GGUF](https://huggingface.co/Qwen/Qwen3-8B-GGUF). Reserve about 5 GB for the model. The example uses the Qwen chat format and disables thinking in the prompt. Generation is local after download.
@@ -50,7 +72,7 @@ For repeated independent prompts, run `python -m kuda.console models/Qwen3-8B-GG
 
 For Q6 use `qwen3q6` and `Qwen3-8B-Q6_K.gguf`. For a smaller model run `python examples/fetch_inputs.py qwen05b` and `python -m kuda.generate models/Qwen2.5-0.5B-Instruct`. A full 7B FP16 checkpoint exceeds a single 12 GB card. See [the examples](docs/models.md) for a two-GPU split, draft verification, direct Python calls and streaming individual token steps.
 
-#For a small mixed-precision GGUF, run `python examples/fetch_inputs.py qwen05b qwen05q4`. The [paired Qwen2.5-0.5B results](benchmarks/ADA.md#mixed-q5_0-and-q8_0-decode) cover all three tested GPUs. Enabling decode fusion raised TITAN V throughput from 437.2 to 526.3 tokens/s using kvcc at batch one. Both runs used KUDA and the same weights.
+For a small mixed-precision GGUF, run `python examples/fetch_inputs.py qwen05b qwen05q4`. The [paired Qwen2.5-0.5B results](benchmarks/ADA.md#mixed-q5_0-and-q8_0-decode) cover all three tested GPUs. Enabling decode fusion raised TITAN V throughput from 437.2 to 526.3 tokens/s using kvcc at batch one. Both runs used KUDA and the same weights.
 
 ## Use existing PyTorch code
 

@@ -1,4 +1,4 @@
-"""Lossless code repacking for the FP16, Q4_0, Q4_K, Q5_0, Q6_K and Q8_0 GGUF tensors."""
+"""Lossless code repacking for FP16, Q4_0, Q4_K, Q5_0, Q5_K, Q6_K and Q8_0 GGUF tensors."""
 
 from pathlib import Path
 
@@ -12,6 +12,7 @@ BLOCKS = {
     "Q6_K": (61, 256, 210),
     "Q4_0": (4, 32, 18),
     "Q5_0": (5, 32, 22),
+    "Q5_K": (52, 256, 176),
     "Q8_0": (8, 32, 34),
 }
 

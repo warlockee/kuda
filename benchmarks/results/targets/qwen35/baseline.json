@@ -1,0 +1,21 @@
+{
+  "pin": "f48d38cc2985ac28cab5e6414623ddaedcee496d",
+  "architecture": "70-real",
+  "cmake": {
+    "GGML_CUDA": "ON",
+    "GGML_CUDA_FA": "ON",
+    "GGML_CUDA_GRAPHS": "ON",
+    "GGML_CUDA_NCCL": "OFF",
+    "GGML_NATIVE": "ON"
+  },
+  "files": {
+    "router": "898591f62b4dd4f4fc84dae00e2485dcbd3137eee2110dc65b92558fb7dff5e0",
+    "runner": "42df063dc42f59add12b4b22d69cb5c8961613d33682200c996bd28c7a72023c",
+    "build/bin/libllama.so": "ebbd20cb0ec487a8152a3fb08a7bd83a7fc84bb6d37426ac8d9dbec4b4d9a606",
+    "build/bin/libggml.so": "354f5fb764fa99f37194eb16813d73bd190690ad5531a4857bc4ffe81b813178",
+    "build/bin/libggml-base.so": "6e1b2cc46c61ac33e1ca0170d9ed61ac7851c9461e1e41348b64fb7ad0c41961",
+    "build/bin/libggml-cpu.so": "cc56aa427d4cfa9ea87dbeb3d74896277ac8c688f175d13ac268d39901c5831b",
+    "build/bin/libggml-cuda.so": "463967144f4835ed41defdb6426d9fe649c8b5392e976596db2199ee74cb0748"
+  },
+  "source_files_checked": 5246
+}

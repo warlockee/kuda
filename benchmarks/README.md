@@ -1,5 +1,7 @@
 # Reproducing the TITAN V measurements
 
+**Newer experiments.** [Qwen3.5 generation and routing](QWEN35.md) uses a separate PyTorch 2.16 environment and an independent llama.cpp build. The [version-specific AWQ replay](../docs/serving.md#replay-the-titan-v-awq-check) uses PyTorch 2.10. Both have [raw records](results/targets/qwen35/inference) and a [CPU verifier](verify_hybrid.py). The older tables below retain their original version and scope.
+
 [Project overview](../README.md) · [Operator details](../docs/operators.md) · [Model sources](../docs/sources.md)
 
 This suite separates resident-model latency, sequential decoding, operator costs and correctness. Most of the baseline observations are relevant to a particular workload. The unfused projection path shows what fusion saves inside a PyTorch implementation. llama.cpp answers the different question of how a mature GGUF engine performs on the same card. Default PyTorch SDPA is the attention baseline a user may already have. CTranslate2 provides an optimized Whisper comparison.
