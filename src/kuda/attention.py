@@ -6,7 +6,8 @@ import torch
 from torch.autograd.function import once_differentiable
 
 from ._arch import NATIVE_BF16, SUPPORTED
-from ._driver import capability, launch
+from ._dispatch import launch
+from ._driver import capability
 
 DIMS = (32, 64, 80, 96, 128)
 
@@ -140,7 +141,7 @@ def flash_attention(
 ):
     """Flash-style attention [B,H,S,D]. Supports GQA and first derivatives.
 
-    FP16 runs on all KUDA targets. Ampere and Ada have native BF16.
+    FP16 runs on all CUDA targets. Ampere and Ada have native BF16.
     Volta and Turing use BF16 storage with FP32 register arithmetic.
 
     With causal=True, query i may see keys through i+offset inclusive.
@@ -149,6 +150,8 @@ def flash_attention(
     inclusive. Chunks are contiguous groups of keys starting at zero.
     Softcap applies c*tanh(score/c) after scaling and before masking.
     """
+    if torch.version.hip:
+        raise NotImplementedError("KUDA HIP currently implements decode attention only")
     _b, _h, _m, d, _g, _n = _shape(q, k, v)
     rule = _score_rule(window_size, attention_chunk, softcap, causal)
     if (
@@ -210,9 +213,13 @@ def decode_block(q, k, v, position):
     Each query j sees keys up through position[b]+j, with no host read
     of the cache length. Position can change between graph replays.
     """
+    return _decode_tile(q, k, v, position, 4)
+
+
+def _decode_tile(q, k, v, position, limit):
     b, h, m, d, g, n = _shape(q, k, v)
-    if not q.is_cuda or q.dtype != torch.float16 or d not in DIMS or m > 4:
-        raise ValueError("Expected one to four FP16 query tokens per sequence")
+    if not q.is_cuda or q.dtype != torch.float16 or d not in DIMS or m > limit:
+        raise ValueError(f"Expected 1..{limit} FP16 query tokens per sequence")
     if position.dtype != torch.int32 or position.shape != (b,) or position.device != q.device:
         raise ValueError("Expected an int32 position vector on the query device")
     if m > n:

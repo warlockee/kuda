@@ -4,7 +4,7 @@ from pathlib import Path
 
 import torch
 
-from ._driver import launch
+from ._dispatch import launch
 from .quant import FORMATS, PackedWeight
 
 BLOCKS = {

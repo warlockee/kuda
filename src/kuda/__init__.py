@@ -24,7 +24,7 @@ def __getattr__(name):
         "speech": ["VitsSession", "wave_gate", "duration_inverse"],
         "whisper": ["WhisperSession"],
         "vision": ["ViTSession"],
-        "_driver": ["preload"],
+        "_dispatch": ["preload"],
     }
     for module, names in groups.items():
         if name in names:

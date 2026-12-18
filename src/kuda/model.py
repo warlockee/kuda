@@ -12,7 +12,14 @@ import torch
 import torch.nn.functional as F
 
 from ._replay import Replay
-from .attention import DIMS, _fa3_prefill, decode_attention, decode_block, flash_attention
+from .attention import (
+    DIMS,
+    _decode_tile,
+    _fa3_prefill,
+    decode_attention,
+    decode_block,
+    flash_attention,
+)
 from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from .gguf import Weights
 from .int4 import checkpoint_format, repack_int4
@@ -252,6 +259,8 @@ class Decoder:
         """
         if bits not in (None, 4, 5, 6, 8):
             raise ValueError("Use bits=None, 4, 5, 6, or 8")
+        if torch.version.hip and (split is not None or Path(path).is_dir()):
+            raise NotImplementedError("Use one GPU and a local GGUF file for KUDA HIP")
         device = torch.device(device)
         if device.type != "cuda":
             raise ValueError("The KUDA decoder requires CUDA")
@@ -482,6 +491,8 @@ class Session:
     ):
         self.model = model
         cfg = model.cfg
+        if torch.version.hip and (fa3 or fa3_kv is not None):
+            raise NotImplementedError("KUDA HIP uses its own FP16 cache reader")
         if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
             raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
         if prefill_chunk_size is not None and (
@@ -489,6 +500,8 @@ class Session:
         ):
             raise ValueError("prefill_chunk_size must be a positive integer")
         self.prefill_chunk_size = prefill_chunk_size
+        if torch.version.hip and (prefill_chunk_size or 0) > 256:
+            raise ValueError("Use up to 256 prompt tokens per HIP chunk")
         self._fa3_step = None
         if type(fa3_kv_splits) is not int or not 0 <= fa3_kv_splits <= 256:
             raise ValueError("fa3_kv_splits must be an integer from 0 through 256")
@@ -551,6 +564,8 @@ class Session:
                 a = self._attention(q, k[:, :, :m], v[:, :, :m], causal=True)
             elif step:
                 a = step.read(q, cache)
+            elif verify and torch.version.hip:
+                a = _decode_tile(q, k, v, position, 256)
             elif verify:
                 a = decode_block(q, k, v, position)
             else:
@@ -615,6 +630,15 @@ class Session:
     def _prompt(self, ids):
         return self._layers(self.model.embed(ids), True)
 
+    def _hip_prompt(self, ids):
+        # Reuse the online causal reader for each tile. The intermediate
+        # logits of earlier tiles are not needed.
+        self.position.zero_()
+        for group in ids.split(self.prefill_chunk_size or 128, dim=1):
+            x = self._blocks(self.model.embed(group), False, verify=True)
+            self.position.add_(group.size(1))
+        return self._finish(x[:, -1].contiguous())
+
     @torch.inference_mode()
     def prefill(self, tokens):
         if (
@@ -629,6 +653,10 @@ class Session:
             raise ValueError("Prompt exceeds the embedding launch limit")
         self.length = 0
         ids = tokens.to(self.device)
+        if torch.version.hip:
+            result = self.prefill_graph(self._hip_prompt, ids)
+            self.length = ids.size(1)
+            return result.clone() if self.prefill_graph.enabled else result
         self.position.fill_(tokens.shape[1])
         if self.prefill_chunk_size and tokens.size(1) > self.prefill_chunk_size:
             result = self._chunked_prompt(ids)

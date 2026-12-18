@@ -5,7 +5,7 @@ build-backend = "setuptools.build_meta"
 [project]
 name = "kuda-volta"
 version = "0.3.0"
-description = "CUDA inference for Volta, Turing, Ampere and Ada with an experimental Kepler decoder"
+description = "CUDA inference for Volta, Turing, Ampere and Ada with experimental Kepler and Radeon gfx1102 paths"
 readme = "README.md"
 requires-python = ">=3.10"
 license = "Apache-2.0"
@@ -35,7 +35,7 @@ kuda = "src/kuda"
 
 [tool.setuptools.package-data]
 "kuda.kepler" = ["*.cu"]
-"kuda.csrc" = ["*.cuh", "*.cu", "*.c", "volta/*.cu"]
+"kuda.csrc" = ["*.cuh", "*.cu", "*.c", "volta/*.cu", "rocm/*.hip"]
 "kuda._bridge" = ["kuda.c"]
 "kuda._headers" = ["kuda.h"]
 

@@ -5,7 +5,7 @@ from math import prod
 
 import torch
 
-from ._driver import launch
+from ._dispatch import launch
 
 # format -> bits, group width, metadata dtype, coefficients per group
 FORMATS = {
@@ -240,6 +240,12 @@ def linear(x, w, bias=None):
         _launch_wide(w, x, bias, None, out)
     elif m <= 4:
         launch("quant", f"mv_{w.gemv_format}_{m}", (w.n + 3) // 4, 128, (*common, w.n, w.k))
+    elif torch.version.hip:
+        rows = 64 if m <= 64 else 128
+        grid = ((w.n + 127) // 128, (m + rows - 1) // rows, 1)
+        if grid[1] > 65535:
+            raise ValueError("Prefill grid is too large. Chunk the prompt.")
+        launch("prefill", f"wmma_{w.format}_{rows}", grid, 4 * rows, (*common, m, w.n, w.k))
     else:
         rows, cols, threads, grid = _prefill_grid(m, w.n, w.k)
         count = grid[2]

@@ -5,7 +5,7 @@ import math
 import torch
 from torch.autograd.function import once_differentiable
 
-from ._driver import launch
+from ._dispatch import launch
 from .quant import PackedWeight
 
 
