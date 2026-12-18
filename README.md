@@ -17,6 +17,13 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 
 Use `python -m kuda.probe` for a small hardware inventory. The [offline pilot](deploy/README.md#evaluate-a-routing-target) can check the recorded data without CUDA, then compare both engines on a local, labeled set. The [Docker template](deploy/README.md) mounts a privately staged runtime and selects one CUDA device per process.
 
+[Try longer tickets](benchmarks/QWEN35.md#what-happens-when-tickets-get-longer) with only Python 3.10+ and this checkout. On the 18 development cases, the optional tiled 9B router's P95 was 32.97 ms against 53.46 ms for llama.cpp. On the separate 36-case challenge KUDA reached 86.71 ms, missing the same 35 ms target. Its extra packed copies cost about 1.7 GiB. Open the two generated `report.html` files for the complete comparison.
+
+```bash
+python benchmarks/pilot.py --recorded --variant 9B --tiled --example mixed --min-accuracy 95 --p95-ms 35 --out local/mixed
+python benchmarks/pilot.py --recorded --variant 9B --tiled --example challenge --min-accuracy 95 --p95-ms 35 --out local/challenge
+```
+
 ## What works
 
 | Workload | Implementation | Boundaries |

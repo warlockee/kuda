@@ -24,6 +24,8 @@ REQUIRED = {
     "hybrid": {"hybrid_conv", "hybrid_delta", "hybrid_norm", "hybrid_rope", "hybrid_attend"},
     "hybrid_split": {"hybrid_parts", "hybrid_combine"},
     "hybrid_mm": {"hybrid_mm_42_32", "hybrid_mm_42_64", "hybrid_mm_52_64", "hybrid_mm_62_64"},
+    "router_mm": {f"route_gate_{m}" for m in (32, 48, 64)}
+    | {f"route_{fmt}_{m}" for fmt in (42, 52, 62) for m in (48, 64)},
     "prefill": {
         "mm_44_64_64",
         "mm_5_32_64",

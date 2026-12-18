@@ -29,7 +29,8 @@ header{font-size:.85em}.full{font-size:28px}}
 @page{size:A4 portrait;margin:11mm}@media print{*{-webkit-print-color-adjust:exact;
 print-color-adjust:exact}body{font-size:12px;background:white}main{padding:0;margin:0}
 h1{font-size:23px}.full{font-size:22px}.unit{font-size:12px}h2{margin:14px 0 6px}
-article,section{padding:13px 16px}.pair{display:flex}details,label{display:none}footer{margin-top:14px}}
+article,section{padding:12px 16px}.pair{display:flex}details,label{display:none}footer{margin-top:12px}
+small,.muted{font-size:11px}.note{margin-top:8px}}
 """
 
 
@@ -43,6 +44,13 @@ def card(title, item, n, limit):
     status = both("Stable", "预测稳定") if item["stable"] else both("Unstable", "预测有波动")
     per = " / ".join(f"{x:.2f}" for x in item["process_p95_ms"])
     classes = " · ".join(f"{k} {v['correct']}/{v['total']}" for k, v in item["by_label"].items())
+    bands = " · ".join(
+        f"{row['suffix']} ({row['tickets']}) {row['p95']:.2f}" for row in item["by_suffix"]
+    )
+    by_length = ""
+    if bands:
+        label = both("Suffix tokens (tickets) / P95 ms", "后缀 token 数（工单数）/ P95 毫秒")
+        by_length = f"<small><b>{label}</b><br>{escape(bands)}</small>"
     return f'''<article class="{"ok" if good else ""}">
 <div class="row"><strong>{title}</strong><span class="badge">{badge}</span></div>
 <div class="row"><div class="full">{item["correct"]}/{n}
@@ -51,6 +59,7 @@ def card(title, item, n, limit):
 <div class="full">{per}</div>
 <small>{both("Pooled across both runs", "两次合并")} · P50 {item["p50"]:.2f} · P95 {item["p95"]:.2f} ms</small>
 <small>{item["timings"]} {both("timed decisions", "次计时分类")} · {both("Limit", "上限")} {limit:g} ms</small>
+{by_length}
 </article>'''
 
 
@@ -91,9 +100,11 @@ def render(d):
         card(title, d["engines"][name], n, limit)
         for name, title in [("llama.cpp", "llama.cpp"), ("kuda", "KUDA")]
     )
+    prefix = int(d["prefix_tokens"])
+    sizes = "/".join(str(int(v)) for v in d["buckets"])
     measurement = both(
-        "One GPU, serial requests, same 130-token prefix. llama.cpp copies a saved sequence. KUDA restores state, replays a graph for suffixes up to 32 tokens and scores three candidates. Longer inputs take the ordinary suffix path.",
-        "同卡串行，复用相同的 130 个前缀 token。llama.cpp 复制已有序列。KUDA 恢复状态，对不超过 32 个 token 的后缀回放计算图并投影三个候选词。较长后缀自动走常规路径。",
+        f"One GPU, serial requests, same {prefix}-token prefix. llama.cpp copies a saved sequence. KUDA restores state and scores three candidates in {sizes}-token graphs. Longer inputs use ordinary cached inference. Length bands require at least four tickets.",
+        f"同卡串行，复用相同的 {prefix} 个前缀 token。llama.cpp 复制已有序列。KUDA 恢复状态，用 {sizes} 个 token 的计算图投影三个候选词。更长请求走常规缓存路径。只显示至少四张工单的长度组。",
     )
     protocol = both(
         "Two processes per engine, one warmup pass and three measured passes each. Latency includes restoration and host choice. It excludes loading, tokenization, queuing and network time. P95 uses inclusive interpolation. Each process must pass. Changing predictions fail the gate.",
@@ -120,7 +131,8 @@ def render(d):
 <div class="muted">{escape(d["gpu"])}　·　sm_{d["sm"]}　·　{escape(d["model"])}　·　{d["peak_c"]} °C {both("peak", "峰值")}</div>
 <div class="pair" style="margin-top:14px">{cards}</div>
 <p class="note">{both("First measured pass agreement", "首轮选择一致")}　{d["first_pass_agreement"]}/{n} 　
-{both("Graph-eligible suffixes", "计算图覆盖")}　{d["suffixes_in_bucket"]}/{n}</p>
+{both("Graph-eligible suffixes", "计算图覆盖")}　{d["suffixes_in_bucket"]}/{n}
+<small>{both("KUDA peak live PyTorch allocations", "KUDA 的 PyTorch 活跃分配峰值")}　{d["kuda_peak_torch_mib"]} MiB</small></p>
 <h2>{both("How to interpret the result", "如何阅读结果")}</h2>
 <p>{measurement}</p><p>{protocol}</p><small>{caution}</small>
 <details><summary>{both("Reproduction identifiers", "复现标识")}</summary>{trace}</details>

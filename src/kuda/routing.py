@@ -43,6 +43,13 @@ def _instructions():
     return text
 
 
+def shared_prefix(tokenizer, *, tiled=False):
+    # In the extended schedule both engines may reuse three more constant
+    # tokens. Require an exact prefix match against each full tokenization.
+    text = _instructions() + ("<|im_start|>user\n" if tiled else "")
+    return tokenizer.encode(text, add_special_tokens=False).ids
+
+
 def prompt_ids(tokenizer, request, *, semantic=False):
     if not semantic:
         return encode(tokenizer, PROMPT + request)
@@ -72,30 +79,43 @@ class Qwen35Router:
     """
 
     @torch.inference_mode()
-    def __init__(self, model, tokenizer, *, capacity=512, reuse=True, graph_tokens=0):
+    def __init__(self, model, tokenizer, *, capacity=512, reuse=True, graph_tokens=0, tiled=False):
         if type(graph_tokens) is not int or not 0 <= graph_tokens <= 512:
             raise ValueError("Use zero or a suffix bucket of 1 to 512 tokens")
-        if graph_tokens and not reuse:
+        if tiled and graph_tokens:
+            raise ValueError("Tiled routing already selects three graph buckets")
+        if (tiled or graph_tokens) and not reuse:
             raise ValueError("The captured suffix requires a reusable prefix")
         self.tokenizer = tokenizer
         self.device = model.device
         self.keys = choices(tokenizer, semantic=True)
+        self.prefix = shared_prefix(tokenizer, tiled=tiled) if reuse else []
+        self._captures = {}
+        self._tiles = None
+        if tiled:
+            from ._routing_tiles import BUCKETS, RouteTiles
+
+            self.buckets = BUCKETS
+        else:
+            self.buckets = (graph_tokens,) if graph_tokens else ()
+        self.graph_tokens = max(self.buckets, default=0)
+        if self.graph_tokens and (
+            not self.prefix or self.graph_tokens + len(self.prefix) > capacity
+        ):
+            raise ValueError("Prefix and graph bucket must fit in the session")
         self._session = model.session(capacity=capacity, graph=False, adaptive=True)
-        self._graph = None
-        self.graph_tokens = graph_tokens
-        self.prefix = (
-            tokenizer.encode(_instructions(), add_special_tokens=False).ids if reuse else []
-        )
         if self.prefix:
             ids = torch.tensor(self.prefix, device=self.device, dtype=torch.int32)
             self._session.prefill(ids)
             self._session.save_prefix()
-            if graph_tokens:
-                if graph_tokens + len(self.prefix) > capacity:
-                    raise ValueError("Prefix and graph bucket must fit in the session")
-                self._capture()
+            if tiled:
+                self._tiles = RouteTiles(model.layers)
+                if not self._tiles.gates:
+                    raise ValueError("Tiled mode requires Q4_K gate/up projections")
+            for size in self.buckets:
+                self._captures[size] = self._capture(size)
 
-    def _capture(self):
+    def _capture(self, size):
         from .quant import PackedWeight
 
         session = self._session
@@ -104,25 +124,27 @@ class Qwen35Router:
         # packed codes and metadata, including per-row affine scales.
         weight = session.model.output
         rows = torch.tensor(self.keys, device=self.device)
-        self._head = PackedWeight(
+        head = PackedWeight(
             weight.codes.index_select(0, rows),
             weight.scales.index_select(0, rows),
             weight.format,
             weight.k,
             weight.fp32_q4,
         )
-        self._inputs = torch.zeros(self.graph_tokens + 1, device=self.device, dtype=torch.int32)
+        inputs = torch.zeros(size + 1, device=self.device, dtype=torch.int32)
+        options = {"project": self._tiles} if self._tiles is not None else {}
 
         def run():
             session._restore(start, states)
             # Right padding cannot affect an earlier causal hidden state. It
             # *does* change the final recurrent state. Always restore before use.
             return session._run(
-                self._inputs[:-1],
+                inputs[:-1],
                 session.position,
                 start,
-                select=self._inputs[-1:],
-                output=self._head,
+                select=inputs[-1:],
+                output=head,
+                **options,
             ).float()
 
         with torch.cuda.device(self.device):
@@ -132,10 +154,13 @@ class Qwen35Router:
                 run()
                 run()
             capture.synchronize()
-            self._graph = torch.cuda.CUDAGraph()
-            with torch.cuda.graph(self._graph, stream=capture):
-                self._out = run()
+            graph = torch.cuda.CUDAGraph()
+            with torch.cuda.graph(graph, stream=capture):
+                out = run()
         session.length = 0
+        # Each graph holds raw device addresses. Keep its static buffers
+        # alive even when a later capture replaces another bucket's output.
+        return graph, inputs, out, head
 
     def encode(self, request):
         if not request.strip() or "<|" in request:
@@ -153,12 +178,14 @@ class Qwen35Router:
             if ids[: len(self.prefix)] != self.prefix:
                 raise ValueError("Token prefix mismatch")
             tokens = ids[len(self.prefix) :]
-            if self._graph is not None and 0 < len(tokens) <= self.graph_tokens:
-                padded = tokens + [0] * (self.graph_tokens - len(tokens)) + [len(tokens) - 1]
-                self._inputs.copy_(torch.tensor(padded, dtype=torch.int32))
-                self._graph.replay()
+            if 0 < len(tokens) <= self.graph_tokens:
+                size = next(b for b in self.buckets if b >= len(tokens))
+                graph, inputs, out, _ = self._captures[size]
+                padded = tokens + [0] * (size - len(tokens)) + [len(tokens) - 1]
+                inputs.copy_(torch.tensor(padded, dtype=torch.int32))
+                graph.replay()
                 self._session.length = 0
-                return self._out.clone()
+                return out.clone()
             tail = torch.tensor(tokens, device=self.device, dtype=torch.int32)
             values = self._session.from_prefix(tail)
         return values[self.keys].float()

@@ -24,18 +24,21 @@ def test_recorded_container_checks():
     assert set(record["test_modules"]) == set(container.TESTS)
     assert record["parallel"] == ["check", "tests"]
     assert [c["sm"] for c in record["cards"]] == [70, 75]
-    for c in [*record["cards"], record["route"], record["ask"]]:
+    for c in [*record["cards"], record["route"], record["route_tiled"], record["ask"]]:
         assert c["name"] == verify.DEVICES[c["sm"]]
         assert c["torch"] == verify.TORCH[c["sm"]]
         assert c["uuid_matches"] is True and c["visible_cuda_devices"] == 1
         assert set(c).isdisjoint({"uuid", "path", "hostname"})
-        model = verify.MODELS["9B" if "smoke" in c else "0.8B"]
+        model = verify.MODELS["9B" if "smoke" in c or c.get("prefix") == 133 else "0.8B"]
         assert c["model"] == model[0] and c["sha256"] == model[2]
     for c in record["cards"]:
-        assert c["passed"] >= 473 and c["skipped"] == 0
+        assert c["passed"] == 474 and c["skipped"] == 0
         assert c["numerics"] == "passed" and c["smoke"] == ["Paris", "42", "Paris"]
     assert record["ask"]["answer"] == "Paris"
     assert [r["label"] for r in record["route"]["results"]] == ["TECH", "SALES", "BILLING"]
+    assert record["route_tiled"]["lines"] == record["route"]["lines"]
+    assert record["route_tiled"]["buckets"] == [32, 48, 64]
+    assert [r["label"] for r in record["route_tiled"]["results"]] == ["TECH", "SALES", "BILLING"]
 
 
 @pytest.mark.parametrize("fault", ["timing", "reading", "frames", "answer"])
@@ -171,6 +174,21 @@ def test_awq_tampering(key):
         awq_demo.validate(d)
 
 
+def test_both_http_cache_settings():
+    record = verify.read(verify.CURRENT / "http.json")
+    assert len(verify.http_checks(record)) == 2
+    for field, invalid in [
+        ("prefix_cache", True),
+        ("answers", ["Paris"]),
+        ("stream", [False] * 4),
+        ("traces", []),
+    ]:
+        bad = deepcopy(record)
+        bad["runs"][0][field] = invalid
+        with pytest.raises(ValueError, match="HTTP"):
+            verify.http_checks(bad)
+
+
 def test_ticket_reader(tmp_path):
     source = tmp_path / "test.jsonl"
     lines = [
@@ -228,6 +246,32 @@ def test_private_pilot_and_fail_closed():
     pairs["kuda"][1]["tokens"][0] += 1
     with pytest.raises(ValueError, match="Unpaired"):
         pilot.assess(pairs, "9B", 95, 35, private=True)
+
+
+@pytest.mark.parametrize("name", ["mixed", "challenge"])
+@pytest.mark.parametrize("tiled", [False, True])
+def test_routing_examples(name, tiled):
+    pairs, peak = pilot.recorded("9B", example=name, tiled=tiled)
+    report = pilot.assess(pairs, "9B", 95, 35, example=name, tiled=tiled)
+    n = 18 if name == "mixed" else 36
+    assert report["tickets"] == n and peak < 85
+    assert report["prefix_tokens"] == (133 if tiled else 130)
+    assert report["buckets"] == ([32, 48, 64] if tiled else [32])
+    if name == "mixed":
+        assert report["decision"] == ("shadow_kuda" if tiled else "manual_review")
+        assert report["suffixes_in_bucket"] == (18 if tiled else 12)
+    for e in report["engines"].values():
+        assert e["timings"] == 6 * n
+        assert all(
+            set(b) == {"tickets", "suffix", "p50", "p95"} and b["tickets"] >= 4
+            for b in e["by_suffix"]
+        )
+    html = render({**report, "peak_c": peak, "origin": "recorded"})
+    assert ("32/48/64" in html) == tiled
+    assert "fixture_sha256" not in html and "targets" not in json.dumps(report)
+    pairs["kuda"][1]["buckets"] = [128]
+    with pytest.raises(ValueError, match="Runtime"):
+        pilot.assess(pairs, "9B", 95, 35, example=name, tiled=tiled)
 
 
 def test_docker_context():

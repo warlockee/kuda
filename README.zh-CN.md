@@ -17,6 +17,13 @@
 
 `python -m kuda.probe` 仅清点硬件与环境。用[本地评估工具](deploy/README.md#evaluate-a-routing-target)可以先在 CPU 上复核样例报告，再用自己的标注数据比较两种引擎。[Docker 模板](deploy/README.md)使用本地运行库，每个进程选择一张 CUDA 卡。
 
+用 Python 3.10 及以上版本即可[核对长短请求的差异](benchmarks/QWEN35.md#what-happens-when-tickets-get-longer)。在 18 条开发工单上，可选的 9B 分块路径 P95 为 32.97 毫秒，llama.cpp 为 53.46 毫秒。在未参与调优的 36 条新工单上，KUDA 的 P95 为 86.71 毫秒，没达到同样的 35 毫秒目标。额外权重副本约占用 1.7 GiB 显存。打开两个输出目录中的 `report.html`，可切换至中文。
+
+```bash
+python benchmarks/pilot.py --recorded --variant 9B --tiled --example mixed --min-accuracy 95 --p95-ms 35 --out local/mixed
+python benchmarks/pilot.py --recorded --variant 9B --tiled --example challenge --min-accuracy 95 --p95-ms 35 --out local/challenge
+```
+
 ## 能力和限制
 
 | 场景 | 已实现 | 适用范围 |

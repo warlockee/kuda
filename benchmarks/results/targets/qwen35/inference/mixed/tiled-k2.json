@@ -1,0 +1,539 @@
+{
+  "model": "Qwen3.5-9B-Q4_K_M.gguf",
+  "model_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "fixture_sha256": "34a7b7488583fe9c3bb2eec347994991bfb5076f0fb98a0772b3fc2d042e28e7",
+  "set": "mixed",
+  "labels": [
+    "BILLING",
+    "TECH",
+    "SALES"
+  ],
+  "targets": [
+    1,
+    0,
+    2,
+    1,
+    2,
+    0,
+    0,
+    1,
+    2,
+    2,
+    0,
+    1,
+    1,
+    2,
+    0,
+    1,
+    2,
+    0
+  ],
+  "tokens": [
+    156,
+    156,
+    159,
+    158,
+    152,
+    157,
+    155,
+    153,
+    151,
+    179,
+    178,
+    174,
+    179,
+    175,
+    179,
+    151,
+    150,
+    152
+  ],
+  "prefix": 133,
+  "warmup": 1,
+  "reps": 3,
+  "engine": {
+    "name": "kuda",
+    "device": "NVIDIA TITAN V",
+    "sm": 70,
+    "torch": "2.16.0+ku129.multi.kv135",
+    "peak_torch_bytes": 7649737728,
+    "compiler": "kvcc",
+    "cubins": {
+      "gguf": "e9aaabf1a8d69d25cb29872329b0c56375ef370e7fcbbb5420236cb3abf3c669",
+      "quant": "1181e03f17fc79c59bafe3ae93948b5fa28c02467b6a322a71fb5a03e886979b",
+      "fusion": "0a3d0ae040bdb102f401264aa7e90b136cace31fb19288301c46425174fb7926",
+      "prefill": "e4066536461db1fe3de77ec2652687eb4e54868c091b41506d7565eafa56eb4b",
+      "hybrid": "1f7aed5efabf38a2bcdfad2044d1e384078c716a8463ed3db7b078d3259dc61c",
+      "hybrid_split": "35607fdec5b59eeb1488dd2cdf1ba908a4459d71489a4adc5615567ec7aab93c",
+      "hybrid_mm": "5222a387b44234bf950f64eaf6dd9057cf5c90da3af46648b5d0861fe4362026",
+      "router_mm": "22bb9937598e6c891c33e10c524019058dcaa13c67991d139c4667edb1110cf7"
+    }
+  },
+  "scores": {
+    "stable": true,
+    "correct": 18,
+    "selected": [
+      1,
+      0,
+      2,
+      1,
+      2,
+      0,
+      0,
+      1,
+      2,
+      2,
+      0,
+      1,
+      1,
+      2,
+      0,
+      1,
+      2,
+      0
+    ],
+    "median_ms": 26.3849,
+    "p95_ms": 32.9792,
+    "runs": [
+      {
+        "iteration": -1,
+        "query": 0,
+        "label": 1,
+        "ms": 31.645481998566538
+      },
+      {
+        "iteration": -1,
+        "query": 1,
+        "label": 0,
+        "ms": 26.45549099543132
+      },
+      {
+        "iteration": -1,
+        "query": 2,
+        "label": 2,
+        "ms": 26.380324001365807
+      },
+      {
+        "iteration": -1,
+        "query": 3,
+        "label": 1,
+        "ms": 26.295363997633103
+      },
+      {
+        "iteration": -1,
+        "query": 4,
+        "label": 2,
+        "ms": 26.326991996029392
+      },
+      {
+        "iteration": -1,
+        "query": 5,
+        "label": 0,
+        "ms": 26.26180600054795
+      },
+      {
+        "iteration": -1,
+        "query": 6,
+        "label": 0,
+        "ms": 26.290253998013213
+      },
+      {
+        "iteration": -1,
+        "query": 7,
+        "label": 1,
+        "ms": 26.39397099846974
+      },
+      {
+        "iteration": -1,
+        "query": 8,
+        "label": 2,
+        "ms": 26.339584997913335
+      },
+      {
+        "iteration": -1,
+        "query": 9,
+        "label": 2,
+        "ms": 33.8556879942189
+      },
+      {
+        "iteration": -1,
+        "query": 10,
+        "label": 0,
+        "ms": 32.83835900219856
+      },
+      {
+        "iteration": -1,
+        "query": 11,
+        "label": 1,
+        "ms": 32.84610900300322
+      },
+      {
+        "iteration": -1,
+        "query": 12,
+        "label": 1,
+        "ms": 32.79095999459969
+      },
+      {
+        "iteration": -1,
+        "query": 13,
+        "label": 2,
+        "ms": 32.817888000863604
+      },
+      {
+        "iteration": -1,
+        "query": 14,
+        "label": 0,
+        "ms": 32.811233002576046
+      },
+      {
+        "iteration": -1,
+        "query": 15,
+        "label": 1,
+        "ms": 26.31384300184436
+      },
+      {
+        "iteration": -1,
+        "query": 16,
+        "label": 2,
+        "ms": 26.291153000784107
+      },
+      {
+        "iteration": -1,
+        "query": 17,
+        "label": 0,
+        "ms": 26.258866004354786
+      },
+      {
+        "iteration": 0,
+        "query": 0,
+        "label": 1,
+        "ms": 26.252653005940374
+      },
+      {
+        "iteration": 0,
+        "query": 1,
+        "label": 0,
+        "ms": 26.32637200440513
+      },
+      {
+        "iteration": 0,
+        "query": 2,
+        "label": 2,
+        "ms": 26.262716004566755
+      },
+      {
+        "iteration": 0,
+        "query": 3,
+        "label": 1,
+        "ms": 26.252932999341283
+      },
+      {
+        "iteration": 0,
+        "query": 4,
+        "label": 2,
+        "ms": 26.284002997272182
+      },
+      {
+        "iteration": 0,
+        "query": 5,
+        "label": 0,
+        "ms": 26.26617599889869
+      },
+      {
+        "iteration": 0,
+        "query": 6,
+        "label": 0,
+        "ms": 26.327673003834207
+      },
+      {
+        "iteration": 0,
+        "query": 7,
+        "label": 1,
+        "ms": 26.37705199595075
+      },
+      {
+        "iteration": 0,
+        "query": 8,
+        "label": 2,
+        "ms": 26.3684449964785
+      },
+      {
+        "iteration": 0,
+        "query": 9,
+        "label": 2,
+        "ms": 32.92288800003007
+      },
+      {
+        "iteration": 0,
+        "query": 10,
+        "label": 0,
+        "ms": 32.92111799964914
+      },
+      {
+        "iteration": 0,
+        "query": 11,
+        "label": 1,
+        "ms": 32.91059800540097
+      },
+      {
+        "iteration": 0,
+        "query": 12,
+        "label": 1,
+        "ms": 32.91870799876051
+      },
+      {
+        "iteration": 0,
+        "query": 13,
+        "label": 2,
+        "ms": 32.96810000028927
+      },
+      {
+        "iteration": 0,
+        "query": 14,
+        "label": 0,
+        "ms": 32.928720000199974
+      },
+      {
+        "iteration": 0,
+        "query": 15,
+        "label": 1,
+        "ms": 26.4555109970388
+      },
+      {
+        "iteration": 0,
+        "query": 16,
+        "label": 2,
+        "ms": 26.373670996690635
+      },
+      {
+        "iteration": 0,
+        "query": 17,
+        "label": 0,
+        "ms": 26.384774995676707
+      },
+      {
+        "iteration": 1,
+        "query": 0,
+        "label": 1,
+        "ms": 26.479359999939334
+      },
+      {
+        "iteration": 1,
+        "query": 1,
+        "label": 0,
+        "ms": 26.433530998474453
+      },
+      {
+        "iteration": 1,
+        "query": 2,
+        "label": 2,
+        "ms": 26.342725002905354
+      },
+      {
+        "iteration": 1,
+        "query": 3,
+        "label": 1,
+        "ms": 26.358821996836923
+      },
+      {
+        "iteration": 1,
+        "query": 4,
+        "label": 2,
+        "ms": 26.380250994407106
+      },
+      {
+        "iteration": 1,
+        "query": 5,
+        "label": 0,
+        "ms": 26.383805001387373
+      },
+      {
+        "iteration": 1,
+        "query": 6,
+        "label": 0,
+        "ms": 26.39178200479364
+      },
+      {
+        "iteration": 1,
+        "query": 7,
+        "label": 1,
+        "ms": 26.323482001316734
+      },
+      {
+        "iteration": 1,
+        "query": 8,
+        "label": 2,
+        "ms": 26.342935001594014
+      },
+      {
+        "iteration": 1,
+        "query": 9,
+        "label": 2,
+        "ms": 32.999706992995925
+      },
+      {
+        "iteration": 1,
+        "query": 10,
+        "label": 0,
+        "ms": 32.952647998172324
+      },
+      {
+        "iteration": 1,
+        "query": 11,
+        "label": 1,
+        "ms": 32.91531899594702
+      },
+      {
+        "iteration": 1,
+        "query": 12,
+        "label": 1,
+        "ms": 32.96047800540691
+      },
+      {
+        "iteration": 1,
+        "query": 13,
+        "label": 2,
+        "ms": 33.02898800029652
+      },
+      {
+        "iteration": 1,
+        "query": 14,
+        "label": 0,
+        "ms": 33.025540004018694
+      },
+      {
+        "iteration": 1,
+        "query": 15,
+        "label": 1,
+        "ms": 26.385092001874
+      },
+      {
+        "iteration": 1,
+        "query": 16,
+        "label": 2,
+        "ms": 26.357331000326667
+      },
+      {
+        "iteration": 1,
+        "query": 17,
+        "label": 0,
+        "ms": 26.281976999598555
+      },
+      {
+        "iteration": 2,
+        "query": 0,
+        "label": 1,
+        "ms": 26.39084099791944
+      },
+      {
+        "iteration": 2,
+        "query": 1,
+        "label": 0,
+        "ms": 26.31184300116729
+      },
+      {
+        "iteration": 2,
+        "query": 2,
+        "label": 2,
+        "ms": 26.266155997291207
+      },
+      {
+        "iteration": 2,
+        "query": 3,
+        "label": 1,
+        "ms": 26.271342001564335
+      },
+      {
+        "iteration": 2,
+        "query": 4,
+        "label": 2,
+        "ms": 26.351391003117897
+      },
+      {
+        "iteration": 2,
+        "query": 5,
+        "label": 0,
+        "ms": 26.472074001503643
+      },
+      {
+        "iteration": 2,
+        "query": 6,
+        "label": 0,
+        "ms": 26.415810993057676
+      },
+      {
+        "iteration": 2,
+        "query": 7,
+        "label": 1,
+        "ms": 26.310331995773595
+      },
+      {
+        "iteration": 2,
+        "query": 8,
+        "label": 2,
+        "ms": 26.336476003052667
+      },
+      {
+        "iteration": 2,
+        "query": 9,
+        "label": 2,
+        "ms": 32.88513900042744
+      },
+      {
+        "iteration": 2,
+        "query": 10,
+        "label": 0,
+        "ms": 32.881299004657194
+      },
+      {
+        "iteration": 2,
+        "query": 11,
+        "label": 1,
+        "ms": 32.90780899988022
+      },
+      {
+        "iteration": 2,
+        "query": 12,
+        "label": 1,
+        "ms": 32.96500899887178
+      },
+      {
+        "iteration": 2,
+        "query": 13,
+        "label": 2,
+        "ms": 32.910204005020205
+      },
+      {
+        "iteration": 2,
+        "query": 14,
+        "label": 0,
+        "ms": 32.916525000473484
+      },
+      {
+        "iteration": 2,
+        "query": 15,
+        "label": 1,
+        "ms": 26.401369002996944
+      },
+      {
+        "iteration": 2,
+        "query": 16,
+        "label": 2,
+        "ms": 26.369387000158895
+      },
+      {
+        "iteration": 2,
+        "query": 17,
+        "label": 0,
+        "ms": 26.362308002717327
+      }
+    ]
+  },
+  "graph_tokens": 64,
+  "buckets": [
+    32,
+    48,
+    64
+  ]
+}

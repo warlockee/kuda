@@ -15,12 +15,14 @@ from pathlib import Path
 
 if __package__:
     from . import awq_demo, baseline_manifest, replay_awq
+    from ._tickets import EXAMPLES, load
     from .run_hybrid import PIN
     from .verify_targets import CURRENT, read, require, verify_images
 else:
     import awq_demo
     import baseline_manifest
     import replay_awq
+    from _tickets import EXAMPLES, load
     from run_hybrid import PIN
     from verify_targets import CURRENT, read, require, verify_images
 
@@ -46,6 +48,16 @@ FIXTURES = {
     "tiny": (128, 64, FIXED),
 }
 ROUTES = "25f5758dfb52f67edda02e0b615758c03007fc1506f8c2581a3eb551c77e466c"
+EXAMPLE_HASHES = {
+    "mixed": (
+        "2faeea6970af7558263cdd8020fd051f9922ae0162b3b0854d13428535c77bfb",
+        "34a7b7488583fe9c3bb2eec347994991bfb5076f0fb98a0772b3fc2d042e28e7",
+    ),
+    "challenge": (
+        "e270781d8e142d314681719ea90f8185d5e3fdb8881c260752a64dd3eb855cd8",
+        "2cd94ffefd6d9726dafeb0eb2c2d99302ea7753ff0e783f097e67968a97ad59e",
+    ),
+}
 TARGETS = [2, 0, 1, 0, 1, 2, 1, 2, 0, 1, 0, 2, 2, 1, 0, 1, 2, 0, 0, 2, 1, 2, 0, 1]
 CODE = [
     71093,
@@ -289,6 +301,42 @@ def quality(root, generation, adaptive):
     return results
 
 
+def http_checks(record):
+    expected = {
+        "model": awq_demo.MODEL,
+        "revision": awq_demo.REVISION,
+        "sha256": awq_demo.FILES,
+        "vllm": "0.19.1",
+        "torch": "2.10.0+cu128",
+        "transformers": "5.5.4",
+        "gpu": DEVICES[70],
+        "capability": [7, 0],
+        "host": "127.0.0.1",
+        "requests_per_run": 4,
+        "context": 256,
+        "max_tokens": 16,
+        "gpu_memory_utilization": 0.8,
+    }
+    require(
+        {k: v for k, v in record.items() if k != "runs"} == expected, "Wrong HTTP configuration"
+    )
+    require(len(record["runs"]) == 2, "Expected two HTTP checks")
+    for caching, r in zip((False, True), record["runs"], strict=True):
+        require(
+            r["prefix_cache"] is caching
+            and r["eager"] is False
+            and r["dtype"] == "half"
+            and all(type(b) is bool for b in r["stream"])
+            and r["stream"] == [False, True, True, False]
+            and r["answers"] == ["Paris"] * 4
+            and r["traces"]
+            == ["paged_prefill executed", "paged_decode executed", "awq projection executed"]
+            and r["projections"] == [],
+            "Incomplete HTTP or SSE responses, worker trace or cache coverage",
+        )
+    return record["runs"]
+
+
 def check_route(d, mode):
     require(
         d["fixture_sha256"] == ROUTES and d["targets"] == TARGETS and d["set"] == "held-out",
@@ -329,6 +377,115 @@ def check_route(d, mode):
         "Incorrect routing latency",
     )
     return pred, values
+
+
+def example_inputs(name):
+    source, expected = EXAMPLES[name], EXAMPLE_HASHES[name]
+    normalized = source.read_text(encoding="utf-8").encode()
+    require(hashlib.sha256(normalized).hexdigest() == expected[0], "Example text changed")
+    return expected[1], [label for label, _ in load(source)]
+
+
+def example_records(root, name, tiled):
+    fixture, labels = example_inputs(name)
+    plan = "tiled" if tiled else "standard"
+    pairs = {"llama.cpp": [], "kuda": []}
+    peaks = []
+    prefix = 133 if tiled else 130
+    n = len(labels)
+    for mode in ("l1", "k1", "k2", "l2"):
+        engine = "llama.cpp" if mode.startswith("l") else "kuda"
+        path = root / name / f"{plan}-{mode}.json"
+        peaks.append(timing(path))
+        d = read(path)
+        check_engine(d, "9B", engine, route=True)
+        require(
+            d["set"] == name
+            and d["targets"] == labels
+            and d["fixture_sha256"] == fixture
+            and d["prefix"] == prefix
+            and d["warmup"] == 1
+            and d["reps"] == 3
+            and d["labels"] == ["BILLING", "TECH", "SALES"]
+            and len(d["tokens"]) == n
+            and all(type(v) is int and prefix < v <= 512 for v in d["tokens"]),
+            "Unrecognized ticket fixture",
+        )
+        sizes = ([32, 48, 64] if tiled else [32]) if engine == "kuda" else []
+        require(
+            d["graph_tokens"] == max(sizes, default=0)
+            and d.get("buckets", sizes if not tiled else None) == sizes,
+            "Unexpected graph buckets",
+        )
+        if engine == "kuda":
+            modules = read(CURRENT / "kvcc.json")["targets"]["sm_70"]["modules"]
+            expected = {"gguf", "quant", "fusion", "prefill", "hybrid", "hybrid_mm", "hybrid_split"}
+            if tiled:
+                expected.add("router_mm")
+            e = d["engine"]
+            require(
+                e["compiler"] == "kvcc"
+                and e["cubins"] == {k: modules[k]["sha256"] for k in expected},
+                "Unexpected routing images",
+            )
+        s = d["scores"]
+        rows = s["runs"]
+        require(len(rows) == 4 * n, "Incomplete measurements")
+        for i, r in enumerate(rows):
+            require(
+                (r["iteration"], r["query"]) == (i // n - 1, i % n)
+                and type(r["label"]) is int
+                and 0 <= r["label"] < 3
+                and 0 < r["ms"] < 60000,
+                "Invalid ticket observations",
+            )
+        choices = [r["label"] for r in rows[n:]]
+        pred = choices[:n]
+        times = stats([r["ms"] for r in rows[n:]])
+        require(
+            s["stable"] is (choices == pred * 3)
+            and s["selected"] == pred
+            and s["correct"] == sum(a == b for a, b in zip(pred, labels, strict=True))
+            and s["median_ms"] == round(times["p50"], 4)
+            and s["p95_ms"] == round(times["p95"], 4),
+            "Inconsistent ticket summary",
+        )
+        pairs[engine].append(d)
+    return pairs, max(peaks)
+
+
+def verify_example(root, name):
+    results, reference = {}, None
+    for tiled in (False, True):
+        pairs, peak = example_records(root, name, tiled)
+        summary = {}
+        for engine, runs in pairs.items():
+            values = []
+            choices = []
+            for d in runs:
+                if reference is None:
+                    reference = d["tokens"]
+                require(d["tokens"] == reference, "Token counts changed across routing methods")
+                seen = d["scores"]
+                values.extend(r["ms"] for r in seen["runs"][len(reference) :])
+                choices.append(seen["selected"])
+            correct = sum(
+                a == b == label for a, b, label in zip(*choices, runs[0]["targets"], strict=True)
+            )
+            summary[engine] = {
+                **stats(values),
+                "correct": correct,
+                "stable": choices[0] == choices[1] and all(d["scores"]["stable"] for d in runs),
+            }
+        results["tiled" if tiled else "standard"] = {
+            "engines": summary,
+            "tickets": len(reference),
+            "peak_c": peak,
+            "kuda_peak_torch_mib": round(
+                max(d["engine"]["peak_torch_bytes"] for d in pairs["kuda"]) / 2**20
+            ),
+        }
+    return results
 
 
 def routes(root):
@@ -376,8 +533,8 @@ def main():
     parser.add_argument(
         "--suites",
         nargs="+",
-        choices=["adaptive", "packed", "routes", "serving", "quality", "demo"],
-        default=["adaptive", "packed", "routes", "serving", "quality", "demo"],
+        choices=["adaptive", "packed", "routes", "serving", "quality", "demo", *EXAMPLES],
+        default=["adaptive", "packed", "routes", "serving", "quality", "demo", *EXAMPLES],
     )
     args = parser.parse_args()
     with redirect_stdout(sys.stderr):
@@ -395,7 +552,11 @@ def main():
         report["devices"] = devices(args.root, report["packed"])
     if "routes" in args.suites:
         report["routes"] = routes(args.root)
+    for name in EXAMPLES:
+        if name in args.suites:
+            report[name] = verify_example(args.root, name)
     if "serving" in args.suites:
+        report["http"] = http_checks(read(CURRENT / "http.json"))
         report["serving"] = [
             awq_demo.validate(read(args.root / "serving" / f"awq-{i}.json")) for i in (1, 2)
         ]

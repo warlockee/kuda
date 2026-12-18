@@ -41,11 +41,24 @@ def test_short_wmma(device, kind, n):
         )
     expected = gguf.quants.dequantize(raw, getattr(gguf.GGMLQuantizationType, kind))
     weights = repack(torch.from_numpy(raw).to(device), kind, n, k)
-    x = torch.tensor(rng.normal(0, 0.1, (32, k)), device=device, dtype=torch.float16)
+    x = torch.tensor(rng.normal(0, 0.1, (64, k)), device=device, dtype=torch.float16)
     ref = x.cpu().float() @ torch.from_numpy(expected.reshape(n, k)).half().float().T
     for m in (5, 17, 31, 32):
         y = _project(weights, x[:m], True)
         torch.testing.assert_close(y.float().cpu(), ref[:m], atol=0.001, rtol=0.002)
+    from types import SimpleNamespace
+
+    from kuda._routing_tiles import RouteTiles
+
+    tiled = RouteTiles([SimpleNamespace(gate_up=weights)])
+    regular = RouteTiles([])
+    assert bool(tiled.gates) == (kind == "Q4_K")
+    for m in (32, 48, 64, 33):
+        for project in (tiled, regular):
+            y = project(weights, x[:m], True)
+            torch.testing.assert_close(y.float().cpu(), ref[:m], atol=0.001, rtol=0.002)
+    with pytest.raises(ValueError, match="aligned"):
+        tiled(weights, x.new_zeros((48, k + 1))[:, 1:], True)
 
 
 def test_prefix_errors():
@@ -60,6 +73,10 @@ def test_prefix_errors():
         Qwen35Router(None, None, reuse=False, graph_tokens=32)
     with pytest.raises(ValueError, match="suffix bucket"):
         Qwen35Router(None, None, graph_tokens=-1)
+    with pytest.raises(ValueError, match="three graph"):
+        Qwen35Router(None, None, tiled=True, graph_tokens=32)
+    with pytest.raises(ValueError, match="reusable prefix"):
+        Qwen35Router(None, None, tiled=True, reuse=False)
     with pytest.raises(ValueError, match="Token prefix mismatch"):
         Qwen35Router.scores(SimpleNamespace(prefix=[5, 6]), [5, 1])
     with pytest.raises(ValueError, match="plain-text"):
@@ -295,7 +312,8 @@ def test_restore_and_extend(device, capture):
 
 
 @pytest.mark.parametrize("device", GPU)
-def test_suffix_graph_and_fallback(device):
+@pytest.mark.parametrize("tiled", [False, True])
+def test_suffix_graph_and_fallback(device, tiled):
     from types import SimpleNamespace
 
     from kuda.routing import Qwen35Router
@@ -310,15 +328,26 @@ def test_suffix_graph_and_fallback(device):
             return {"billing": 12, "technical": 87, "sales": 209}.get(name)
 
     model = miniature(device)
-    router = Qwen35Router(model, Tokens(), capacity=80, graph_tokens=32)
-    ref = Qwen35Router(model, Tokens(), capacity=80, reuse=False)
+    if tiled:
+        from kuda.gguf import BLOCKS, repack
+
+        with pytest.raises(ValueError, match="Q4_K"):
+            Qwen35Router(model, Tokens(), capacity=96, tiled=True)
+        raw = torch.randint(0, 256, (1024, BLOCKS["Q4_K"][2]), device=device, dtype=torch.uint8)
+        raw[:, :4] = torch.tensor([0, 2, 0, 1], dtype=torch.uint8, device=device)
+        model.layers[0].gate_up = repack(raw, "Q4_K", 1024, 256)
+    router = Qwen35Router(
+        model, Tokens(), capacity=96, graph_tokens=0 if tiled else 32, tiled=tiled
+    )
+    ref = Qwen35Router(model, Tokens(), capacity=96, reuse=False)
+    assert router.buckets == ((32, 48, 64) if tiled else (32,))
     # The fallback updates state and replaces cache entries. A later graph
     # replay must restore the prefix, even after a maximum-length suffix.
-    for length in [1, 13, 32, 33, 64, 3, 27, 1]:
+    for length in [1, 13, 32, 33, 48, 49, 64, 65, 80, 3, 47, 62, 27, 1]:
         ids = router.prefix + [int(v) for v in range(80, 80 + length)]
         expected = ref.scores(ids)
         torch.testing.assert_close(router.scores(ids), expected, atol=0.003, rtol=0.005)
-    for length in [0, 65]:
+    for length in [0, 81]:
         with pytest.raises(ValueError):
             router.scores(router.prefix + [11] * length)
     with pytest.raises(ValueError):

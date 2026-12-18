@@ -12,6 +12,7 @@
     "hybrid_split": "53d7b5e09e6c6383",
     "prefill": "b11e033e80d3135f",
     "quant": "74e828db5e4dc7a0",
+    "router_mm": "0f974a69a45209be",
     "speech": "706dd2f3dfa24c5c"
   },
   "targets": {
@@ -52,6 +53,10 @@
         "quant": {
           "entries": 89,
           "sha256": "1181e03f17fc79c59bafe3ae93948b5fa28c02467b6a322a71fb5a03e886979b"
+        },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "22bb9937598e6c891c33e10c524019058dcaa13c67991d139c4667edb1110cf7"
         },
         "speech": {
           "entries": 2,
@@ -106,6 +111,10 @@
           "entries": 89,
           "sha256": "d2b03511dbc8b557617584654eaa1e1321ba594c49b1b1fcb31eecadc3f2835c"
         },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "8c340c6cbae8f806183a7429af8e5f0d04b73e6842f175068498b7014a892828"
+        },
         "speech": {
           "entries": 2,
           "sha256": "8dae0199dacfb3692790fa8fba239b340e5f844105b7065c54cb9cf9461b2aac"
@@ -155,6 +164,10 @@
         "quant": {
           "entries": 89,
           "sha256": "dd032d987a8acf2d184d6bd59b3fcdeb5b0bf16774cb35923a4a6ca0392506cb"
+        },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "53d43c3d4c1158ffb8d516abe57c257dd124e69d7fb9e3a8f589eb9f471f23f3"
         },
         "speech": {
           "entries": 2,
@@ -209,6 +222,10 @@
           "entries": 89,
           "sha256": "764fcbdc4571a88979c8413ec170a4c39f773eaf693f905850213a9cd60d4ecd"
         },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "70348a13ec263b61fa719de514a5c1ee1677f0d7d0b6219e0dcaf15bcdd831d7"
+        },
         "speech": {
           "entries": 2,
           "sha256": "178215503000c057020768094043d913008d1e628921555dfa6ec9e98b11386a"
@@ -262,6 +279,10 @@
           "entries": 89,
           "sha256": "0dd5d1f54aab8239c39bb2f01b810a97805ebb7884f57132415c1c449068bfe3"
         },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "c908dacc99dcc1c16f712a2ef4800af4f7462bc4fcb501c7b88368859847ec9a"
+        },
         "speech": {
           "entries": 2,
           "sha256": "78e4526afa660d7179054cf140a8466319fba01ce7294de255ca335ac86898d8"
@@ -314,6 +335,10 @@
         "quant": {
           "entries": 89,
           "sha256": "3b3d7dc0b3f211060403c9f6ea8920a595db5abb9817ab539c767834d6f1b371"
+        },
+        "router_mm": {
+          "entries": 9,
+          "sha256": "a80718a79baa2d0ed6b68abbb036680499539f84a6f722ca833c49dbfc6f8c8b"
         },
         "speech": {
           "entries": 2,

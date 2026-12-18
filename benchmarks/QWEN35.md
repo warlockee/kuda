@@ -66,9 +66,35 @@ Two independent processes per method ran in opposite method order. Each used one
 3. [Short WMMA projections](../src/kuda/csrc/hybrid_mm.cu) handle selected 5–32 row shapes. At 192 or more input rows, adaptive projections with at least 256 output rows can use a temporary FP16 matrix. The default packed mode remains available for tighter memory budgets.
 4. [The router](../src/kuda/routing.py) saves the recurrent state, reuses immutable KV prefix storage and verifies the entire prefix at token level. The captured path right-pads a suffix and selects the last real hidden state. Later padded entries cannot affect an earlier causal decision. They do change the final recurrent state, so every replay restores it first. Each session is mutable, single-stream and serial. Do not share it concurrently.
 
+### What happens when tickets get longer?
+
+After the short sample, we wrote [18 additional tickets](fixtures/route-mixed.jsonl) evenly split across the three labels and two languages. Six suffixes were 44–49 tokens long. We used this set during kernel development. We then froze the schedule and wrote a separate [36-ticket challenge](fixtures/route-challenge.jsonl), including multi-issue messages and longer descriptions. No truncation or length filtering. All sets are hand-written, with no evidence about real customer traffic.
+
+The table reports **P50 / P95 in milliseconds** for Qwen3.5-9B Q4_K_M on the same TITAN V. The graph column counts eligible unique requests. The last column is the maximum live allocation reported by PyTorch across the two KUDA processes in MiB. Each row uses a newly measured llama.cpp comparison. All decisions were stable and correct on these two small sets.
+
+| Set and policy | Reused tokens on both sides | Graph coverage | llama.cpp | KUDA | Peak MiB |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [18 standard](results/targets/qwen35/inference/mixed) | 130 | 12/18 | 42.19 / 61.75 | 29.15 / 59.08 | 5,559 |
+| 18 tiled | 133 | 18/18 | 37.37 / 53.46 | 26.36 / 32.97 | 7,295 |
+| [36 standard](results/targets/qwen35/inference/challenge) | 130 | 12/36 | **52.67** / 131.45 | 56.07 / 87.00 | 5,576 |
+| 36 tiled | 133 | 31/36 | 48.23 / 131.13 | 32.81 / 86.71 | 7,304 |
+
+* The extended prefix includes the same three constant user-header tokens on both sides. The full input token IDs, checkpoint and candidate tokens are unchanged. The baseline improves too. Compare within each row. Cross-row differences reflect several changes at once.
+* The [tiled schedule](../src/kuda/_routing_tiles.py) retains a second copy of the large Q4_K gate/up projections in 64-weight stripes. The [WMMA kernel](../src/kuda/csrc/router_mm.cu) keeps the exact integer codes and group coefficients. Each suffix uses the smallest fitting bucket of 32, 48 or 64 tokens. Causal evaluation selects the real last token before padding. Each call first restores the saved state. Longer suffixes use ordinary prefix reuse and the full output projection. A complete prompt must fit 512 tokens.
+* The tiled mode used about 1.7 GiB more live PyTorch memory. Driver allocations, allocator reservations and other processes can increase the actual requirement. It is opt-in. Budget memory and check peak use before trying it, especially on display GPUs.
+* Each pair ran llama.cpp, KUDA, KUDA, llama.cpp with a warmup pass followed by three timed passes in each process. That gives 108 or 216 timed decisions per engine. The thermally gated protocol and timing boundaries are the same as above. The 36-ticket standard median favors llama.cpp. Five extended suffixes still exceed 64 tokens, with a KUDA P95 of 88.87 ms in that subgroup. The 36-ticket tiled result misses a 35 ms target despite a 32.81 ms median.
+* The [local assessment](../deploy/README.md#evaluate-a-routing-target) uses each individual process for the P95 limit. At a minimum of 95% correct and a maximum P95 of 35 ms, only tiled KUDA passed on the 18 additional tickets. Neither engine passed the longer challenge. Set a target before measuring your own workload.
+
+To reproduce the additional paired runs after preparing the models and standalone reference, use a new directory. On WSL2 add `--library-dir /usr/lib/wsl/lib` when needed.
+
+```bash
+python benchmarks/run_hybrid.py models local/llama70 local/routing-samples --suites mixed challenge
+python benchmarks/verify_hybrid.py --root local/routing-samples --suites mixed challenge
+```
+
 ### Cross-device checks
 
-[Independent device traces](results/targets/qwen35/inference/devices) and the TITAN V packed run cover sm_70, sm_75 and sm_89 using nvcc and kvcc. On 9B, the 65 fixed decisions and 17 greedy decisions matched across the recorded devices. The local TITAN V and RTX 2080 used PyTorch `2.16.0+ku129.multi.kv135`. The RTX 4090 used `2.16.0+cu132`. These compare KUDA outputs in packed mode. They provide no llama.cpp performance comparison on either RTX device. The [target manifests](results/targets/qwen35) record 10 modules × 6 architectures × 2 compiler paths. The three Ampere targets have static checks only. No AMD or physical Kepler execution is included.
+[Independent device traces](results/targets/qwen35/inference/devices) and the TITAN V packed run cover sm_70, sm_75 and sm_89 using nvcc and kvcc. On 9B, the 65 fixed decisions and 17 greedy decisions matched across the recorded devices. The local TITAN V and RTX 2080 used PyTorch `2.16.0+ku129.multi.kv135`. The RTX 4090 used `2.16.0+cu132`. These compare KUDA outputs in packed mode. They provide no llama.cpp performance comparison on either RTX device. The [target manifests](results/targets/qwen35) record 11 modules × 6 architectures × 2 compiler paths. The three Ampere targets have static checks only. No AMD or physical Kepler execution is included.
 
 ## Verify on a CPU
 

@@ -2,8 +2,8 @@
   "schema": 1,
   "platform": "WSL2 Ubuntu 24.04 x86-64",
   "driver": "560.94",
-  "context_sha256": "2ffd4a2dcd75d93810eca125063f7635af5bff3b978b3a78d0cc6fd8a760ef38",
-  "local_image": "sha256:dee20362223c451d1ce3e453e484681fbd9d7828b64dcbd099be9a6adae668a1",
+  "context_sha256": "67eebbd6000831ca6014e3c7f31f80ca5903ee7b73e7d8192ddc63e1d4b3a7f0",
+  "local_image": "sha256:05c14f9f1c687fa19e6997f78858549ecf17d914b0dc572f77ad0d8a721cd01a",
   "test_modules": [
     "attention",
     "bf16",
@@ -59,7 +59,7 @@
         "Paris"
       ],
       "peak_torch_mib": 5510,
-      "passed": 473,
+      "passed": 474,
       "skipped": 0
     },
     {
@@ -88,7 +88,7 @@
         "Paris"
       ],
       "peak_torch_mib": 5510,
-      "passed": 473,
+      "passed": 474,
       "skipped": 0
     }
   ],
@@ -101,6 +101,10 @@
     "cuda": "12.9",
     "model": "Qwen3.5-0.8B-Q4_0.gguf",
     "sha256": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
+    "prefix": 130,
+    "buckets": [
+      32
+    ],
     "lines": [
       "我在安装后登录不了，界面黑屏了。",
       "想给50个员工购买许可证，能否报价？",
@@ -144,5 +148,52 @@
     "sha256": "57d1997790d1744fba5b40a7317df71ea5e2acee28c47e78f0cce39c0703f8cf",
     "prompt": "What is the capital of France? Only give the name.",
     "answer": "Paris"
+  },
+  "route_tiled": {
+    "name": "NVIDIA TITAN V",
+    "sm": 70,
+    "visible_cuda_devices": 1,
+    "uuid_matches": true,
+    "torch": "2.16.0+ku129.multi.kv135",
+    "cuda": "12.9",
+    "model": "Qwen3.5-9B-Q4_K_M.gguf",
+    "sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+    "prefix": 133,
+    "buckets": [
+      32,
+      48,
+      64
+    ],
+    "lines": [
+      "我在安装后登录不了，界面黑屏了。",
+      "想给50个员工购买许可证，能否报价？",
+      "付款重复，帮我核实一下。"
+    ],
+    "results": [
+      {
+        "label": "TECH",
+        "scores": [
+          0.0004238786350470036,
+          0.9995617270469666,
+          1.439145580661716e-05
+        ]
+      },
+      {
+        "label": "SALES",
+        "scores": [
+          0.008061676286160946,
+          3.912461397703737e-05,
+          0.9918991327285767
+        ]
+      },
+      {
+        "label": "BILLING",
+        "scores": [
+          0.9999697208404541,
+          2.75356178462971e-05,
+          2.791049610095797e-06
+        ]
+      }
+    ]
   }
 }

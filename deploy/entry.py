@@ -35,7 +35,10 @@ def main():
     parser.add_argument("mode", choices=("check", "smoke", "route", "ask", "tests"))
     parser.add_argument("--variant", choices=MODELS, default="0.8B")
     parser.add_argument("--full", action="store_true")
+    parser.add_argument("--tiled", action="store_true")
     args = parser.parse_args()
+    if args.tiled and (args.mode != "route" or args.variant != "9B"):
+        parser.error("--tiled is only for route --variant 9B")
     import torch
 
     from kuda.doctor import check_device
@@ -85,7 +88,10 @@ def main():
         model = Qwen35(model_file)
         info.update(model=name, sha256=sha)
         if args.mode == "route":
-            router = Qwen35Router(model, tok, graph_tokens=32)
+            router = Qwen35Router(
+                model, tok, graph_tokens=0 if args.tiled else 32, tiled=args.tiled
+            )
+            info.update(prefix=len(router.prefix), buckets=list(router.buckets))
             print(json.dumps(info), flush=True)
             for line in sys.stdin:
                 label, scores = router(line.strip())

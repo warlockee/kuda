@@ -71,6 +71,22 @@ def compute(records, targets, accuracy, p95):
         }
         for i, label in enumerate(LABELS)
     }
+    # Fixed bands let callers identify a change in the mix of requests.
+    # Avoid exposing isolated per-ticket latencies in small subgroups.
+    source = records[0]
+    lengths = [t - source["prefix"] for t in source["tokens"]]
+    bands = []
+    for lower, upper in ((1, 32), (33, 48), (49, 64), (65, 512)):
+        group = [j for j, length in enumerate(lengths) if lower <= length <= upper]
+        if len(group) >= 4:
+            values = [v for j in group for v in measured[j::n]]
+            bands.append(
+                {
+                    "suffix": f"{lower}-{upper}" if upper != 512 else "65+",
+                    "tickets": len(group),
+                    **evidence.stats(values),
+                }
+            )
     return {
         "correct": sum(hits),
         "accuracy_pct": score,
@@ -79,11 +95,12 @@ def compute(records, targets, accuracy, p95):
         "timings": len(measured),
         **evidence.stats(measured),
         "process_p95_ms": per_process,
+        "by_suffix": bands,
         "meets": stable and score >= accuracy and max(per_process) <= p95,
     }, choices[0]
 
 
-def assess(pairs, variant, accuracy, p95, *, private=False):
+def assess(pairs, variant, accuracy, p95, *, private=False, tiled=False, example=None):
     """Validate inputs and recompute decisions from raw rows, never reported medians."""
     thresholds(accuracy, p95)
     require(
@@ -91,6 +108,10 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
         "Require two new processes per engine",
     )
     first = pairs["llama.cpp"][0]
+    require(not tiled or variant == "9B", "Tiled graphs require the 9B fixture")
+    require(not example or (not private and variant == "9B"), "Use a single 9B example")
+    prefix = 133 if tiled else 130
+    buckets = [32, 48, 64] if tiled else [32]
     targets = first["targets"]
     require(
         3 <= len(targets) <= 256
@@ -99,15 +120,18 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
         "Need examples of all three classes",
     )
     require(
-        first["prefix"] == 130
+        first["prefix"] == prefix
         and len(first["tokens"]) == len(targets)
-        and all(type(t) is int and 130 < t <= 512 for t in first["tokens"]),
+        and all(type(t) is int and prefix < t <= 512 for t in first["tokens"]),
         "Bad shared instruction prefix or request length",
     )
     require(re.fullmatch("[0-9a-f]{64}", first["fixture_sha256"]), "Missing fixture hash")
     if not private:
+        fixture, labels = (
+            evidence.example_inputs(example) if example else (evidence.ROUTES, evidence.TARGETS)
+        )
         require(
-            first["fixture_sha256"] == evidence.ROUTES and targets == evidence.TARGETS,
+            first["fixture_sha256"] == fixture and targets == labels,
             "Public reference tickets do not match",
         )
     gpu, sm = first["engine"]["device"], first["engine"]["sm"]
@@ -139,7 +163,7 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
             )
             require(
                 record["labels"] == list(LABELS)
-                and record["set"] == ("private" if private else "held-out"),
+                and record["set"] == ("private" if private else example or "held-out"),
                 "Mixed label sets or ticket sources",
             )
             e = record["engine"]
@@ -149,11 +173,19 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
                     e["build"] == run_hybrid.PIN
                     and e["offloaded"] == layers
                     and e["runner_sha256"] == runner
-                    and record["graph_tokens"] == 0,
+                    and record["graph_tokens"] == 0
+                    and record.get("buckets", []) == [],
                     "Reference build or offload changed",
                 )
             else:
-                require(e["torch"] == torch and record["graph_tokens"] == 32, "Runtime drift")
+                require(
+                    e["torch"] == torch
+                    and record["graph_tokens"] == buckets[-1]
+                    and record.get("buckets", [32]) == buckets
+                    and type(e["peak_torch_bytes"]) is int
+                    and e["peak_torch_bytes"] > 0,
+                    "Runtime drift",
+                )
         results[name], predicted[name] = compute(records, targets, accuracy, p95)
     baseline, kuda = (results[name] for name in ENGINES)
     decision = (
@@ -166,6 +198,7 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
     return {
         "schema": "kuda.router-pilot.v1",
         "data": "local" if private else "synthetic",
+        "example": None if private else example or "short",
         "gpu": gpu,
         "sm": sm,
         "torch": torch,
@@ -175,7 +208,12 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
         "llama_commit": run_hybrid.PIN,
         "runner_sha256": runner,
         "tickets": len(targets),
-        "suffixes_in_bucket": sum(t <= 162 for t in first["tokens"]),
+        "prefix_tokens": prefix,
+        "buckets": buckets,
+        "kuda_peak_torch_mib": round(
+            max(r["engine"]["peak_torch_bytes"] for r in pairs["kuda"]) / 2**20
+        ),
+        "suffixes_in_bucket": sum(t <= prefix + buckets[-1] for t in first["tokens"]),
         "min_accuracy_pct": accuracy,
         "max_p95_ms": p95,
         "engines": results,
@@ -184,7 +222,11 @@ def assess(pairs, variant, accuracy, p95, *, private=False):
     }
 
 
-def recorded(variant):
+def recorded(variant, *, example=None, tiled=False):
+    if example:
+        require(variant == "9B", "Extended examples require 9B")
+        return evidence.example_records(evidence.ROOT, example, tiled)
+    require(not tiled, "Select an extended recorded example")
     stem = "main" if variant == "9B" else "tiny"
     pairs, peaks = {}, []
     for engine, mode in zip(ENGINES, ("lrs", "kgraph"), strict=True):
@@ -241,6 +283,10 @@ def live(args):
             ]
             if args.tickets:
                 cmd.extend(["--private-tickets", str(args.tickets)])
+            if args.example:
+                cmd.extend(["--example", args.example])
+            if args.tiled:
+                cmd.append("--tiled")
             if name == "llama.cpp":
                 cmd.extend(
                     [
@@ -254,7 +300,7 @@ def live(args):
                 )
                 for lib in args.library_dir:
                     cmd.extend(["--library-dir", str(lib)])
-            else:
+            elif not args.tiled:
                 cmd.extend(["--graph-tokens", "32"])
             samples = run_hybrid.gated(cmd, target, args)
             peaks.append(max(sample["celsius"] for sample in samples))
@@ -284,11 +330,24 @@ def main():
     parser.add_argument("--models", type=Path)
     parser.add_argument("--baseline", type=Path)
     parser.add_argument("--library-dir", type=Path, action="append", default=[])
-    parser.add_argument(
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument(
+        "--example", choices=evidence.EXAMPLES, help="Additional public 9B workload"
+    )
+    source.add_argument(
         "--tickets", type=Path, help="Optional UTF-8 local JSONL with label and text"
     )
     parser.add_argument("--gpu", type=int, default=0)
+    parser.add_argument(
+        "--tiled",
+        action="store_true",
+        help="Extra 9B Q4_K copies, 32/48/64 graphs and a longer shared prefix on both engines",
+    )
     args = parser.parse_args()
+    if (args.example or args.tiled) and args.variant != "9B":
+        parser.error("Use --tiled and extended examples only with --variant 9B")
+    if args.tiled and args.recorded and not args.example:
+        parser.error("Recorded --tiled requires --example mixed or --example challenge")
     args.start_c, args.stop_c, args.timeout = 62, 85, 480
     thresholds(args.min_accuracy, args.p95_ms)
     if args.out.exists() or args.out.is_symlink():
@@ -298,8 +357,18 @@ def main():
     if args.live and (not args.models or not args.baseline):
         parser.error("Live comparisons require --models and --baseline")
     os.umask(0o077)
-    pairs, peak = live(args) if args.live else recorded(args.variant)
-    result = assess(pairs, args.variant, args.min_accuracy, args.p95_ms, private=bool(args.tickets))
+    pairs, peak = (
+        live(args) if args.live else recorded(args.variant, example=args.example, tiled=args.tiled)
+    )
+    result = assess(
+        pairs,
+        args.variant,
+        args.min_accuracy,
+        args.p95_ms,
+        private=bool(args.tickets),
+        tiled=args.tiled,
+        example=args.example,
+    )
     result.update(origin="live" if args.live else "recorded", peak_c=peak)
     html = render(result)
     args.out.mkdir(parents=True, exist_ok=False)

@@ -136,6 +136,18 @@ def jobs(suites):
                         if mode == "kgraph":
                             opts.extend(["--graph-tokens", "32"])
                         yield suite, f"{name}-{mode}{r}", size, mode[0] == "l", opts
+        elif suite in ("mixed", "challenge"):
+            # Observe both shared prefixes on the independent reference.
+            # Every pair uses L K K L with a fresh process for each run.
+            for plan in ("standard", "tiled"):
+                for mode in ("l1", "k1", "k2", "l2"):
+                    llama = mode.startswith("l")
+                    opts = ["--reuse", "--example", suite]
+                    if plan == "tiled":
+                        opts.append("--tiled")
+                    elif not llama:
+                        opts.extend(["--graph-tokens", "32"])
+                    yield suite, f"{plan}-{mode}", "9B", llama, opts
         elif suite in ("packed", "adaptive"):
             for name, (size, params) in FIXTURES.items():
                 for mode in ("l1", "k1", "k2", "l2"):
@@ -156,7 +168,7 @@ def main():
     parser.add_argument(
         "--suites",
         nargs="+",
-        choices=("adaptive", "packed", "routes"),
+        choices=("adaptive", "packed", "routes", "mixed", "challenge"),
         default=["adaptive", "routes", "packed"],
     )
     parser.add_argument("--gpu", type=int, default=0)
@@ -181,7 +193,8 @@ def main():
         target = directory / (name + ".json")
         source = args.models / f"Qwen3.5-{size}-GGUF"
         model = source / ("Qwen3.5-9B-Q4_K_M.gguf" if size == "9B" else "Qwen3.5-0.8B-Q4_0.gguf")
-        script = "hybrid_routes.py" if suite == "routes" else "hybrid_bench.py"
+        routing = suite in ("routes", "mixed", "challenge")
+        script = "hybrid_routes.py" if routing else "hybrid_bench.py"
         cmd = [
             sys.executable,
             str(HERE / script),
@@ -191,7 +204,7 @@ def main():
             *options,
         ]
         if llama:
-            binary = "router" if suite == "routes" else "runner"
+            binary = "router" if routing else "runner"
             cmd.extend(
                 [
                     "--llama-runner",

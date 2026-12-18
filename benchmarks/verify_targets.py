@@ -29,6 +29,7 @@ COUNTS = {
     "hybrid": 5,
     "hybrid_split": 2,
     "hybrid_mm": 4,
+    "router_mm": 9,
     "prefill": 41,
     "quant": 89,
     "speech": 2,

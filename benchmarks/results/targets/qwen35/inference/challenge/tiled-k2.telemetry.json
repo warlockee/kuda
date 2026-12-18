@@ -1,0 +1,224 @@
+{
+  "record_sha256": "7f234594191643f21efb201734c10aeb40d47250eb8a23580ecb3022ded899fc",
+  "start_limit_c": 62,
+  "stop_limit_c": 85,
+  "samples": [
+    {
+      "celsius": 62,
+      "watts": 32.53,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 0.0
+    },
+    {
+      "celsius": 62,
+      "watts": 32.43,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 0.507
+    },
+    {
+      "celsius": 62,
+      "watts": 32.43,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 1.015
+    },
+    {
+      "celsius": 62,
+      "watts": 32.53,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 1.528
+    },
+    {
+      "celsius": 62,
+      "watts": 32.24,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 2.036
+    },
+    {
+      "celsius": 62,
+      "watts": 32.44,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 2.549
+    },
+    {
+      "celsius": 62,
+      "watts": 32.34,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 3.06
+    },
+    {
+      "celsius": 62,
+      "watts": 32.34,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 3.573
+    },
+    {
+      "celsius": 62,
+      "watts": 32.24,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 4.081
+    },
+    {
+      "celsius": 62,
+      "watts": 32.24,
+      "sm_mhz": 135,
+      "thermal": false,
+      "seconds": 4.589
+    },
+    {
+      "celsius": 62,
+      "watts": 45.69,
+      "sm_mhz": 1200,
+      "thermal": false,
+      "seconds": 5.097
+    },
+    {
+      "celsius": 63,
+      "watts": 49.77,
+      "sm_mhz": 1320,
+      "thermal": false,
+      "seconds": 5.607
+    },
+    {
+      "celsius": 63,
+      "watts": 51.89,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 6.114
+    },
+    {
+      "celsius": 63,
+      "watts": 51.41,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 6.621
+    },
+    {
+      "celsius": 63,
+      "watts": 53.26,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 7.133
+    },
+    {
+      "celsius": 63,
+      "watts": 52.97,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 7.64
+    },
+    {
+      "celsius": 65,
+      "watts": 146.94,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 8.148
+    },
+    {
+      "celsius": 66,
+      "watts": 177.7,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 8.665
+    },
+    {
+      "celsius": 68,
+      "watts": 195.78,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 9.179
+    },
+    {
+      "celsius": 68,
+      "watts": 155.9,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 9.688
+    },
+    {
+      "celsius": 69,
+      "watts": 198.26,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 10.196
+    },
+    {
+      "celsius": 70,
+      "watts": 189.05,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 10.737
+    },
+    {
+      "celsius": 69,
+      "watts": 141.69,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 11.244
+    },
+    {
+      "celsius": 70,
+      "watts": 199.3,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 11.756
+    },
+    {
+      "celsius": 70,
+      "watts": 196.15,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 12.264
+    },
+    {
+      "celsius": 70,
+      "watts": 143.76,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 12.782
+    },
+    {
+      "celsius": 71,
+      "watts": 200.48,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 13.289
+    },
+    {
+      "celsius": 71,
+      "watts": 144.13,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 13.797
+    },
+    {
+      "celsius": 71,
+      "watts": 200.47,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 14.309
+    },
+    {
+      "celsius": 68,
+      "watts": 54.32,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 14.817
+    },
+    {
+      "celsius": 68,
+      "watts": 53.47,
+      "sm_mhz": 1335,
+      "thermal": false,
+      "seconds": 15.324
+    }
+  ]
+}

@@ -11,7 +11,7 @@ Start with an existing Linux GPU setup and a reviewed KUDA checkout. Run the [bu
 | Would a routing change be worthwhile? | [Local paired evaluation](#evaluate-a-routing-target) | Unique tickets, correct decisions and both per-process P95 limits |
 | Does a particular vLLM AWQ configuration work? | [Separate environment and launcher](../docs/serving.md#replay-the-titan-v-awq-check) | Explicit AWQ refusal, plugin execution and token trace |
 
-The [local container record](../benchmarks/results/targets/qwen35/containers.json) covers a TITAN V and an RTX 2080 on the same WSL2 workstation. Each process saw its selected CUDA device and passed 473 numerical tests without skips. Serial 9B checks returned Paris, 42 and Paris on each GPU. A separate 0.8B process routed three Chinese requests on the TITAN V and answered a geography question on the RTX 2080. These checks cover this build and host only. The recorded image digest identifies a local build. There is no corresponding public registry tag.
+The [local container record](../benchmarks/results/targets/qwen35/containers.json) covers a TITAN V and an RTX 2080 on the same WSL2 workstation. Each process saw its selected CUDA device and passed 474 numerical tests without skips. Serial 9B checks returned Paris, 42 and Paris on each GPU. Both 0.8B and tiled 9B routed three Chinese requests on the TITAN V. A separate 0.8B process answered a geography question on the RTX 2080. These checks cover this build and host only. The recorded image digest identifies a local build. There is no corresponding public registry tag.
 
 ## Start without installing PyTorch
 
@@ -94,6 +94,28 @@ python benchmarks/pilot.py --live --variant 9B --models models --baseline local/
 The reference process copies the same 130-token instruction prefix on each ticket. KUDA restores a saved state and replays a fixed bucket for suffixes of up to 32 tokens. Both paths return one of three labels. The two-process-per-engine order is llama.cpp, KUDA, KUDA, llama.cpp. Each process uses one warm-up and three timed passes through the tickets. Measurements cover resident inference and the host decision. They exclude tokenization, model load, queueing and networking. The prefilled sequence is limited to 512 tokens. Each run starts at 62 °C or below and stops on a reported thermal slowdown, 85 °C, a missing sensor or a timeout.
 
 Only the invoking user should have access to the inputs and working environment. The live command uses a private temporary directory in `/dev/shm`. Temporary files contain reconstructible token IDs and individual predictions. Normal completion removes them. A crash or system dump may leave copies. The two output files contain aggregate counts and latencies, versions, hardware and public model and executable checksums. They exclude customer text, token sequences, per-ticket labels, ticket hashes and filesystem paths. Review even the aggregate data before sharing. Nothing sends a report automatically.
+
+### Inspect mixed lengths
+
+The [longer 9B examples](../benchmarks/QWEN35.md#what-happens-when-tickets-get-longer) have both a standard and a tiled replay. With Python 3.10 or newer and no CUDA dependencies, compare both policies for 18 development cases and 36 additional cases.
+
+```bash
+python benchmarks/pilot.py --recorded --example mixed --variant 9B --min-accuracy 95 --p95-ms 35 --out local/mixed-standard
+python benchmarks/pilot.py --recorded --example mixed --tiled --variant 9B --min-accuracy 95 --p95-ms 35 --out local/mixed-tiled
+python benchmarks/pilot.py --recorded --example challenge --tiled --variant 9B --min-accuracy 95 --p95-ms 35 --out local/challenge-tiled
+```
+
+For a fresh 9B run, add `--tiled` to the live pilot. Both engines reuse an exact 133-token prefix including a three-token user header. KUDA captures 32, 48 and 64 token suffix graphs and keeps additional Q4_K weight copies. The 9B trials used about 1.7 GiB more live PyTorch memory than the standard 32-token graph. Longer suffixes automatically fall back to cached inference. The standard configuration remains the default. For each engine the report also shows pooled P95 by suffix length for groups of four or more distinct examples.
+
+Use `--example mixed` or `--example challenge` with public data, or `--tickets` with local data. These options are mutually exclusive. The optional tiled route is also available in the local command and read-only container.
+
+```bash
+q=models/Qwen3.5-9B-GGUF
+printf '%s\n' 'The desktop client will not open.' | \
+  python -m kuda.qwen35 "$q/Qwen3.5-9B-Q4_K_M.gguf" --tokenizer "$q/tokenizer.json" --router --tiled
+printf '%s\n' 'The desktop client will not open.' | \
+  python deploy/container.py route --runtime "$private/runtime" --models models --gpus 0 --variant 9B --tiled
+```
 
 ### Read the recommendation
 

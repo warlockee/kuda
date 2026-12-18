@@ -131,12 +131,12 @@ class Recurrent:
     norm: torch.Tensor
     output: PackedWeight
 
-    def __call__(self, x, cache, cs, pos, cfg, adaptive=False, offset=0):
+    def __call__(self, x, cache, cs, pos, cfg, adaptive=False, offset=0, project=_project):
         history, state = cache
         n, nk, nv = x.shape[0], cfg.groups, cfg.values
-        qkv = _project(self.qkv, x, adaptive)
+        qkv = project(self.qkv, x, adaptive)
         ba = self.beta_alpha(x)
-        gate = _project(self.gate, x, adaptive)
+        gate = project(self.gate, x, adaptive)
         if offset:
             # A multi-token extension must never read history concurrently
             # with the CTA writing the final history. Copy three input rows.
@@ -163,7 +163,7 @@ class Recurrent:
         )
         y = torch.empty_like(gate)
         launch("hybrid", "hybrid_norm", n * nv, 128, (out, self.norm, gate, y, cfg.eps))
-        return _project(self.output, y, adaptive)
+        return project(self.output, y, adaptive)
 
 
 @dataclass
@@ -174,12 +174,12 @@ class Full:
     kw: torch.Tensor
     output: PackedWeight
 
-    def __call__(self, x, cache, cs, pos, cfg, adaptive=False, offset=0):
+    def __call__(self, x, cache, cs, pos, cfg, adaptive=False, offset=0, project=_project):
         kc, vc = cache
         n, h, kv, cap = x.shape[0], cfg.heads, cfg.kv, kc.size(1)
-        qgk = _project(self.qgk, x, adaptive)
+        qgk = project(self.qgk, x, adaptive)
         q = x.new_empty((n, h * 256))
-        value = _project(self.v, x, adaptive)
+        value = project(self.v, x, adaptive)
         # Offset the table and the base addresses, preserving the physical
         # stride between KV heads. The attention kernel sees the full cache.
         if offset:
@@ -215,7 +215,7 @@ class Full:
                 launch("hybrid_split", "hybrid_combine", h, 256, (scratch, qgk, y, h, kv, parts))
         else:
             launch("hybrid", "hybrid_attend", (h, n, 1), 256, (q, qgk, kc, vc, pos, y, h, kv, cap))
-        return _project(self.output, y, adaptive)
+        return project(self.output, y, adaptive)
 
 
 @dataclass
@@ -341,7 +341,7 @@ class Session:
         if graph:
             self._capture()
 
-    def _run(self, tokens, pos, offset=0, *, select=None, output=None):
+    def _run(self, tokens, pos, offset=0, *, select=None, output=None, project=_project):
         x = self.model.embedding.gather(tokens)
         eps = self.model.cfg.eps
         for layer, cache in zip(self.model.layers, self.caches):
@@ -353,10 +353,11 @@ class Session:
                 self.model.cfg,
                 self.adaptive,
                 offset,
+                project,
             )
             z, x = rms_norm(y, layer.post, eps, residual=x)
-            gate = _project(layer.gate_up, z, self.adaptive)
-            x = x + _project(layer.down, swiglu(gate), self.adaptive)
+            gate = project(layer.gate_up, z, self.adaptive)
+            x = x + project(layer.down, swiglu(gate), self.adaptive)
         hidden = x[-1:] if select is None else x.index_select(0, select)
         head = self.model.output if output is None else output
         return head(rms_norm(hidden, self.model.norm, eps))[0]
@@ -520,7 +521,14 @@ def main():
         action="store_true",
         help="Split decode attention and use temporary FP16 matrices on long prompts",
     )
+    parser.add_argument(
+        "--tiled",
+        action="store_true",
+        help="9B router with extra Q4_K copies and 32/48/64-token graphs",
+    )
     args = parser.parse_args()
+    if args.tiled and (not args.router or args.no_graph):
+        parser.error("Use --tiled with --router and CUDA graphs")
     path = args.tokenizer
     tok = Tokenizer.from_file(str(path / "tokenizer.json" if path.is_dir() else path))
     stops = {tok.token_to_id(t) for t in ("<|im_end|>", "<|endoftext|>")}
@@ -534,7 +542,9 @@ def main():
     if args.router:
         from .routing import LABELS, Qwen35Router
 
-        router = Qwen35Router(model, tok, graph_tokens=0 if args.no_graph else 32)
+        router = Qwen35Router(
+            model, tok, graph_tokens=0 if args.no_graph or args.tiled else 32, tiled=args.tiled
+        )
 
         def respond(text):
             label, scores = router(text)

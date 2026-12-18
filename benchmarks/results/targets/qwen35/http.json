@@ -1,0 +1,72 @@
+{
+  "model": "Qwen2.5-7B-Instruct-AWQ",
+  "revision": "b25037543e9394b818fdfca67ab2a00ecc7dd641",
+  "sha256": {
+    "config.json": "ec0c1f5f875ad8bc1f78c5140c22dbdde1b55478442ad358e7a4d9ecf947a327",
+    "tokenizer.json": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+    "model.safetensors.index.json": "559b6859f37625080bf49eea80806ecc2f859a13b316b7fae2ff4432b6308e36",
+    "model-00001-of-00002.safetensors": "4ad6e70f93823a9228931615e04b5e9293854c236fb4bd5f85e27f3b600605ad",
+    "model-00002-of-00002.safetensors": "920a8cc9d3c81668f18014a69bb041ab8bab22a31640a713f90f5e7580e2f126"
+  },
+  "vllm": "0.19.1",
+  "torch": "2.10.0+cu128",
+  "transformers": "5.5.4",
+  "gpu": "NVIDIA TITAN V",
+  "capability": [
+    7,
+    0
+  ],
+  "host": "127.0.0.1",
+  "requests_per_run": 4,
+  "context": 256,
+  "max_tokens": 16,
+  "gpu_memory_utilization": 0.8,
+  "runs": [
+    {
+      "answers": [
+        "Paris",
+        "Paris",
+        "Paris",
+        "Paris"
+      ],
+      "stream": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "traces": [
+        "paged_prefill executed",
+        "paged_decode executed",
+        "awq projection executed"
+      ],
+      "projections": [],
+      "prefix_cache": false,
+      "eager": false,
+      "dtype": "half"
+    },
+    {
+      "answers": [
+        "Paris",
+        "Paris",
+        "Paris",
+        "Paris"
+      ],
+      "stream": [
+        false,
+        true,
+        true,
+        false
+      ],
+      "traces": [
+        "paged_prefill executed",
+        "paged_decode executed",
+        "awq projection executed"
+      ],
+      "projections": [],
+      "prefix_cache": true,
+      "eager": false,
+      "dtype": "half"
+    }
+  ]
+}

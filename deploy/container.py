@@ -169,6 +169,8 @@ def run(args, image, index):
     cmd.extend([image, args.mode, "--variant", args.variant])
     if args.full:
         cmd.append("--full")
+    if args.tiled:
+        cmd.append("--tiled")
     result = subprocess.run(
         cmd,
         env={**os.environ, "CUDA_VISIBLE_DEVICES": uuid},
@@ -192,9 +194,16 @@ def main():
     p.add_argument("--gpus", type=gpu_indices, default="0")
     p.add_argument("--full", action="store_true")
     p.add_argument(
+        "--tiled",
+        action="store_true",
+        help="9B route only. Reserves extra memory for graph buckets.",
+    )
+    p.add_argument(
         "--parallel", action="store_true", help="Independent checks only. Never benchmark this way."
     )
     args = p.parse_args()
+    if args.tiled and (args.mode != "route" or args.variant != "9B"):
+        p.error("--tiled is only for route --variant 9B")
     local_daemon()
     payload = context()
     tag = "kuda-local:probe-" + hashlib.sha256(payload).hexdigest()[:16]

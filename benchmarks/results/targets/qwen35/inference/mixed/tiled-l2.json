@@ -1,0 +1,544 @@
+{
+  "model": "Qwen3.5-9B-Q4_K_M.gguf",
+  "model_sha256": "03b74727a860a56338e042c4420bb3f04b2fec5734175f4cb9fa853daf52b7e8",
+  "tokenizer_sha256": "5f9e4d4901a92b997e463c1f46055088b6cca5ca61a6522d1b9f64c4bb81cb42",
+  "fixture_sha256": "34a7b7488583fe9c3bb2eec347994991bfb5076f0fb98a0772b3fc2d042e28e7",
+  "set": "mixed",
+  "labels": [
+    "BILLING",
+    "TECH",
+    "SALES"
+  ],
+  "targets": [
+    1,
+    0,
+    2,
+    1,
+    2,
+    0,
+    0,
+    1,
+    2,
+    2,
+    0,
+    1,
+    1,
+    2,
+    0,
+    1,
+    2,
+    0
+  ],
+  "tokens": [
+    156,
+    156,
+    159,
+    158,
+    152,
+    157,
+    155,
+    153,
+    151,
+    179,
+    178,
+    174,
+    179,
+    175,
+    179,
+    151,
+    150,
+    152
+  ],
+  "prefix": 133,
+  "warmup": 1,
+  "reps": 3,
+  "engine": {
+    "name": "llama.cpp",
+    "device": "NVIDIA TITAN V",
+    "sm": 70,
+    "offloaded": 33,
+    "libraries": [
+      "libc.so.6",
+      "libcublas.so.12",
+      "libcublasLt.so.12",
+      "libcuda.so.1",
+      "libcudart.so.12",
+      "libdl.so.2",
+      "libgcc_s.so.1",
+      "libggml-base.so.1",
+      "libggml-cpu.so.1",
+      "libggml-cuda.so.1",
+      "libggml.so.1",
+      "libgomp.so.1",
+      "libllama.so.1",
+      "libm.so.6",
+      "libpthread.so.0",
+      "librt.so.1",
+      "libstdc++.so.6"
+    ],
+    "build": "f48d38cc2985ac28cab5e6414623ddaedcee496d",
+    "runner_sha256": "898591f62b4dd4f4fc84dae00e2485dcbd3137eee2110dc65b92558fb7dff5e0"
+  },
+  "scores": {
+    "stable": true,
+    "correct": 18,
+    "selected": [
+      1,
+      0,
+      2,
+      1,
+      2,
+      0,
+      0,
+      1,
+      2,
+      2,
+      0,
+      1,
+      1,
+      2,
+      0,
+      1,
+      2,
+      0
+    ],
+    "median_ms": 37.2038,
+    "p95_ms": 53.4359,
+    "runs": [
+      {
+        "iteration": -1,
+        "query": 0,
+        "label": 1,
+        "ms": 50.117796
+      },
+      {
+        "iteration": -1,
+        "query": 1,
+        "label": 0,
+        "ms": 37.889592
+      },
+      {
+        "iteration": -1,
+        "query": 2,
+        "label": 2,
+        "ms": 42.434431
+      },
+      {
+        "iteration": -1,
+        "query": 3,
+        "label": 1,
+        "ms": 42.173986
+      },
+      {
+        "iteration": -1,
+        "query": 4,
+        "label": 2,
+        "ms": 40.039558
+      },
+      {
+        "iteration": -1,
+        "query": 5,
+        "label": 0,
+        "ms": 41.049507
+      },
+      {
+        "iteration": -1,
+        "query": 6,
+        "label": 0,
+        "ms": 40.035141
+      },
+      {
+        "iteration": -1,
+        "query": 7,
+        "label": 1,
+        "ms": 36.729708
+      },
+      {
+        "iteration": -1,
+        "query": 8,
+        "label": 2,
+        "ms": 36.35072
+      },
+      {
+        "iteration": -1,
+        "query": 9,
+        "label": 2,
+        "ms": 54.451078
+      },
+      {
+        "iteration": -1,
+        "query": 10,
+        "label": 0,
+        "ms": 52.994533
+      },
+      {
+        "iteration": -1,
+        "query": 11,
+        "label": 1,
+        "ms": 52.420738
+      },
+      {
+        "iteration": -1,
+        "query": 12,
+        "label": 1,
+        "ms": 53.295579
+      },
+      {
+        "iteration": -1,
+        "query": 13,
+        "label": 2,
+        "ms": 52.551989
+      },
+      {
+        "iteration": -1,
+        "query": 14,
+        "label": 0,
+        "ms": 53.28622
+      },
+      {
+        "iteration": -1,
+        "query": 15,
+        "label": 1,
+        "ms": 36.509478
+      },
+      {
+        "iteration": -1,
+        "query": 16,
+        "label": 2,
+        "ms": 36.33897
+      },
+      {
+        "iteration": -1,
+        "query": 17,
+        "label": 0,
+        "ms": 36.504178
+      },
+      {
+        "iteration": 0,
+        "query": 0,
+        "label": 1,
+        "ms": 37.125304
+      },
+      {
+        "iteration": 0,
+        "query": 1,
+        "label": 0,
+        "ms": 31.653023
+      },
+      {
+        "iteration": 0,
+        "query": 2,
+        "label": 2,
+        "ms": 41.77142
+      },
+      {
+        "iteration": 0,
+        "query": 3,
+        "label": 1,
+        "ms": 41.614121
+      },
+      {
+        "iteration": 0,
+        "query": 4,
+        "label": 2,
+        "ms": 36.679366
+      },
+      {
+        "iteration": 0,
+        "query": 5,
+        "label": 0,
+        "ms": 37.130542
+      },
+      {
+        "iteration": 0,
+        "query": 6,
+        "label": 0,
+        "ms": 36.926557
+      },
+      {
+        "iteration": 0,
+        "query": 7,
+        "label": 1,
+        "ms": 36.615727
+      },
+      {
+        "iteration": 0,
+        "query": 8,
+        "label": 2,
+        "ms": 36.380049
+      },
+      {
+        "iteration": 0,
+        "query": 9,
+        "label": 2,
+        "ms": 52.961724
+      },
+      {
+        "iteration": 0,
+        "query": 10,
+        "label": 0,
+        "ms": 53.041553
+      },
+      {
+        "iteration": 0,
+        "query": 11,
+        "label": 1,
+        "ms": 52.32463
+      },
+      {
+        "iteration": 0,
+        "query": 12,
+        "label": 1,
+        "ms": 53.211609
+      },
+      {
+        "iteration": 0,
+        "query": 13,
+        "label": 2,
+        "ms": 52.608028
+      },
+      {
+        "iteration": 0,
+        "query": 14,
+        "label": 0,
+        "ms": 53.221651
+      },
+      {
+        "iteration": 0,
+        "query": 15,
+        "label": 1,
+        "ms": 36.572227
+      },
+      {
+        "iteration": 0,
+        "query": 16,
+        "label": 2,
+        "ms": 36.355301
+      },
+      {
+        "iteration": 0,
+        "query": 17,
+        "label": 0,
+        "ms": 36.497891
+      },
+      {
+        "iteration": 1,
+        "query": 0,
+        "label": 1,
+        "ms": 36.920644
+      },
+      {
+        "iteration": 1,
+        "query": 1,
+        "label": 0,
+        "ms": 31.592674
+      },
+      {
+        "iteration": 1,
+        "query": 2,
+        "label": 2,
+        "ms": 41.818769
+      },
+      {
+        "iteration": 1,
+        "query": 3,
+        "label": 1,
+        "ms": 41.482902
+      },
+      {
+        "iteration": 1,
+        "query": 4,
+        "label": 2,
+        "ms": 36.494431
+      },
+      {
+        "iteration": 1,
+        "query": 5,
+        "label": 0,
+        "ms": 37.146063
+      },
+      {
+        "iteration": 1,
+        "query": 6,
+        "label": 0,
+        "ms": 36.970823
+      },
+      {
+        "iteration": 1,
+        "query": 7,
+        "label": 1,
+        "ms": 40.537054
+      },
+      {
+        "iteration": 1,
+        "query": 8,
+        "label": 2,
+        "ms": 39.470385
+      },
+      {
+        "iteration": 1,
+        "query": 9,
+        "label": 2,
+        "ms": 53.34994
+      },
+      {
+        "iteration": 1,
+        "query": 10,
+        "label": 0,
+        "ms": 53.372799
+      },
+      {
+        "iteration": 1,
+        "query": 11,
+        "label": 1,
+        "ms": 52.507319
+      },
+      {
+        "iteration": 1,
+        "query": 12,
+        "label": 1,
+        "ms": 53.503274
+      },
+      {
+        "iteration": 1,
+        "query": 13,
+        "label": 2,
+        "ms": 52.882465
+      },
+      {
+        "iteration": 1,
+        "query": 14,
+        "label": 0,
+        "ms": 53.465928
+      },
+      {
+        "iteration": 1,
+        "query": 15,
+        "label": 1,
+        "ms": 36.502308
+      },
+      {
+        "iteration": 1,
+        "query": 16,
+        "label": 2,
+        "ms": 36.196332
+      },
+      {
+        "iteration": 1,
+        "query": 17,
+        "label": 0,
+        "ms": 36.524958
+      },
+      {
+        "iteration": 2,
+        "query": 0,
+        "label": 1,
+        "ms": 37.184951
+      },
+      {
+        "iteration": 2,
+        "query": 1,
+        "label": 0,
+        "ms": 31.531554
+      },
+      {
+        "iteration": 2,
+        "query": 2,
+        "label": 2,
+        "ms": 42.080446
+      },
+      {
+        "iteration": 2,
+        "query": 3,
+        "label": 1,
+        "ms": 41.72854
+      },
+      {
+        "iteration": 2,
+        "query": 4,
+        "label": 2,
+        "ms": 36.663126
+      },
+      {
+        "iteration": 2,
+        "query": 5,
+        "label": 0,
+        "ms": 37.22262
+      },
+      {
+        "iteration": 2,
+        "query": 6,
+        "label": 0,
+        "ms": 36.998574
+      },
+      {
+        "iteration": 2,
+        "query": 7,
+        "label": 1,
+        "ms": 36.758925
+      },
+      {
+        "iteration": 2,
+        "query": 8,
+        "label": 2,
+        "ms": 36.154473
+      },
+      {
+        "iteration": 2,
+        "query": 9,
+        "label": 2,
+        "ms": 53.482508
+      },
+      {
+        "iteration": 2,
+        "query": 10,
+        "label": 0,
+        "ms": 53.228871
+      },
+      {
+        "iteration": 2,
+        "query": 11,
+        "label": 1,
+        "ms": 52.515016
+      },
+      {
+        "iteration": 2,
+        "query": 12,
+        "label": 1,
+        "ms": 53.419658
+      },
+      {
+        "iteration": 2,
+        "query": 13,
+        "label": 2,
+        "ms": 52.670747
+      },
+      {
+        "iteration": 2,
+        "query": 14,
+        "label": 0,
+        "ms": 53.352707
+      },
+      {
+        "iteration": 2,
+        "query": 15,
+        "label": 1,
+        "ms": 36.402709
+      },
+      {
+        "iteration": 2,
+        "query": 16,
+        "label": 2,
+        "ms": 36.225433
+      },
+      {
+        "iteration": 2,
+        "query": 17,
+        "label": 0,
+        "ms": 36.505269
+      }
+    ]
+  },
+  "graph_tokens": 0,
+  "buckets": []
+}

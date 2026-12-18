@@ -1,8 +1,13 @@
 """Read a small, local three-class routing evaluation without logging any message text."""
 
 import json
+from pathlib import Path
 
 LABELS = ("BILLING", "TECH", "SALES")
+EXAMPLES = {
+    key: Path(__file__).resolve().parent / "fixtures" / f"route-{key}.jsonl"
+    for key in ("mixed", "challenge")
+}
 
 
 def _unique(pairs):

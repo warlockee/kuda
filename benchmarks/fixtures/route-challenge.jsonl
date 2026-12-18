@@ -1,0 +1,36 @@
+{"label":"BILLING","text":"Please reverse the VAT on our paid invoice."}
+{"label":"TECH","text":"公司代理打开后，附件总是停在 97%。"}
+{"label":"SALES","text":"Are nonprofit seats sold in packs of ten?"}
+{"label":"TECH","text":"I get a blank document when I click Restore version."}
+{"label":"SALES","text":"你们有只在寒暑假启用的短期授权吗？"}
+{"label":"BILLING","text":"两笔预授权已经十天了，什么时候能解除？"}
+{"label":"SALES","text":"Can we pay for a proof of concept before an annual commitment?"}
+{"label":"TECH","text":"请问怎么撤销我误删的团队文件夹？"}
+{"label":"BILLING","text":"Our accounting team needs a duplicate tax receipt."}
+{"label":"TECH","text":"Our audit log page keeps loading forever."}
+{"label":"SALES","text":"正式购买前能安排工程师给我们做一场技术演示吗？"}
+{"label":"BILLING","text":"已购年费被按原价结算，请补退优惠券差额。"}
+{"label":"TECH","text":"We have paid in full and the purchase has been approved. Everyone in the office can access the web app, but the mobile app crashes as soon as the organization picker appears."}
+{"label":"SALES","text":"试用期间几位同事提到需要单点登录。想确认采购哪个套餐才包含这项能力，并请提供 80 人的阶梯价。"}
+{"label":"BILLING","text":"The issue with the old workspace has been fixed. The new invoice still includes all of its seats even though we retired that workspace before the billing cutoff."}
+{"label":"TECH","text":"我不是要改发票信息。我点开后台的发票下载按钮后，页面一直显示系统繁忙。已经换了浏览器，怎么排查这个故障？"}
+{"label":"SALES","text":"We are building a budget for a summer intern project. We need a quote for a single workspace, ideally with seats that we can reassign every two weeks."}
+{"label":"BILLING","text":"在商店购买后你们让我改用官网续订。现在同一个月在两个渠道都付过钱了，我希望能原路退回其中一笔。"}
+{"label":"TECH","text":"Our support team is locked out after a domain migration. I can still receive the verification email, but its link opens a page saying that this organization cannot be found. Clearing cookies did not help."}
+{"label":"SALES","text":"我们希望先做一个完全离线的付费试点。测试通过后再扩大到研发和财务两个部门，请问试点的最低购买数量以及后续升级如何计价？"}
+{"label":"BILLING","text":"A teammate says the missing credit only affects the invoice download. I checked the bank statement and the actual charge is wrong too. Please apply the promised service credit to this month."}
+{"label":"TECH","text":"客服已确认套餐里有报表功能。我打开周报看不到最新的三列，改列名后重新生成也没用，旁边的同事却能看全。请检查我的权限。"}
+{"label":"SALES","text":"A lab is considering moving from a competing product. We'd like to understand the migration package, potential volume discounts and annual rates for a shared installation serving several research groups."}
+{"label":"BILLING","text":"本月账单没有显示上月停机时承诺的抵用金额。请核实金额并在本次结算前扣除，避免我们重复走审批流程。"}
+{"label":"TECH","text":"I already spoke to an account manager, who said our subscription covers scheduled exports and offered us help with upgrades if we ever need more seats. There is no planned purchase. What I need now is a way to stop scheduled exports from silently skipping the last day of each month. The manual export works with identical date filters."}
+{"label":"SALES","text":"我们目前用的是其他供应商的系统，年底到期。信息部有两个问题，一个是离线授权能否按季度续费，另一个是要不要额外购买审计功能。销售同事能否提供三年和五年的完整报价，分开列出初次安装和后期维护费，方便评审？"}
+{"label":"BILLING","text":"We moved one department from a monthly plan to an annual plan during the last billing cycle. The system applied the annual price correctly and the new dates in the portal make sense. Unfortunately the unused balance for the remaining days of the monthly plan has never been credited to the account. Please check the proration and send a corrected statement."}
+{"label":"TECH","text":"月初升级完成后采购同事可以在管理界面看到新增的账号数，我在网页端也可以给新同事正常分配账号。但客户端点开共享文档时依然提示需要登录，退出后重新登录又会提示已授权，回到原来文档还是无法阅读。想问该从哪里排查这个循环。"}
+{"label":"SALES","text":"We've been using your free hosted demo with a few consultants. We are now considering a private deployment behind our firewall and need the price of a pilot for a small internal group. Please also include a separate option for a much larger group if you offer different support levels. Our decision depends on the quoted amounts and when we could start."}
+{"label":"BILLING","text":"出差时因为看不到订阅状态，我在手机上重新买了一次套餐，回来后才发现公司管理员上周已经替我续费。两笔付款都成功了，客服建议我保留公司的授权，取消手机上的个人订阅。个人订阅已经取消，请问能否把这笔费用退到原来的银行卡？"}
+{"label":"SALES","text":"An existing contract is due for renewal. The business owner wants to compare the cost of adding read-only users to the current agreement with a new site license. Could you send the two offers separately?"}
+{"label":"BILLING","text":"前天用公司信用卡购买的订单已经完成，电子票据上的税号少了最后一位。可以把旧票作废后按正确税号重开吗？"}
+{"label":"TECH","text":"Moving a workspace between folders on the desktop app breaks the share link. The existing links stay valid if I move the workspace through a browser. Is there a workaround?"}
+{"label":"SALES","text":"合同里写着可选专属培训，我想要的是下季度采购时的培训和许可证打包价格，能否给我一份方案？"}
+{"label":"BILLING","text":"Our accountant needs the last four invoice PDFs combined with the original receipts to reconcile an unusually large payment at the end of the quarter."}
+{"label":"TECH","text":"我用新邮箱接受邀请之后总是回到旧组织，邀请页面显示已加入，但下拉菜单没有新组织。请帮忙定位原因。"}

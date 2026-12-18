@@ -39,6 +39,17 @@ Two recorded runs produced **88.37–89.52 tok/s** for one 32-token request and 
 
 This demonstrates one capability check in a pinned version. Other stacks already serve AWQ on Volta. In the [1Cat comparison](../benchmarks/SERVING.md), its original four-request path was faster. The [Qwen3.5 text decoder](../benchmarks/QWEN35.md) uses a separate GGUF path.
 
+### Check the local chat endpoint
+
+In the same pinned environment, run the [HTTP acceptance test](../integration/check_server.py) from the checkout. It starts a loopback-only endpoint, checks the model listing, sends four concurrent chat requests, checks the KUDA worker traces and stops the server. Two requests use JSON and two read server-sent events through the final completion marker.
+
+```bash
+VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py models/Qwen2.5-7B-Instruct-AWQ --report
+VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py models/Qwen2.5-7B-Instruct-AWQ --report --prefix-cache
+```
+
+The [recorded TITAN V checks](../benchmarks/results/targets/qwen35/http.json) returned Paris in all eight responses. Each process reported paged prefill, paged decode and AWQ projections. The second launch enabled prefix caching with a 32-token chunk budget. These are connectivity and execution checks. They do not establish a cache hit, sustained service capacity, authentication or a latency guarantee.
+
 ## Try a local model
 
 Start at the repository root with GCC and a CUDA 12.9 toolkit on `PATH`. See [build instructions](build.md) for the compiler options. Use a supported GPU index in `CUDA_VISIBLE_DEVICES`. The model fetch step connects to Hugging Face. Existing local checkpoints work offline.

@@ -40,6 +40,17 @@ CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-
 
 这只证明特定版本的一条路径。[1Cat 的四请求 AWQ 实验](../benchmarks/SERVING.md)中，其原有路径更快。[Qwen3.5 文本解码器](../benchmarks/QWEN35.md)走另一条 GGUF 路径。
 
+### 验收本机 HTTP 接口
+
+在上述固定环境中执行。脚本只在本机回环地址临时启动服务，检查模型清单，再并发发出两个普通请求和两个流式请求，最后检查实际调用的算子并停止服务。
+
+```bash
+VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py models/Qwen2.5-7B-Instruct-AWQ --report
+VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py models/Qwen2.5-7B-Instruct-AWQ --report --prefix-cache
+```
+
+[两次本机记录](../benchmarks/results/targets/qwen35/http.json)中 8 个请求都返回 Paris，流式请求包含结束标记。两次均确认运行了 KUDA 的分页预填充、解码和 AWQ 投影。第二次启用了前缀缓存，分块预算为 32 个 token。本实验没有测量缓存命中率、持续服务吞吐或公网安全性。
+
 ## 启动本地服务
 
 在仓库根目录使用 Linux x86-64、Python 3.12、GCC 和 CUDA 12.9 开发工具。为 vLLM 单独创建环境，避免与独立推理、语音和图像示例的 Transformers 4 依赖冲突。选择对应的 GPU 序号。下载脚本会联网获取固定版本的模型，已有本地权重可以跳过。

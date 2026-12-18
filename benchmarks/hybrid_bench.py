@@ -87,27 +87,37 @@ def llama(args, prompt, ids, *, route_fixture=None):
         }, [json.loads(s) for s in proc.stdout.splitlines() if s.strip()]
 
 
+def device_code(sm, adaptive, tiled=False):
+    from kuda._paths import target
+
+    manifest = {}
+    compilers = set()
+    modules = ["gguf", "quant", "fusion", "prefill", "hybrid"]
+    if adaptive:
+        modules.extend(["hybrid_split", "hybrid_mm"])
+    if tiled:
+        modules.append("router_mm")
+    for name in modules:
+        path = target(name, sm)
+        info = json.loads(path.with_suffix(".json").read_text())
+        if info["arch"] != sm or digest(path) != info["sha256"]:
+            raise ValueError(f"Stale image for {name}")
+        manifest[name] = info["sha256"]
+        compilers.add(info["compiler"])
+    if len(compilers) != 1:
+        raise ValueError("Build all required modules with one compiler")
+    return manifest, compilers.pop()
+
+
 def local(args, prompt, ids):
     import torch
 
     from kuda._driver import capability
-    from kuda._paths import target
     from kuda.qwen35 import Qwen35
 
     with torch.inference_mode():
         sm = capability("cuda:0")
-        manifest = {}
-        compilers = set()
-        modules = ("gguf", "quant", "fusion", "prefill", "hybrid")
-        for name in modules + (("hybrid_split", "hybrid_mm") if args.adaptive else ()):
-            path = target(name, sm)
-            info = json.loads(path.with_suffix(".json").read_text())
-            if info["arch"] != sm or digest(path) != info["sha256"]:
-                raise ValueError(f"Stale image for {name}")
-            manifest[name] = info["sha256"]
-            compilers.add(info["compiler"])
-        if len(compilers) != 1:
-            raise ValueError("Build all required modules with one compiler")
+        manifest, compiler = device_code(sm, args.adaptive)
         model = Qwen35(args.model)
         cap = ((prompt + args.steps + 255) // 256) * 256
         session = model.session(capacity=cap, graph=True, adaptive=args.adaptive)
@@ -143,7 +153,7 @@ def local(args, prompt, ids):
             "sm": sm,
             "torch": str(torch.__version__),
             "cuda": torch.version.cuda,
-            "compiler": compilers.pop(),
+            "compiler": compiler,
             "cubins": manifest,
             "adaptive": args.adaptive,
             "peak_torch_bytes": torch.cuda.max_memory_allocated(),

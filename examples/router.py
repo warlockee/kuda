@@ -30,12 +30,24 @@ if __name__ == "__main__":
         action="store_true",
         help="Dense Qwen3.5 GGUF with named labels and cached examples",
     )
+    parser.add_argument(
+        "--tiled",
+        action="store_true",
+        help="Qwen3.5-9B only. Use additional memory for 32/48/64-token graphs.",
+    )
     args = parser.parse_intermixed_args()
+    if args.tiled and not args.qwen35:
+        parser.error("--tiled requires --qwen35")
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     if args.qwen35:
         from kuda.qwen35 import Qwen35
 
-        router = Qwen35Router(Qwen35(args.model, device=args.device), tokenizer, graph_tokens=32)
+        router = Qwen35Router(
+            Qwen35(args.model, device=args.device),
+            tokenizer,
+            graph_tokens=0 if args.tiled else 32,
+            tiled=args.tiled,
+        )
     else:
         session = Decoder.load(args.model, device=args.device).session(512)
     for request in args.requests:

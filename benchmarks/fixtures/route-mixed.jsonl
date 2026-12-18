@@ -1,0 +1,18 @@
+{"label":"TECH","text":"导出的工作簿带有空列，重新安装客户端也没有解决。"}
+{"label":"BILLING","text":"The credit memo never reached my card. Can you check the reversal?"}
+{"label":"SALES","text":"I need a quote for 32 editors and 12 readers next quarter."}
+{"label":"TECH","text":"I can sign in on the web but passwordless login in the client fails."}
+{"label":"SALES","text":"是否可以在购买前安排一场面向财务团队的演示？"}
+{"label":"BILLING","text":"我这里只需要将上一张发票抬头改成新的公司名称，不需要增购账号。"}
+{"label":"BILLING","text":"The cancellation went through but my card is still being billed monthly."}
+{"label":"TECH","text":"打开上周的会议录音时播放器就闪退。"}
+{"label":"SALES","text":"Do you offer education discounts to small colleges?"}
+{"label":"SALES","text":"我们正在制定明年的采购预算，地区办公室希望了解购买 240 个席位的报价，另外也希望比较按月和按年的价差，能提供正式的分档价格吗？"}
+{"label":"BILLING","text":"We renewed last Friday. After comparing the credit card statement with two receipts this morning I see that the full amount was collected both on Friday and Saturday. Please investigate the duplicate charge."}
+{"label":"TECH","text":"The CSV export works with one workspace but fails after the latest client update whenever I select two projects from different teams. It shows an error before the download starts."}
+{"label":"TECH","text":"我一直在用网页端，昨天开始点开搜索栏会出现白屏。清理缓存、换浏览器并重新登录后，其他页面都正常，只有这个操作会让页面彻底卡住。"}
+{"label":"SALES","text":"Our pilot team has finished its evaluation. Before we decide which vendor to select, can you explain the license cost and the minimum number of seats for the enterprise plan?"}
+{"label":"BILLING","text":"我们部门昨天发现本期扣款与合同金额不符。根据上个月的收据，试用期内已经预付的金额没有在本期账单里抵扣，请核对并退还多扣部分。"}
+{"label":"TECH","text":"Audio goes silent when I leave fullscreen mode."}
+{"label":"SALES","text":"八人团队首次购买有什么优惠？"}
+{"label":"BILLING","text":"为什么我这个月的订阅被扣了三次款？"}
