@@ -53,6 +53,9 @@ def main():
     p.add_argument("--no-graph", action="store_true")
     p.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
     p.add_argument(
+        "--prefill-chunk-size", type=int, help="Process long prompts in chunks of this many tokens"
+    )
+    p.add_argument(
         "--fa3-kv",
         choices=("fp16", "fp8"),
         help="FA3 prompt and decode with FP16 or lossy E4M3FN cache",
@@ -68,7 +71,11 @@ def main():
     if model.cfg.family not in ("qwen2", "qwen3"):
         p.error("This console uses Qwen chat prompts")
     session = model.session(
-        capacity=args.capacity, graph=not args.no_graph, fa3=args.fa3, fa3_kv=args.fa3_kv
+        capacity=args.capacity,
+        graph=not args.no_graph,
+        fa3=args.fa3,
+        fa3_kv=args.fa3_kv,
+        prefill_chunk_size=args.prefill_chunk_size,
     )
     print(
         "Each line starts fresh. /route TEXT · /semantic TEXT · /quit", file=sys.stderr, flush=True

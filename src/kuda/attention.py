@@ -109,10 +109,12 @@ class _Attn(torch.autograd.Function):
         return dq, dk, dv, None, None, None, None
 
 
-def _fa3_prefill(q, k, v, *, causal, scale=None):
-    """Bridge BHSD to the KUDA FA3 adapter. Causal calls need matching lengths."""
+def _fa3_prefill(q, k, v, *, causal, scale=None, offset=0):
+    """Bridge BHSD to the FA3 adapter with a lower-right causal mask."""
     from .flash_attn_3 import flash_attn_func
 
+    if causal and k.size(2) - q.size(2) != offset:
+        raise ValueError("FA3 causal prefill requires a prefix of length offset")
     y = flash_attn_func(
         q.transpose(1, 2),
         k.transpose(1, 2),

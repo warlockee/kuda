@@ -26,7 +26,9 @@ def main():
     parser.add_argument(
         "--bits", type=int, choices=[4, 5, 6, 8], help="Quantize safetensors when loading"
     )
-    parser.add_argument("--prompt", default="What is the capital of France? Reply with one word.")
+    source = parser.add_mutually_exclusive_group()
+    source.add_argument("--prompt", default="What is the capital of France? Reply with one word.")
+    source.add_argument("--prompt-file", type=Path, help="Read the prompt from a local UTF-8 file")
     parser.add_argument("--max-new-tokens", type=int, default=32)
     parser.add_argument("--device", default="cuda:0")
     parser.add_argument(
@@ -38,6 +40,9 @@ def main():
     parser.add_argument("--no-graph", action="store_true")
     parser.add_argument("--unfused", action="store_true")
     parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
+    parser.add_argument(
+        "--prefill-chunk-size", type=int, help="Process long prompts in chunks of this many tokens"
+    )
     parser.add_argument(
         "--fa3-kv",
         choices=("fp16", "fp8"),
@@ -52,6 +57,13 @@ def main():
         path = path / "tokenizer.json"
     if path.suffix != ".json" or not path.is_file():
         parser.error("Pass --tokenizer pointing to a local tokenizer.json or directory")
+    if args.prompt_file is not None:
+        if not args.prompt_file.is_file():
+            parser.error("--prompt-file must be a regular file")
+        try:
+            args.prompt = args.prompt_file.read_text(encoding="utf-8-sig")
+        except (OSError, UnicodeError) as err:
+            parser.error(f"Cannot read --prompt-file as UTF-8 ({err})")
     tok = Tokenizer.from_file(str(path))
     ids = encode(tok, args.prompt, chat=not args.raw)
     stop = [
@@ -68,6 +80,7 @@ def main():
             fused=not args.unfused,
             fa3=args.fa3,
             fa3_kv=args.fa3_kv,
+            prefill_chunk_size=args.prefill_chunk_size,
         )
         out = ctx.generate(torch.tensor([ids], device=args.device), args.max_new_tokens, stop=stop)
         print(tok.decode(out[0].tolist(), skip_special_tokens=True))

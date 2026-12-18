@@ -424,11 +424,14 @@ class Decoder:
         prefill_graph=False,
         fa3=False,
         fa3_kv=None,
+        prefill_chunk_size=None,
     ):
         """Set fa3=True for KUDA FA3 prompt attention only.
 
         An explicit fa3_kv="fp16" or "fp8" also selects grouped reads for decode
         and verification, including FA3 prefill. FP8 storage is lossy.
+        With prefill_chunk_size, longer prompts run eagerly in layer-local
+        chunks. Decode graph capture and short prompts are unaffected.
         """
         cls = Session
         if self.split is not None:
@@ -444,6 +447,7 @@ class Decoder:
             prefill_graph=prefill_graph,
             fa3=fa3,
             fa3_kv=fa3_kv,
+            prefill_chunk_size=prefill_chunk_size,
         )
 
     def embed(self, tokens):
@@ -458,12 +462,27 @@ class Session:
 
     @torch.inference_mode()
     def __init__(
-        self, model, capacity, batch, *, graph, fused, prefill_graph=False, fa3=False, fa3_kv=None
+        self,
+        model,
+        capacity,
+        batch,
+        *,
+        graph,
+        fused,
+        prefill_graph=False,
+        fa3=False,
+        fa3_kv=None,
+        prefill_chunk_size=None,
     ):
         self.model = model
         cfg = model.cfg
         if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
             raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
+        if prefill_chunk_size is not None and (
+            type(prefill_chunk_size) is not int or prefill_chunk_size < 1
+        ):
+            raise ValueError("prefill_chunk_size must be a positive integer")
+        self.prefill_chunk_size = prefill_chunk_size
         self._fa3_step = None
         if fa3_kv is not None:
             if fa3_kv not in ("fp16", "fp8") or cfg.dim not in (64, 128):
@@ -529,22 +548,51 @@ class Session:
                 a = a.transpose(1, 2).reshape(self.batch, m, cfg.attn_width)
             else:
                 a = a.reshape(self.batch, cfg.attn_width)
-            ff, x = rms_norm(_project(a, layer.output), layer.post_norm, cfg.eps, residual=x)
-            if isinstance(layer.gate_up, tuple):
-                y = swiglu(*[_project(ff, w) for w in layer.gate_up])
-            else:
-                y = swiglu(_project(ff, layer.gate_up))
-            if (
-                self.fused
-                and not (prompt or verify)
-                and self.batch == 1
-                and isinstance(layer.down, PackedWeight)
-                and layer.down.gemv_format in (5, 42, 43, 44, 62, 8)
-            ):
-                x = _linear_add(y, layer.down, x)
-            else:
-                x = x + _project(y, layer.down)
+            x = self._feed_forward(layer, x, a, single=not (prompt or verify))
         return x
+
+    def _feed_forward(self, layer, x, a, *, single):
+        ff, x = rms_norm(_project(a, layer.output), layer.post_norm, self.model.cfg.eps, residual=x)
+        if isinstance(layer.gate_up, tuple):
+            y = swiglu(*[_project(ff, w) for w in layer.gate_up])
+        else:
+            y = swiglu(_project(ff, layer.gate_up))
+        if (
+            self.fused
+            and single
+            and self.batch == 1
+            and isinstance(layer.down, PackedWeight)
+            and layer.down.gemv_format in (5, 42, 43, 44, 62, 8)
+        ):
+            return _linear_add(y, layer.down, x)
+        return x + _project(y, layer.down)
+
+    def _chunked_blocks(self, x):
+        """Update a private prompt embedding buffer a layer at a time.
+
+        Only the active layer needs full-precision prompt K/V. Every query can
+        still see the complete causal prefix. Packed values in the persistent
+        FP8 cache are only consumed after the last prompt layer.
+        """
+        from ._chunked import PromptChunks
+
+        cfg = self.model.cfg
+        n, size = x.size(1), self.prefill_chunk_size
+        attend = PromptChunks(self, n)
+        for layer, cache in zip(self.model.blocks, self.cache):
+            for start in range(0, n, size):
+                end = min(start + size, n)
+                dst = x[:, start:end]
+                residual = dst.contiguous()
+                packed = layer.project(rms_norm(residual, layer.norm, cfg.eps), grouped=self.fused)
+                a = attend(packed, layer, cache, start, end)
+                a = a.transpose(1, 2).reshape(self.batch, end - start, cfg.attn_width)
+                dst.copy_(self._feed_forward(layer, residual, a, single=False))
+        return x
+
+    def _chunked_prompt(self, ids):
+        x = self._chunked_blocks(self.model.embed(ids))
+        return self._finish(x[:, -1].contiguous())
 
     def _finish(self, x):
         return _project(rms_norm(x, self.model.final_norm, self.model.cfg.eps), self.model.head)
@@ -571,9 +619,12 @@ class Session:
         self.length = 0
         ids = tokens.to(self.device)
         self.position.fill_(tokens.shape[1])
-        result = self.prefill_graph(self._prompt, ids)
-        if self.prefill_graph.enabled:
-            result = result.clone()
+        if self.prefill_chunk_size and tokens.size(1) > self.prefill_chunk_size:
+            result = self._chunked_prompt(ids)
+        else:
+            result = self.prefill_graph(self._prompt, ids)
+            if self.prefill_graph.enabled:
+                result = result.clone()
         self.length = tokens.size(1)
         return result
 

@@ -27,20 +27,42 @@ class SplitSession(Session):
 
     @torch.inference_mode()
     def __init__(
-        self, model, capacity, batch, *, graph, fused, prefill_graph, fa3=False, fa3_kv=None
+        self,
+        model,
+        capacity,
+        batch,
+        *,
+        graph,
+        fused,
+        prefill_graph,
+        fa3=False,
+        fa3_kv=None,
+        prefill_chunk_size=None,
     ):
         cut, other = model.split
         front = _part(model, 0, cut, model.device)
         back = _part(model, cut, model.cfg.layers, other)
         # The outer step and prefill are eager. Capturing a graph across
         # the two devices would also capture the potentially staged copy.
-        super().__init__(front, capacity, batch, graph=False, fused=fused, fa3=fa3, fa3_kv=fa3_kv)
-        self.back = Session(back, capacity, batch, graph=False, fused=fused, fa3=fa3, fa3_kv=fa3_kv)
+        opts = {
+            "graph": False,
+            "fused": fused,
+            "fa3": fa3,
+            "fa3_kv": fa3_kv,
+            "prefill_chunk_size": prefill_chunk_size,
+        }
+        super().__init__(front, capacity, batch, **opts)
+        self.back = Session(back, capacity, batch, **opts)
         self.stages = {
             "prompt": (Replay(prefill_graph), Replay(prefill_graph)),
             "decode": (Replay(graph), Replay(graph)),
             "verify": (Replay(graph), Replay(graph)),
         }
+
+    def _chunked_prompt(self, ids):
+        x = self._chunked_blocks(self.model.embed(ids))
+        y = self.back._chunked_blocks(x.to(self.back.device))
+        return self._finish(y[:, -1].contiguous().to(self.device))
 
     def _layers(self, x, prompt, verify=False):
         first, second = self.stages["prompt" if prompt else "verify" if verify else "decode"]

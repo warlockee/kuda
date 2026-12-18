@@ -58,7 +58,7 @@ def check(name, arguments, plugins):
     return rows[0]
 
 
-def collect(model, tokenizer, memory):
+def collect(model, tokenizer, memory, *, fa3=False):
     from kuda._paths import target
 
     gguf = model.is_file()
@@ -77,6 +77,8 @@ def collect(model, tokenizer, memory):
         compilers.add(meta["compiler"])
     require(len(compilers) == 1, "Mixed compilers")
     args = [str(model.resolve()), "--memory", str(memory), "--dtype", dtype]
+    if fa3:
+        args += ["--fa3"]
     if gguf:
         args += ["--tokenizer", str(tokenizer.resolve())]
     plugins = "kuda,gguf" if gguf else "kuda"
@@ -92,7 +94,7 @@ def collect(model, tokenizer, memory):
     }
 
 
-def verify(row, images):
+def verify(row, images, *, fa3=False):
     kind = row["case"]
     require(kind in KINDS, "Unknown serving case")
     name, dtype = KINDS[kind]
@@ -102,7 +104,7 @@ def verify(row, images):
     modules = images["targets"]["sm_89"]["modules"]
     require(
         row["compiler"] == images["compiler"]
-        and (images["sources"] == fingerprints() or archived(images))
+        and (images["sources"] == fingerprints() or (not fa3 and archived(images)))
         and row["cubin_sha256"] == {k: v["sha256"] for k, v in modules.items()},
         "Image mismatch",
     )
@@ -115,7 +117,8 @@ def verify(row, images):
         "Unexpected runtime",
     )
     require(prefix["dtype"] == http["dtype"] == dtype, "Wrong activation dtype")
-    require(prefix["attention"] == ["decode", "prefill"], "Attention path")
+    decode = "fa3_decode" if fa3 else "decode"
+    require(prefix["attention"] == [decode, "prefill"], "Attention path")
     require(
         prefix["prompt_length"] == [447] * 4
         and prefix["cached_tokens"] == [432] * 4
@@ -145,7 +148,7 @@ def verify(row, images):
         and http["eager"] is False,
         "Concurrent chat and streaming",
     )
-    traces = ["paged_prefill executed", "paged_decode executed"]
+    traces = ["paged_prefill executed", f"paged_{decode} executed"]
     if gguf:
         traces.append("GGUF projection executed")
     require(http["traces"] == traces, "Worker trace")
@@ -175,15 +178,16 @@ def main():
     p.add_argument("--tokenizer", type=Path, help="Qwen2.5-0.5B-Instruct directory for GGUF only")
     p.add_argument("--images", type=Path, help="Output of verify_arch.py for this compiler")
     p.add_argument("--memory", type=float, default=0.43)
+    p.add_argument("--fa3", action="store_true", help="Capture the FA3 paged path")
     a = p.parse_args()
     if a.capture:
         if not a.model or not a.images or a.capture.exists() or not 0 < a.memory < 1:
             p.error("Supply --model, --images, a valid memory fraction and a fresh --capture file")
-        row = collect(a.model, a.tokenizer, a.memory)
-        verify(row, read(a.images))
+        row = collect(a.model, a.tokenizer, a.memory, fa3=a.fa3)
+        verify(row, read(a.images), fa3=a.fa3)
         write_record(a.capture, row)
     else:
-        if a.model or a.tokenizer or a.images:
+        if a.model or a.tokenizer or a.images or a.fa3:
             p.error("Model and image options require --capture")
         matrix()
 

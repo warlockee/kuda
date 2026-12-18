@@ -3,6 +3,7 @@
 import argparse
 import csv
 import json
+import math
 import os
 import shutil
 import subprocess
@@ -37,9 +38,13 @@ def parse(line):
         temp, power, clock, sw, hw = next(csv.reader([line], skipinitialspace=True))
         if {sw, hw} - {"Active", "Not Active"}:
             return None
+        # Some newer drivers report fractional degrees, even with nounits.
+        temperature, watts = float(temp), float(power)
+        if not math.isfinite(temperature) or not math.isfinite(watts):
+            return None
         return {
-            "temp_c": int(temp),
-            "gpu_w": float(power),
+            "temp_c": int(temperature) if temperature.is_integer() else temperature,
+            "gpu_w": watts,
             "sm_mhz": int(clock),
             "sw_slowdown": sw == "Active",
             "hw_slowdown": hw == "Active",

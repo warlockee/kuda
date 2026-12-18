@@ -13,7 +13,7 @@ devices = [
 ]
 
 
-def tiny(dev, bits=4, seed=5):
+def tiny(dev, bits=4, seed=5, split=None):
     torch.manual_seed(seed)
     cfg = Config(256, 512, 2, 4, 2, 1.0e-6, 10000.0, 128)
 
@@ -43,7 +43,16 @@ def tiny(dev, bits=4, seed=5):
         for name in ("attn_norm", "ffn_norm"):
             state[p + name + ".weight"] = norm()
         state[p + "ffn_down.weight"] = weight(256, 512)
-    return Decoder(state, cfg, torch.device(dev))
+    if split is not None:
+
+        class Placed(dict):
+            device = dev
+
+            def __getitem__(self, key):
+                return super().__getitem__(key).to(self.device)
+
+        state = Placed(state)
+    return Decoder(state, cfg, torch.device(dev), split=split)
 
 
 @pytest.mark.parametrize("device", devices)
@@ -128,6 +137,94 @@ def test_fa3_cache_session(device, kind, batch, fused, norm):
     assert b.prefill_graph.captures == b.extend_graph.captures == 1
     with pytest.raises(ValueError, match="fa3_kv"):
         model.session(97, fa3_kv="nf4")
+
+
+@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("kind", [None, "prefill", "fp16", "fp8"])
+@pytest.mark.parametrize("chunk,batch,norm", [(17, 2, False), (32, 1, True)])
+def test_chunked_prefill(device, kind, chunk, batch, norm):
+    model = tiny(device)
+    if norm:
+        for layer in model.blocks:
+            layer.can_fuse = False
+            layer.qk_norm = tuple(torch.ones(model.cfg.dim, device=device) for _ in range(2))
+    kva = kind if kind in ("fp16", "fp8") else None
+    eager = model.session(99, batch=batch, graph=False, fa3=bool(kind), fa3_kv=kva)
+    ctx = model.session(
+        99, batch=batch, prefill_graph=True, fa3=bool(kind), fa3_kv=kva, prefill_chunk_size=chunk
+    )
+    # Non-aligned chunks, short graph replay, a one-row tail and a shorter
+    # request in the same cache. Guard bytes beyond the prompt cannot change.
+    for n in (chunk * 2 + 1, chunk, chunk, chunk + 5):
+        ids = torch.randint(0, 256, (batch, n), device=device)
+        with torch.inference_mode():
+            ctx.cache.view(torch.uint8).fill_(0x7F)
+        out = ctx.prefill(ids)
+        assert ctx.length == n and (ctx.position == n).all()
+        torch.testing.assert_close(out, eager.prefill(ids), atol=0.004, rtol=0.006)
+        assert (ctx.cache[..., n:, :].view(torch.uint8) == 0x7F).all()
+        # First layer K/V depend on the original embeddings only.
+        torch.testing.assert_close(
+            ctx.cache[0, ..., :n, :].float(),
+            eager.cache[0, ..., :n, :].float(),
+            atol=0.002,
+            rtol=0.006,
+        )
+        t = torch.randint(0, 256, (batch, 4), device=device)
+        tol = 0.025 if kva == "fp8" else 0.005
+        torch.testing.assert_close(ctx.extend(t), eager.extend(t), atol=tol, rtol=0.008)
+        torch.testing.assert_close(ctx.step(t[:, -1]), eager.step(t[:, -1]), atol=tol, rtol=0.008)
+    assert ctx.prefill_graph.captures == 1
+    for invalid in (True, 0, -1, 3.5, "64"):
+        with pytest.raises(ValueError, match="prefill_chunk_size"):
+            model.session(20, prefill_chunk_size=invalid)
+
+
+@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("kind", ["fp16", "fp8"])
+def test_chunked_cache_reuses_prefix_storage(device, kind, monkeypatch):
+    from kuda import flash_attn_3
+
+    # Prefix lengths vary, but the backing addresses must stay fixed for
+    # every layer. A contiguous copy per growing slice can exhaust VRAM.
+    attention = flash_attn_3.flash_attn_func
+    reads = []
+
+    def traced(q, k, v, **settings):
+        assert k.is_contiguous() and v.is_contiguous()
+        assert k.dtype == v.dtype == torch.float16
+        reads.append((k.data_ptr(), v.data_ptr(), k.size(1)))
+        return attention(q, k, v, **settings)
+
+    monkeypatch.setattr(flash_attn_3, "flash_attn_func", traced)
+    ctx = tiny(device).session(124, batch=2, prefill_chunk_size=32, fa3_kv=kind)
+    out = ctx.prefill(torch.randint(0, 256, (2, 105), device=device))
+    assert out.isfinite().all()
+    assert len(reads) == 16
+    for b in range(2):
+        requests = reads[b::2]
+        assert [n for _, _, n in requests] == [32, 64, 96, 105] * 2
+        assert len({(k, v) for k, v, _ in requests}) == 1
+    assert reads[0][0] != reads[1][0] and reads[0][1] != reads[1][1]
+
+
+@pytest.mark.skipif(len(devices) < 2, reason="Two local CUDA devices needed")
+@pytest.mark.parametrize("kind", ["fp16", "fp8"])
+def test_chunked_two_devices(kind):
+    dev, other = devices[:2]
+    single = tiny(dev, bits=None).session(96, batch=2, graph=False, fa3_kv=kind)
+    model = tiny(dev, bits=None, split=(1, torch.device(other)))
+    ctx = model.session(96, batch=2, fa3_kv=kind, prefill_chunk_size=32, prefill_graph=True)
+    assert ctx.cache.device == torch.device(dev) and ctx.back.cache.device == torch.device(other)
+    for n in (65, 25, 61):
+        tokens = torch.randint(0, 256, (2, n + 5), device=dev)
+        a, b = ctx.prefill(tokens[:, :n]), single.prefill(tokens[:, :n])
+        torch.testing.assert_close(a, b, atol=0.004, rtol=0.006)
+        tol = 0.025 if kind == "fp8" else 0.006
+        for mode, inputs in [("step", tokens[:, n]), ("extend", tokens[:, n + 1 :])]:
+            a, b = (getattr(s, mode)(inputs) for s in [ctx, single])
+            torch.testing.assert_close(a, b, atol=tol, rtol=0.008)
+    assert all(g.captures == 1 for pair in ctx.stages.values() for g in pair)
 
 
 @pytest.mark.parametrize("device", devices)

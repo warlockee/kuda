@@ -56,6 +56,19 @@ python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa
 
 For [vLLM](serving.md), `kuda.serve --fa3` instead selects grouped reads from scheduler-owned pages. The engine keeps its own KV precision.
 
+### Long documents
+
+```sh
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B \
+  --prompt-file request.txt --prefill-chunk-size 1024 --fa3-kv fp8 --max-new-tokens 32
+```
+
+Include the question in the UTF-8 file. The total budget includes the chat template and generated tokens. Check the checkpoint's context limit. `--raw` omits the chat template. The console accepts `--prefill-chunk-size` and reserves the requested `--capacity` up front.
+
+In Python, try `model.session(8192, fa3_kv="fp8", prefill_chunk_size=1024)`. Each layer projects a chunk, rotates at the original positions and attends to all preceding keys. The decoder reuses the prompt embedding buffer and one layer of FP16 prompt K/V. Only the subsequent short reads see the compressed cache. This reduces projection and feed-forward workspace. Memory still grows with context, and full causal attention still has quadratic compute cost.
+
+Prompts longer than the selected chunk size use eager prefill, including on a two-device split. Each stage retains its separate decode and verification graphs. Short prompts keep the configured prefill behavior. Changing matrix sizes or tile boundaries may change rounding. A [retrieval check](../benchmarks/fa3_context.py) places the entire question after prefill to exercise reads from the resident cache.
+
 ## Interface and limits
 
 | Entry | Contract |

@@ -56,6 +56,19 @@ python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa
 
 [vLLM](serving.zh-CN.md) 中的 `kuda.serve --fa3` 用于读取调度器分配的分页缓存，保留引擎原本的 KV 精度。
 
+### 长文档
+
+```sh
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B \
+  --prompt-file request.txt --prefill-chunk-size 1024 --fa3-kv fp8 --max-new-tokens 32
+```
+
+把正文和问题一起保存在 UTF-8 文件里。聊天模板和输出也占用模型的上下文额度。`--raw` 可以去掉模板。交互控制台支持 `--prefill-chunk-size`，并按 `--capacity` 预留空间。
+
+Python 调用示例为 `model.session(8192, fa3_kv="fp8", prefill_chunk_size=1024)`。每层分块投影，在原始位置上做旋转编码，注意力仍能读取完整因果前缀。解码器复用提示词的隐藏状态缓冲区和一层临时 FP16 K/V。只有后续短序列读取会用到压缩缓存。分块减少的是投影和前馈网络的临时空间，显存仍随上下文长度增加，完整因果注意力的计算量仍为平方级。
+
+超过分块大小的提示词采用普通预填充调用。分层双卡各自保留解码和验证图，短提示词沿用原有预填充设置。矩阵形状或分块边界变化可能带来舍入差异。[检索测试](../benchmarks/fa3_context.py)把整个问题放在预填充之后，确保从已写入的缓存中读取信息。
+
 ## 接口与边界
 
 | 入口 | 用法 |
