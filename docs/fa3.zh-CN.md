@@ -1,6 +1,6 @@
 # 在 KUDA 中调用 FlashAttention 3 接口
 
-[English](fa3.md) · [推理服务](serving.zh-CN.md)
+[English](fa3.md) · [推理服务](serving.zh-CN.md) · [实测与跨卡重放](../benchmarks/FA3.zh-CN.md)
 
 使用 `from kuda import flash_attn_3 as fa`。六个公开函数的参数顺序和默认值对齐[这一版上游接口](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py)。CUDA 内核和缓存调度信息由 KUDA 实现，沿用 PyTorch 当前流。导入不会修改设备能力、全局分发或其他包。[Hopper 的 FA3 设计](https://tridao.me/blog/2024/flash3/)使用 TMA、WGMMA 等指令，旧卡没有这些硬件。KUDA 不提供上游二进制 ABI。
 
@@ -42,6 +42,15 @@ python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
 ```
 
 `Decoder.session(fa3=True)` 在单卡和分层双卡时切换预填充注意力，量化方式、单词元解码和推测解码验证保持原样。`WhisperSession(..., fa3=True)` 和 `SpeechToText(..., fa3=True)` 切换编码器。也可在 `kuda.sdpa_kernel(fa3=True)` 作用域内调用 PyTorch SDPA，符合条件的 FP16 推理会在 `mode.counts` 中记录为 `kuda_fa3`。非方形因果 SDPA 保留 PyTorch 的左上对齐语义。Qwen3.5 仍使用独立的混合注意力实现。
+
+### 检查 Transformers 模型
+
+安装 media 依赖后，选一张可见显卡，用单条无填充的输入运行[本地示例](../examples/fa3_transformers.py)。模型自己的 `generate()` 分别在原生 SDPA 和 `kuda.sdpa_kernel(fa3=True, strict=True)` 下生成。脚本核对每一层的注意力调用次数，输出两组词元序列，并在首次分歧之前和分歧位置比较词表分数。
+
+```sh
+python examples/fetch_inputs.py qwen3small
+python examples/fa3_transformers.py models/Qwen3-0.6B
+```
 
 ### 选择 KV 缓存
 

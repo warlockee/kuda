@@ -4,6 +4,8 @@
 
 这个项目让 12 GB 的 NVIDIA TITAN V 可以直接运行量化 Qwen、Llama、短语音识别、单说话人语音合成和图像分类。代码包括离线编译的推理算子、PyTorch 接口、Linux 版 KUDA 驱动桥接层、实验编译器和 PyTorch 2.16.0 实验性源码构建脚本。
 
+**[FlashAttention 3 接口实测](benchmarks/FA3.zh-CN.md)。** [KUDA 自研内核](docs/fa3.zh-CN.md)提供六个 Python 入口，三张卡、两套编译器分别重放 40 个上游样例。TITAN V 上的 Qwen3-8B Q6_K 使用 FP8 KV 和 1,024 词元分块，读完两份各 40,896 词元的文档后，正确区分了只改一个词元的城市名。报告还包括 llama.cpp 对照及 Whisper、vLLM 实测。运行 `python -S benchmarks/fa3_report.py kuda-fa3.html` 即可离线查看。
+
 **0.3.0 开发快照。** 已在 WSL2 的 Ubuntu 24.04 上实测 TITAN V（sm_70）、RTX 2080（sm_75）和 [RTX 4090（sm_89）](benchmarks/ADA.md)。Ampere 的 sm_80、sm_86、sm_87 均通过 NVCC 和 kvcc 交叉编译与[指令检查](benchmarks/results/targets)。Ampere 的数值正确性、性能及 Jetson 主机环境仍待真机验证。源码包不含权重或 GPU 二进制。
 
 **PyTorch 2.16.0 源码版。** [同一对安装包](benchmarks/ADA.md#pytorch-2160-from-source)已在上述三张 GPU 上通过 576 组激活函数前向和梯度检查。混合版嵌入了 15 个由 `kvcc` 编译的 ATen 单元。TITAN V 运行 Qwen3-8B Q4 和 Q6，在测量的所有固定位置与 4090 选出相同的 token。另有[跨卡注意力复核](benchmarks/ADA.md#replay-native-flash-sdpa-across-gpus)，可用 4090 的原生 PyTorch Flash SDPA 作为参照。

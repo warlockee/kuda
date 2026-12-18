@@ -1,6 +1,6 @@
 # FlashAttention 3 calls on KUDA
 
-[中文](fa3.zh-CN.md) · [Serving](serving.md)
+[中文](fa3.zh-CN.md) · [Serving](serving.md) · [Measurements and reference replay](../benchmarks/FA3.md)
 
 Import `kuda.flash_attn_3` explicitly. Its six public functions follow the positional arguments and defaults of the [pinned Python interface](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py). The adapter uses independent CUDA kernels, its own cache metadata and the current PyTorch stream. It leaves installed packages, device capabilities and global dispatch alone. The [Hopper design](https://tridao.me/blog/2024/flash3/) relies on hardware features such as TMA and WGMMA. KUDA does not add those instructions to older cards or provide the upstream binary ABI.
 
@@ -42,6 +42,15 @@ python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
 ```
 
 `Decoder.session(fa3=True)` selects FA3 for prompt attention on both single and split devices. It preserves quantization, single-token decode and speculative verification. `WhisperSession(..., fa3=True)` and `SpeechToText(..., fa3=True)` change the encoder. A scoped `kuda.sdpa_kernel(fa3=True)` reports `kuda_fa3` in `mode.counts` for eligible FP16 inference. Rectangular causal SDPA keeps PyTorch's upper-left mask. Qwen3.5 retains its separate hybrid attention implementation.
+
+### Checking a Transformers model
+
+After installing the media dependencies, run the [local example](../examples/fa3_transformers.py) with one visible GPU and an unpadded FP16 chat model. It calls the model's own `generate()` twice, once with standard SDPA and once inside `kuda.sdpa_kernel(fa3=True, strict=True)`. The example checks that every expected attention call ran through KUDA FA3. It reports both sequences and compares logits only up to the first differing decision.
+
+```sh
+python examples/fetch_inputs.py qwen3small
+python examples/fa3_transformers.py models/Qwen3-0.6B
+```
 
 ### Choosing a KV cache
 

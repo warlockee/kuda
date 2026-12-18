@@ -52,6 +52,8 @@ The [recorded TITAN V checks](../benchmarks/results/targets/qwen35/http.json) re
 
 ### FA3 for short paged reads
 
+See the [measured AWQ routes and 8K prefix checks](../benchmarks/FA3.md#vllm) for TITAN V and RTX 4090. Use `python -m integration.check_fa3_prefix models/Qwen2.5-7B-Instruct-AWQ --path fa3` to check that one changed token invalidates the right cache pages.
+
 ```sh
 python -m kuda.build --arch native --only attention fa3 quant
 python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ --fa3 --trace --prefix-cache

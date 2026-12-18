@@ -2,6 +2,8 @@
 
 [英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md)
 
+[FA3 专项实测](../benchmarks/FA3.zh-CN.md#vllm)包含 TITAN V 与 RTX 4090 的 AWQ 路径和 8K 缓存检查。在仓库根目录运行 `python -m integration.check_fa3_prefix models/Qwen2.5-7B-Instruct-AWQ --path fa3`，可检查只改一个词元时，后续缓存页是否按预期失效。
+
 Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)或 [vLLM CPU 调度路径](kepler-vllm.zh-CN.md)。下文的 vLLM 插件和 FlashAttention 接口依赖现代 PyTorch 环境。
 
 ## 先看自己的显卡

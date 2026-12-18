@@ -4,6 +4,8 @@
 
 Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and an experimental source recipe for PyTorch 2.16.0.
 
+**[FlashAttention 3 interface results](benchmarks/FA3.md).** Six Python entry points with [KUDA kernels](docs/fa3.md), tested against 40 upstream cases on three GPUs with two compilers. On TITAN V, Qwen3-8B Q6_K retrieved a changed city from two 40,896-token documents with FP8 KV and 1,024-token chunks. The report also compares llama.cpp and measures Whisper and vLLM. Run `python -S benchmarks/fa3_report.py kuda-fa3.html` for an offline view.
+
 **0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70), RTX 2080 (sm_75) and [RTX 4090 (sm_89)](benchmarks/ADA.md) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
 
 **PyTorch 2.16.0 from source.** [The same two wheels](benchmarks/ADA.md#pytorch-2160-from-source) passed 576 activation and gradient cases across those three GPUs. The hybrid build embeds 15 `kvcc` activation units. On TITAN V it matched the RTX 4090 at every tested Qwen3-8B Q4 and Q6 next-token position. [Replay the attention check](benchmarks/ADA.md#replay-native-flash-sdpa-across-gpus) using native PyTorch Flash SDPA on the 4090 as a reference.

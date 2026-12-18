@@ -1,0 +1,118 @@
+{
+  "compiler": "kvcc",
+  "cubin_sha256": {
+    "attention": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66",
+    "bf16": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21",
+    "fa3": "3cdb3c57e294d1447fbc766c16642d1220ade6f82db6ce611ee2e3b7d204811f",
+    "fusion": "1db804a907b9b0440e9677f7a172aad5d1c39e413090c6a43fafb18807fd430b",
+    "gguf": "38ebc535a65054c2bc5e5260723a5cdcf1804533dc15413e01234420b704a6b3",
+    "hybrid": "dcccc347591882b5289cc2dd0d6a46ecb6774d5c88a01224c72d3d7f1941c4b6",
+    "hybrid_mm": "f2a964b5f64633d8daf5d32bc7d163d9b81a04bba5128ea17439be14c4f3856c",
+    "hybrid_split": "3620b04a6471e4a261d980367c5a2ce5ad6875270e68b7c405b01b4af9e9b5b4",
+    "prefill": "d915d800a974723af3531896b678bf14c12b51a2ba523807913720730d8ce447",
+    "quant": "3b3d7dc0b3f211060403c9f6ea8920a595db5abb9817ab539c767834d6f1b371",
+    "router_mm": "a80718a79baa2d0ed6b68abbb036680499539f84a6f722ca833c49dbfc6f8c8b",
+    "speech": "e7b5dc7a1915d5db6dd2ce586f10ad66360fb19cdfaf951c6a1ade28b85efcac"
+  },
+  "case": "bf16",
+  "model_sha256": "fdf756fa7fcbe7404d5c60e26bff1a0c8b8aa1f72ced49e7dd0210fe288fb7fe",
+  "tokenizer_sha256": "c0382117ea329cdf097041132f6d735924b697924d6f6fc3945713e96ce87539",
+  "vllm_gguf_plugin": null,
+  "prefix": {
+    "gpu": "NVIDIA GeForce RTX 4090",
+    "sm": [
+      8,
+      9
+    ],
+    "torch": "2.14.0+cu130",
+    "cuda": "13.0",
+    "vllm": "0.35.0",
+    "dtype": "bfloat16",
+    "chunk": 32,
+    "prompt_length": [
+      447,
+      447,
+      447,
+      447
+    ],
+    "cached_tokens": [
+      432,
+      432,
+      432,
+      432
+    ],
+    "cold": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        151645
+      ]
+    ],
+    "warm": [
+      [
+        59604,
+        151645
+      ],
+      [
+        52854,
+        16032,
+        151645
+      ],
+      [
+        59604,
+        151645
+      ],
+      [
+        49,
+        635,
+        151645
+      ]
+    ],
+    "answers": [
+      "Paris",
+      "Tokyo",
+      "Paris",
+      "Rome"
+    ],
+    "attention": [
+      "fa3_decode",
+      "prefill"
+    ],
+    "projections": []
+  },
+  "http": {
+    "answers": [
+      "Paris",
+      "Paris",
+      "Paris",
+      "Paris"
+    ],
+    "stream": [
+      false,
+      true,
+      true,
+      false
+    ],
+    "traces": [
+      "paged_prefill executed",
+      "paged_fa3_decode executed"
+    ],
+    "projections": [],
+    "prefix_cache": true,
+    "eager": false,
+    "dtype": "bfloat16"
+  }
+}

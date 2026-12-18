@@ -76,27 +76,33 @@ def validate_row(row, lengths):
         gpu
         and 0 < gpu["temp_c"] < 120
         and 0 < gpu["gpu_w"] < 400
+        and type(gpu["sm_mhz"]) is int
         and gpu["sm_mhz"] > 0
         and all(type(gpu[k]) is bool for k in ("hw_slowdown", "sw_slowdown")),
         "Missing GPU telemetry",
     )
 
 
-def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5):
+def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5, ada=False):
+    if ada:
+        require((engine, checkpoint) == ("official", "awq"), "Unexpected Ada workload")
+    require(variant in ("default", "attention", "full"), "Unknown variant")
+    require(not fa3 or variant != "default", "Default backend cannot require KUDA")
     if "unsupported" in d:
         require(
-            (engine, checkpoint) == ("official", "awq")
+            not ada
+            and (engine, checkpoint) == ("official", "awq")
             and variant in ("default", "attention")
             and d == {"unsupported": "awq", "minimum_sm": 75, "sm": 70},
             "Unexpected unavailable route",
         )
         return
-    require(
-        d["vllm"] == VERSIONS[engine]
-        and d["torch"] == "2.10.0+cu128"
-        and d["gpu"] == "NVIDIA TITAN V",
-        "Unexpected software or GPU",
+    expected = (
+        ("0.35.0", "2.14.0+cu130", "NVIDIA GeForce RTX 4090")
+        if ada
+        else (VERSIONS[engine], "2.10.0+cu128", "NVIDIA TITAN V")
     )
+    require((d["vllm"], d["torch"], d["gpu"]) == expected, "Unexpected software or GPU")
     require(d["backend"] == ("default" if variant == "default" else "kuda"), "Wrong route")
     require(
         d["warmup"] == 2 and d["reps"] == reps and d["graph_mode"] == "FULL_DECODE_ONLY",
@@ -118,7 +124,7 @@ def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5):
             "max_model_len": 256,
             "max_num_seqs": 4,
             "max_num_batched_tokens": 128,
-            "gpu_memory_utilization": 0.8,
+            "gpu_memory_utilization": 0.5 if ada else 0.8,
             "enforce_eager": False,
             "enable_prefix_caching": False,
             "enable_chunked_prefill": True,
@@ -128,9 +134,11 @@ def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5):
         "Different engine settings",
     )
     if variant == "default":
+        baseline = (
+            "FLASH_ATTN" if ada else {"official": "TRITON_ATTN", "cat": "FLASH_ATTN_V100"}[engine]
+        )
         require(
-            d["attention"] == [{"official": "TRITON_ATTN", "cat": "FLASH_ATTN_V100"}[engine]]
-            and not d.get("paths"),
+            d["attention"] == [baseline] and not d.get("paths"),
             "Baseline has custom attention",
         )
     else:
@@ -158,11 +166,12 @@ def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5):
         if variant == "full":
             require(d["quantization"] == "kuda_" + checkpoint, "Wrong INT4 loader")
         else:
-            require(
-                d["quantization"]
-                == ("auto_gptq" if (engine, checkpoint) == ("cat", "gptq") else checkpoint),
-                "Wrong native loader",
+            native = (
+                "auto_" + checkpoint
+                if ada or (engine, checkpoint) == ("cat", "gptq")
+                else checkpoint
             )
+            require(d["quantization"] == native, "Wrong native loader")
     require(d["runs"].keys() == CASES.keys(), "Unexpected workload")
     for case, (lengths, steps) in CASES.items():
         batch = d["runs"][case]

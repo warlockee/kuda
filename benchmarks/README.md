@@ -1,5 +1,7 @@
 # Reproducing the TITAN V measurements
 
+**[FlashAttention 3 calls](FA3.md)** · [中文](FA3.zh-CN.md) · [Reproduction](FA3-REPRODUCE.md). Compare Qwen3-8B Q4 and Q6 with llama.cpp, inspect Whisper and vLLM, and replay RTX 4090 tensors on older GPUs. Run `python -S benchmarks/fa3_report.py kuda-fa3.html` for a standalone bilingual report.
+
 **Newer experiments.** [Qwen3.5 generation and routing](QWEN35.md) uses a separate PyTorch 2.16 environment and an independent llama.cpp build. The [version-specific AWQ replay](../docs/serving.md#replay-the-titan-v-awq-check) uses PyTorch 2.10. Both have [raw records](results/targets/qwen35/inference) and a [CPU verifier](verify_hybrid.py). The older tables below retain their original version and scope.
 
 [Project overview](../README.md) · [Operator details](../docs/operators.md) · [Model sources](../docs/sources.md)

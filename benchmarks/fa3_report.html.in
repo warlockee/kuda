@@ -1,0 +1,619 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="color-scheme" content="light dark">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'">
+<title>KUDA · FlashAttention 3</title>
+<style>
+:root {
+  color-scheme:light dark;
+  --bg:#edf1ed; --paper:#fff; --fg:#142d2c; --muted:#465d5a; --line:#c8d4d1;
+  --main:#066c55; --prior:#607380; --other:#3e5eae; --bad:#9a3921; --hot:#f7fbfa;
+  --soft:#eff5f2; --glow:#c7ed88; --ink:#112e29; --extra:#946216;
+}
+@media (prefers-color-scheme:dark) {
+  :root {
+    --bg:#101c1c; --paper:#152727; --fg:#e0f0ea; --muted:#b0c5c0; --line:#3a5350;
+    --main:#66debb; --prior:#acb9cd; --other:#9dbaff; --bad:#ffad93; --hot:#1c3432;
+    --soft:#203a38; --glow:#c5ed8b; --ink:#102926; --extra:#ffc36d;
+  }
+}
+*{box-sizing:border-box}
+body{margin:0;background:var(--bg);color:var(--fg);font:15px/1.55 system-ui,"Microsoft YaHei",sans-serif}
+main{max-width:1000px;margin:0 auto;padding:30px clamp(13px,4vw,46px)}
+h1,h2,h3,p{margin:0}
+h1{font-size:clamp(24px,4.1vw,38px);line-height:1.24;letter-spacing:-.035em}
+h2{font-size:clamp(19px,3vw,26px);line-height:1.32;letter-spacing:-.02em}
+h3{font-size:15px;font-weight:600;margin:0 0 8px}
+p,details{color:var(--muted);font-size:14px}
+.top,nav,.filters,.id,.axis,.metrics{display:flex;align-items:center;flex-wrap:wrap;gap:8px}
+.top,.axis,.metrics{justify-content:space-between}
+.top{margin-bottom:14px}
+.id{font-size:12px;color:var(--muted);letter-spacing:.115em}
+.logo{font-weight:850;font-size:16px;letter-spacing:.09em;color:var(--glow);background:var(--ink);padding:4px 11px;border-radius:5px}
+header p{margin:9px 0 18px;max-width:78ch}
+button,select{border:1px solid var(--line);background:var(--paper);font:inherit;color:var(--fg);border-radius:7px;padding:8px 13px;min-height:42px;max-width:100%}
+button[aria-pressed=true]{color:var(--glow);background:var(--ink);border-color:var(--ink);font-weight:650}
+button:hover,select:hover,summary:hover{outline:1px solid var(--main);outline-offset:1px}
+nav{padding-bottom:14px}
+#panel{background:var(--paper);padding:clamp(13px,3.1vw,30px);border:1px solid var(--line);border-radius:16px}
+.filters{align-items:flex-end;margin-bottom:24px;gap:12px}
+label{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;max-width:100%;font-size:13px;color:var(--muted)}
+label.wide{flex-basis:100%}
+select{min-width:0;width:100%;font-size:15px}
+.context{font-size:13px;font-weight:600;color:var(--main);margin:0 0 5px;overflow-wrap:anywhere}
+#sub{margin:8px 0 20px}
+.axis{font-size:12px;font-variant-numeric:tabular-nums;color:var(--muted)}
+.metric{border-top:1px solid var(--line);padding:15px 0}
+.metric:last-child{padding-bottom:4px}
+.memory-track{display:flex;height:19px;overflow:hidden;background:var(--soft);border-radius:4px;margin:10px 0}
+.memory-list{display:flex;flex-wrap:wrap;gap:5px 17px;font-size:13px;font-variant-numeric:tabular-nums}
+.memory-list i{display:inline-block;width:10px;height:10px;margin-right:5px}
+.gain{color:var(--main)}
+.loss{color:var(--bad)}
+.change{font-weight:650;font-variant-numeric:tabular-nums;font-size:14px}
+.barrow{display:grid;grid-template-columns:minmax(138px,22%) minmax(0,1fr) 110px;gap:10px;align-items:center;font-size:14px;line-height:1.4;margin:7px 0}
+.barrow strong{font-size:15px;text-align:right;font-weight:560;font-variant-numeric:tabular-nums}
+.barrow.focus strong,.barrow.focus span{font-weight:720;color:var(--main)}
+.track{height:12px;background:var(--soft);border-radius:3px;position:relative}
+.track i{display:block;height:100%;border-radius:3px}
+.band{position:absolute;height:3px;top:15px;background:var(--fg);min-width:1px}
+#notes{margin-top:20px;padding:14px 16px;border-radius:8px;background:var(--soft);font-variant-numeric:tabular-nums}
+#notes p+p{margin-top:6px}
+details{margin-top:18px;border-top:1px solid var(--line);padding-top:13px}
+summary{font-weight:600;color:var(--fg)}
+details p{margin-top:10px;overflow-wrap:anywhere}
+table{border-collapse:collapse;table-layout:fixed;width:100%;font-size:14px;font-variant-numeric:tabular-nums}
+th,td{padding:10px 5px;border-bottom:1px solid var(--line);text-align:right;overflow-wrap:anywhere}
+th{font-size:13px;color:var(--muted);font-weight:600}
+th:first-child,td:first-child{text-align:left}
+#chart table+h3{margin:24px 0 2px}
+footer{color:var(--muted);font-size:13px;margin-top:18px;line-height:1.6;overflow-wrap:anywhere}
+code{font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
+@media(max-width:620px){
+  main{padding-top:15px}
+  .top{gap:5px}
+  .id{font-size:10px;letter-spacing:.07em}
+  label{flex-basis:calc(50% - 9px)}
+  nav{display:grid;grid-template-columns:1fr 1fr}
+  button,select{min-height:44px;padding:7px 9px;font-size:16px}
+  .barrow{grid-template-columns:minmax(0,1fr) auto;gap:4px 10px;margin:12px 0}
+  .track{grid-row:2;grid-column:1/-1;height:10px}
+  .band{top:12px}
+  .filters{gap:10px}
+  th,td{font-size:12px;padding:9px 3px}
+  h3{margin-bottom:1px}
+}
+@media(max-width:390px){
+  label{flex-basis:100%}
+  .edition{display:none}
+}
+@media print{
+  :root{color-scheme:light}
+  body{background:var(--paper);print-color-adjust:exact}
+  main{padding:0}
+  #panel{border:none;padding:0}
+  button,nav{display:none}
+  .metric{break-inside:avoid}
+}
+</style>
+</head>
+<body>
+<main>
+<header>
+  <div class="top"><div class="id"><span class="logo">KUDA</span><span class="edition">SM 70 · 75 · 89</span></div><button id="lang" type="button">English</button></div>
+  <h1 id="heading"></h1>
+  <p id="intro"></p>
+</header>
+<nav id="tabs"></nav>
+<section id="panel">
+  <div class="filters" id="filters"></div>
+  <div id="result" aria-live="polite" aria-atomic="true">
+    <div id="context" class="context"></div>
+    <h2 id="summary"></h2>
+    <p id="sub"></p>
+    <div id="chart"></div>
+    <div id="notes"></div>
+  </div>
+  <details id="inspect"><summary id="inspectLabel"></summary><div id="source"></div></details>
+</section>
+<footer id="footer"></footer>
+</main>
+<script type="application/json" id="measurements">%%MEASUREMENTS%%</script>
+<script>
+"use strict"
+const $ = id => document.getElementById(id)
+const data = JSON.parse($("measurements").textContent)
+const state = {zh:true,view:"model",compiler:"kvcc",gpu:"70",model:"q4",length:"2048",audio:"en",route:"challenge",quant:"q4",dtype:"float16",shape:"3",mode:"inside_us",cacheView:"decode",prefix:"8128",capacity:"40960",task:"0",traffic:"single",serveGpu:"70"}
+const t = (zh,en) => state.zh ? zh : en
+const num = (n,digits=2) => n.toLocaleString("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits})
+const qt = (a,p=.5) => {
+  const b = [...a].sort((x,y)=>x-y), i = (b.length-1)*p, j = Math.floor(i)
+  return b[j]+(b[Math.ceil(i)]-b[j])*(i-j)
+}
+const device = sm => ({"70":"TITAN V","75":"RTX 2080","89":"RTX 4090"})[sm]
+const storage = x => ({"float16":"FP16","bfloat16":"BF16","float8_e4m3fn":"FP8 E4M3FN"})[x]
+const checkpoint = v => v==="whisper"?"Whisper-small":"Qwen3-8B · "+(v==="q4"?"Q4_K_M":"Q6_K")
+const nameOf = k => ({
+  previous:t("原 KUDA","Prior KUDA"),fa3:"KUDA FA3",kuda:"KUDA FA3",llama:"llama.cpp",
+  engine:t("FA3 + 引擎 AWQ","FA3 + engine AWQ"),stock:t("vLLM 默认","vLLM default"),
+  kvlegacy:t("原解码","Prior decode"),kvfp16:"FA3 FP16",kvfp8:"FA3 FP8",
+  greedy:t("llama.cpp 后端","llama.cpp backend"),cpu:t("llama.cpp 读回","llama.cpp readback"),
+  fp16:t("先展开到 FP16","Pre-expanded FP16"),rows:t("原逐行实现","Scalar rows"),
+  upstream:t("上游 FA3","Upstream FA3"),plain:t("直接载入","Direct load"),
+  double:t("双缓冲","Double buffer"),prefetch:t("通用预取","Generic prefetch")
+})[k]
+const viewNames = () => ({
+  model:t("整模型","Models"),cache:t("KV 缓存","KV cache"),serving:"vLLM",
+  routes:t("语义路由","Routing"),ops:t("注意力算子","Kernels"),accuracy:t("数值检查","Accuracy")
+})
+function elem(tag,text,cl){
+  const node=document.createElement(tag)
+  if(text!=null) node.textContent=text
+  if(cl) node.className=cl
+  return node
+}
+function select(id,title,options,wide=false){
+  const label=elem("label",title,wide?"wide":"")
+  const field=elem("select")
+  field.id="filter-"+id
+  for(const [key,text] of options) field.add(new Option(text,key))
+  field.value=state[id]
+  field.onchange=()=>{
+    state[id]=field.value
+    render()
+    $("filter-"+id)?.focus()
+  }
+  label.append(field)
+  $("filters").append(label)
+}
+function heading(context,headline,info){
+  $("context").textContent=context
+  $("summary").textContent=headline
+  $("sub").textContent=info
+}
+const note = text => $("notes").append(elem("p",text))
+const source = text => $("source").append(elem("p",text))
+function table(headers,rows){
+  const tab=elem("table"), head=elem("thead"),tr=elem("tr")
+  for(const title of headers) tr.append(elem("th",title))
+  head.append(tr)
+  tab.append(head)
+  const body=elem("tbody")
+  for(const row of rows) {
+    const line=elem("tr")
+    row.forEach((v,i)=>line.append(elem(i?"td":"th",v)))
+    body.append(line)
+  }
+  tab.append(body)
+  $("chart").append(tab)
+}
+function change(a,b){
+  const p=100*(b/a-1)
+  return (p>0?"+":"")+num(p,2)+"%"
+}
+function plot(groups,keys,unit,digits=2) {
+  const maximum=Math.max(...groups.flatMap(row=>keys.map(k=>qt(row[1][k],.75))))*1.02
+  const axis=elem("div",null,"axis")
+  axis.append(elem("span",t("中位数及四分位区间","Median and interquartile range")),elem("span","0 – "+num(maximum,digits)+" "+unit))
+  $("chart").append(axis)
+  for(const [label,samples] of groups) {
+    const card=elem("section",null,"metric"),top=elem("div",null,"metrics")
+    top.append(elem("h3",label))
+    const a=qt(samples[keys[0]]),b=qt(samples[keys[1]])
+    const delta=change(a,b)
+    top.append(elem("span",nameOf(keys[1])+" "+delta+" · "+t("对比","vs")+" "+nameOf(keys[0]),"change "+(a===b?"":a>b?"gain":"loss")))
+    card.append(top)
+    for(const k of keys) {
+      const val=samples[k],v=qt(val),lo=qt(val,.25),hi=qt(val,.75)
+      const bar=elem("div",null,"barrow"+(k===keys[1]?" focus":""))
+      const color=k===keys[0]?"--prior":k===keys[1]?"--main":k===keys[2]?"--other":"--extra"
+      const track=elem("div",null,"track"),mark=elem("i"),band=elem("b",null,"band")
+      mark.style.width=(100*v/maximum)+"%"
+      mark.style.background="var("+color+")"
+      band.style.left=(100*lo/maximum)+"%"
+      band.style.width=(100*(hi-lo)/maximum)+"%"
+      track.append(mark,band)
+      track.setAttribute("aria-hidden","true")
+      bar.append(elem("span",nameOf(k)),track,elem("strong",num(v,digits)+" "+unit))
+      bar.setAttribute("aria-label",nameOf(k)+" "+num(v,digits)+" "+unit+", P25 "+num(lo,digits)+", P75 "+num(hi,digits))
+      card.append(bar)
+      source(label+" · "+nameOf(k)+"    "+num(v,digits)+" "+unit+"     [ "+num(lo,digits)+" – "+num(hi,digits)+" ]")
+    }
+    $("chart").append(card)
+  }
+}
+function inspect(r) {
+  source(r.device+" · PyTorch "+r.torch+" · CUDA "+r.cuda)
+  source("FA3 cubin · "+r.images.fa3)
+  source(t("测试程序","Test program")+" · "+r.suite_sha256)
+}
+const compilers=()=>select("compiler",t("编译器","Compiler"),[["kvcc","KVCC"],["nvcc","NVCC"]])
+const graphics=()=>select("gpu",t("显卡","GPU"),["70","75","89"].map(k=>[k,device(k)]))
+const quantModels=()=>["q4","q6"].map(k=>[k,checkpoint(k)])
+function generation(){
+  const r=data["sampler-"+state.model],rec=r.generation
+  const keys=["previous","fa3","llama"]
+  const groups=[t("首词","First token"),t("其余生成步骤","Remaining steps"),t("生成总耗时","Total generation time")].map((l,i)=>[l,Object.fromEntries(keys.map(k=>[k,rec.ms[k].map(v=>v[i])]))])
+  const a=qt(groups[2][1].previous),b=qt(groups[2][1].fa3)
+  heading("TITAN V · "+checkpoint(state.model)+" · KVCC",
+    t("自由生成","Free generation")+"  "+num(a,1)+" → "+num(b,1)+" ms",
+    t("要求输出从 1 到 24 的整数 JSON 数组。每次把上一步的首选词元喂回，最多生成 96 个词元。","The target is a JSON array of integers 1 through 24. Each engine feeds back its own greedy choices, up to 96 tokens."))
+  plot(groups,keys,"ms",1)
+  table([t("路径","Path"),t("答案正确","Valid answer"),t("生成步数","Steps"),"tok/s"],keys.map(k=>{
+    const n=rec.ids[k].length
+    return [nameOf(k),rec.valid[k]?t("是","Yes"):t("否","No"),n,num((n-1)*1000/qt(groups[1][1][k]),1)]
+  }))
+  note(t("步数包含生成的停止词元。解码速率排除首词。llama.cpp 使用后端贪心采样。每条路径计时 12 次。","Counts include a stop token when emitted. Decode throughput excludes the first token. llama.cpp uses backend greedy sampling. 12 timed runs per path."))
+  source(rec.question)
+  for(const k of keys)source(nameOf(k)+" · "+rec.text[k])
+  source("llama.cpp · "+r.llama_cpp)
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  source(t("输入","Input")+" · "+rec.input_sha256)
+  inspect(r)
+}
+function models(){
+  const speech=state.model==="whisper"
+  select("model",t("模型","Model"),[...quantModels(),["whisper","Whisper-small"]])
+  if(speech)select("audio",t("音频","Audio"),[["en",t("英语","English")+" · 11 s"],["zh",t("普通话","Mandarin")+" · 4.204 s"]])
+  else select("length",t("测试输入","Input"),[["free",t("自由生成 JSON","Generate JSON")],...["128","1024","2048"].map(k=>[k,k+t(" 词元"," tokens")])])
+  if(!speech&&state.length==="free")return generation()
+  compilers()
+  const r=data["model-"+state.compiler+"-"+state.model]
+  const test=speech?state.audio:state.length
+  const rec=r.results.find(v=>String(v.case)===test)
+  const base=speech?null:data["llama-"+state.model].results.find(v=>String(v.case)===test)
+  const samples={...rec.ms}
+  const greedy=speech?null:data["sampler-"+state.model].results.find(v=>String(v.case)===test)
+  if(base){
+    samples.greedy=greedy.ms
+    samples.cpu=base.ms
+  }
+  const keys=Object.keys(samples)
+  const labels=speech?
+    [t("编码与交叉注意力缓存","Encoder and cross-attention cache"),t("模型转写","Model inference"),t("波形到文字","Waveform to text")]:
+    [t("首词","First token"),t("随后 64 步","Next 64 steps"),t("首词及随后 64 步","First token and 64 steps")]
+  const groups=labels.map((l,i)=>[l,Object.fromEntries(keys.map(k=>[k,samples[k].map(v=>v[i])]))])
+  const a=qt(groups[2][1].previous),b=qt(groups[2][1].fa3)
+  heading("TITAN V · "+checkpoint(state.model)+" · "+state.compiler.toUpperCase(),
+    (speech?t("波形到文字","Waveform to text"):t("总耗时","Total latency"))+"  "+num(a,1)+" → "+num(b,1)+" ms",
+    t("每条路径 12 次热运行，耗时越短越好。各项独立取中位数。","12 warm trials per path. Lower is better. Each metric has its own median."))
+  plot(groups,keys,"ms",1)
+  if(speech) {
+    const score=state.audio==="en"?"WER":"CER"
+    note(t("两条路径的输出词元完全一致，","Both paths returned identical token IDs. ")+score+" = 0 / "+(rec.quality.fa3.words||rec.quality.fa3.characters)+".")
+    note(t("只切换编码器注意力。三项计时的范围有重叠。每种语言只测一个样本。","Only encoder attention changes. The three timings overlap. Each language has one clip."))
+  } else {
+    const matched=rec.top1.fa3.filter((v,i)=>v===base.top1[i]).length
+    const matchG=rec.top1.fa3.filter((v,i)=>v===greedy.top1[i]).length
+    note(t("与 KUDA FA3 首选词元一致次数","Top-1 matches with KUDA FA3")+" · "+nameOf("previous")+" "+rec.top1_equal+"/65 · "+nameOf("greedy")+" "+matchG+"/65 · "+nameOf("cpu")+" "+matched+"/65")
+    note(t("llama.cpp 两组均为 GPU 推理，一组由后端贪心选词，另一组将 logits 读回 CPU 选词。更换 KUDA 编译器时，两组独立对照数据保持不变。","Both llama.cpp runs use GPU inference. One uses backend greedy sampling. The other reads logits back for CPU selection. Both controls stay fixed when the KUDA compiler changes."))
+    note(t("仅切换预填充注意力。后续各步输入相同的已知词元，解码速率不能直接代表自由生成。","Only prefill attention changes. Each decode step receives the same known token. This measures teacher-forced decoding."))
+    note(t("解码速率","Decode rate")+" · "+keys.map(k=>nameOf(k)+" "+num(64000/qt(groups[1][1][k]),1)).join(" · ")+" tok/s")
+    source("llama.cpp · "+data["llama-"+state.model].llama_cpp)
+  }
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  source(t("输入","Input")+" · "+rec.input_sha256)
+  inspect(r)
+}
+function describe(shape){
+  const [op,tag,n,h,g,d,dv]=shape
+  const name=({causal:t("因果","Causal"),full:t("全序列","Full"),qv:"QV",cache:t("动态 KV","Dynamic KV"),
+    "cache-static":t("固定 KV","Fixed KV"),"cache-verify":t("四词元 KV","Four-token KV")})[op]
+  return [name,storage(tag),"S"+n,"H"+h+"/"+g,"D"+d+(dv===d?"":"/"+dv)].join(" · ")
+}
+function kernels(){
+  graphics()
+  compilers()
+  const r=data["bench-"+state.compiler+"-"+state.gpu]
+  const rec=r.results[Number(state.shape)]
+  if(!rec.graph_us)state.mode="eager_us"
+  const modes=[["eager_us",t("普通调用","Eager")]]
+  if(rec.graph_us)modes.push(["graph_us",t("单次图回放","Graph replay")],["inside_us",t("图内 16 次","16 calls in-graph")])
+  select("mode",t("计时方式","Timing"),modes)
+  select("shape",t("输入 · S 为键长度，H 和 D 分别为头数和头宽","Input · S is key length, H counts heads and D measures head width"),r.results.map((v,i)=>[String(i),describe(v.shape)]),true)
+  const chain=data["inside-"+state.compiler+"-"+state.gpu]
+  const inside=state.mode==="inside_us"
+  const samples=inside ? chain.results.find(x=>x.input_sha256===rec.input_sha256 && x.shape[0]===rec.shape[0]).inside_us : rec[state.mode]
+  const keys=[samples.previous?"previous":"rows","kuda"]
+  if(samples.upstream)keys.push("upstream")
+  if(samples.fp16)keys.push("fp16")
+  const a=qt(samples[keys[0]]),b=qt(samples.kuda)
+  heading(device(state.gpu)+" · "+state.compiler.toUpperCase()+" · "+describe(rec.shape)+" · "+rec.kernel,
+    t("单次注意力","One attention call")+"  "+num(a)+" → "+num(b)+" µs",
+    inside ? t("图内 CUDA 事件计时。每张图连续调用 16 次，重复 11 轮。复用输入有利于缓存命中。","CUDA events inside each graph. 11 rounds of 16 consecutive calls. Reusing inputs can favor cache hits.") :
+    (state.mode==="graph_us" ? t("单独提交预捕获的图，两端使用 CUDA 事件计时。","CUDA events around individually submitted graphs. "):
+      t("主机墙钟计时，每 5 次调用同步一次。","Wall clock with one synchronization per five calls. "))+
+      t("共 11 轮，每轮 5 次。","11 rounds of five calls."))
+  plot([[t("每次调用","Per call"),samples]],keys,"µs")
+  note(t("本形状的自动路径","Auto selection for this shape")+" · "+(rec.auto==="kuda"?"KUDA":nameOf("upstream"))+" · "+t("输入","Input")+" "+num(rec.input_bytes/1048576,3)+" MiB")
+  if(samples.fp16)note(t("FP8 只改变输入存储格式。FP16 对照使用提前展开的相同数值。","FP8 stores the inputs. The FP16 control uses the same values expanded before timing."))
+  if(samples.upstream)note(t("4090 使用固定上游源码的 SM8x 路径。","The 4090 runs the SM8x path from the pinned upstream source."))
+  else note(t("这个组合没有上游实测。单次调用的收益不能直接换算为整模型吞吐量。","No upstream measurement for this combination. A single call does not predict full-model throughput."))
+  if(samples.plain)source(["plain","prefetch","double"].map(k=>nameOf(k)+" "+num(qt(samples[k]))+" µs").join(" · "))
+  if(inside)source(t("图内计时程序","In-graph timing program")+" · "+chain.suite_sha256)
+  source(t("输入","Input")+" · "+rec.input_sha256)
+  inspect(r)
+}
+function routing(){
+  select("quant",t("模型","Model"),quantModels())
+  select("route",t("工单集","Ticket set"),[["mixed",t("混合","Mixed")+" · 18"],["challenge",t("挑战","Challenge")+" · 36"]])
+  const r=data["llama-"+state.quant],rec=r.routing.find(x=>x.set===state.route)
+  const keys=["previous","fa3","llama"]
+  const match=rec.selected.fa3.filter((x,i)=>x===rec.selected.previous[i]).length
+  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
+    t("新旧路径决策一致","Same decisions on both KUDA paths")+"  "+match+"/"+rec.targets.length,
+    t("每张工单在每条路径上计时两次。仅比较账单、技术、销售三个候选词。","Two timed passes per ticket and path, restricted to billing, technical or sales."))
+  const samples=Object.fromEntries(keys.map(k=>[k,rec.ms[k].flat()]))
+  plot([[t("单次分类","One classification"),samples]],keys,"ms",1)
+  table([t("路径","Path"),t("答对","Correct"),"P95 (ms)"],keys.map(k=>[nameOf(k),rec.correct[k]+"/"+rec.targets.length,num(qt(samples[k],.95),1)]))
+  note(t("不复用前缀，计时排除分词和加载。小样本只用于回归检查。","No prefix reuse. Timing excludes tokenization and model load. Small regression fixtures only."))
+  source("llama.cpp · "+r.llama_cpp)
+  source(t("提示词","Prompts")+" · "+rec.prompt_sha256)
+  inspect(r)
+}
+const mib = bytes => bytes/1048576
+function memory(label,parts,total){
+  const box=elem("section",null,"metric")
+  const line=elem("div",null,"metrics")
+  const sum=parts.reduce((a,[,b])=>a+b,0)
+  line.append(elem("h3",label),elem("strong",num(mib(sum),1)+" / "+num(mib(total),0)+" MiB"))
+  const strip=elem("div",null,"memory-track")
+  strip.setAttribute("aria-hidden","true")
+  const list=elem("div",null,"memory-list")
+  parts.forEach(([name,value],i)=>{
+    const color="var("+["--prior","--main","--other"][i]+")"
+    const piece=elem("span")
+    piece.style.background=color
+    piece.style.width=(value/total*100)+"%"
+    strip.append(piece)
+    const item=elem("span")
+    const dot=elem("i")
+    dot.style.background=color
+    item.append(dot,document.createTextNode(name+" "+num(mib(value),1)))
+    list.append(item)
+  })
+  box.append(line,strip,list)
+  $("chart").append(box)
+}
+function retrieval(){
+  select("capacity",t("缓存容量","Capacity"),[["40960","40,960"],["8192","8,192"]])
+  const modes=state.capacity==="40960"?["fp8"]:["fp16","fp8"]
+  const docs=modes.map(k=>data["context-"+state.quant+"-"+state.capacity+"-"+k])
+  const r=docs.at(-1),n=num(r.document_tokens,0)
+  const success=docs.flatMap(d=>d.results).filter(x=>x.correct).length
+  const all=docs.length*2
+  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
+    t(n+" 词元的文档，答对 "+success+"/"+all+" 次",n+" document tokens, "+success+"/"+all+" correct"),
+    t("两份档案只差一个城市名。正文写入缓存后，才分批送入相同的 33 词元问题，再让模型自由回答。","The two archives differ by one city token. Both receive the same 33-token question after prefill, followed by greedy generation."))
+  for(const d of docs){
+    const peak=Math.max(...d.results.map(x=>x.prefill_peak_bytes))
+    const reserved=Math.max(...d.results.map(x=>x.prefill_reserved_bytes))
+    source(d.mode.toUpperCase()+" · "+t("预填充保留峰值","Peak reserved during prefill")+" · "+num(mib(reserved),1)+" MiB")
+    source(d.mode.toUpperCase()+" · "+t("解码峰值 / 保留峰值","Peak decode allocations / reserved")+" · "+num(mib(Math.max(...d.results.map(x=>x.decode_peak_bytes))),1)+" / "+num(mib(Math.max(...d.results.map(x=>x.decode_reserved_bytes))),1)+" MiB")
+    memory(nameOf("kv"+d.mode)+" · "+t("预填充峰值","Peak during prefill"),[
+      [t("常驻模型","Model"),d.weights_resident_bytes],
+      ["KV",d.cache_bytes],
+      [t("其余分配","Other allocations"),peak-d.weights_resident_bytes-d.cache_bytes]
+    ],d.gpu_bytes)
+  }
+  table([t("缓存","Cache"),t("正文城市","In text"),t("回答","Answer"),t("一致","Exact")],
+    docs.flatMap(d=>d.results.map(x=>[d.mode.toUpperCase(),x.expected,x.text.trim(),x.correct?t("是","Yes"):t("否","No")])))
+  const lower=mib(r.fp16_floor_bytes)
+  if(state.capacity==="40960"){
+    note(t("同一解码器使用 FP16 缓存时，仅常驻模型、完整 KV 和提示词隐藏状态就需要至少 ","With an FP16 cache, this decoder needs at least ")+num(lower,1)+t(" MiB。这里只计算下限，未在该容量下运行 FP16。"," MiB for the resident model, full KV and prompt hidden states. This is a lower bound. FP16 was not run at this capacity."))
+  }
+  note(t("每次按 1,024 个词元处理，保留完整因果前缀。条形图表示 PyTorch 峰值分配量占设备内存的比例，未包含驱动和其他进程。","Each 1,024-token chunk retains the full causal prefix. Bars show peak PyTorch allocations against device memory. Drivers and other processes are excluded."))
+  note(t("此处只检验两次定点检索。分层检查温度，计时不参与对比。","These are two synthetic retrieval checks. Layer-level temperature checks preclude speed comparisons."))
+  source(t("城市词元位置，从零计","City token index, zero-based")+" · "+r.results[0].city_index)
+  for(const x of r.results)source(x.expected+" · "+x.document_sha256)
+  source(t("移除城市词元后相同的哈希","Common digest after removing the city token")+" · "+r.results[0].without_city_sha256)
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  inspect(r)
+}
+function quality(){
+  const record=data["quality-"+state.quant], controls=data["answers-"+state.quant]
+  const items=record.results.map((r,i)=>{
+    const {llama,previous}=controls.results[i]
+    return {...r,modes:{llama,previous,...r.modes}}
+  })
+  const labels=[t("首都","Capital"),t("算术","Arithmetic"),t("路由","Routing"),t("代码","Code"),t("排序","Sorting"),t("提取","Extraction"),t("数列","Sequence"),t("修订","Revision")]
+  select("task",t("查看问题","Question"),items.map((x,i)=>[String(i),x.case.slice(0,2).toUpperCase()+" · "+labels[Math.floor(i/2)]]))
+  const chosen=items[Number(state.task)]
+  const modes=["llama","previous","legacy","fp16","fp8"]
+  const label=key=>["llama","previous"].includes(key)?nameOf(key):nameOf("kv"+key)
+  const score=key=>items.filter(x=>x.modes[key].correct).length
+  const entries=modes.map(key=>{
+    let same=0,agree=0,total=0,sum=0,largest=0
+    for(const row of items){
+      const entry=row.modes[key], base=row.modes.legacy.ids
+      if(entry.ids.join()===base.join())same++
+      if(!entry.top1)continue
+      for(let i=1;i<base.length;i++){
+        total++
+        if(entry.top1[i]===base[i])agree++
+        sum+=entry.kl_nats[i]
+      }
+      largest=Math.max(largest,entry.max_abs)
+    }
+    const method=label(key)
+    if(total)source(method+" · "+t("平均 KL","Mean KL")+" "+(sum/total).toExponential(3)+" nat · max |Δ| "+num(largest,4))
+    return [method,score(key)+"/"+items.length,same+"/"+items.length,total?agree+"/"+total:"—"]
+  })
+  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
+    t("FP8 缓存答对 ","FP8 cache scored ")+score("fp8")+" / "+items.length,
+    t("中英文各八题，每条路径独立生成，最多 48 个词元。文本只去首尾空白。结构化输出要求单一 JSON 值，检查内容和类型。","Eight prompts per language. Each path generates up to 48 tokens. Text is trimmed. JSON must be one value with the expected content and types."))
+  table([t("路径","Path"),t("答对","Correct"),t("整段一致","Same IDs"),t("逐词一致","Top 1")],entries)
+  note(t("原 KUDA 沿用原预填充和解码。后三行均使用 FA3 预填充，以其中的原解码为一致性参照。","Prior KUDA uses its original prefill and decode. The last three rows share FA3 prefill. Prior decode is the reference for agreement."))
+  $("chart").append(elem("h3",data.questions[chosen.case]))
+  const answer=typeof chosen.target==="string"?chosen.target:JSON.stringify(chosen.target)
+  note(t("目标","Target")+" · "+answer)
+  for(const key of modes){
+    const entry=chosen.modes[key]
+    note(label(key)+" · "+(entry.correct?t("正确","Correct"):t("未通过","Miss"))+" · "+(entry.text.trim()||"∅"))
+  }
+  note(t("整段一致指自由生成的全部词元与原解码一致。逐词一致另用原解码的答案逐词喂回，排除首词。两项均包含实际生成的停止词元。","Same IDs counts independent generations matching prior decode. Top 1 compares a separate replay of prior continuations, excluding the first decision. Both include any stop token emitted."))
+  note(t("这些短题只用于回归检查。FP8 同时压缩查询和 KV，长文档及其他模型应单独验证。","This small regression set covers short inputs. FP8 also packs each query. Verify longer documents and other models separately."))
+  source("KV · "+num(record.capacity,0)+" · "+chosen.case)
+  source(t("输入","Input")+" · "+chosen.input.join(" "))
+  for(const mode of modes)source(label(mode)+" · "+chosen.modes[mode].ids.join(" "))
+  inspect(record)
+  source("llama.cpp · "+controls.llama_cpp)
+  source(t("对照程序","Control script")+" · "+controls.suite_sha256)
+}
+function cache(){
+  select("quant",t("模型","Model"),quantModels())
+  select("cacheView",t("任务","Task"),[["decode",t("固定续文","Fixed continuation")],["retrieve",t("长文档检索","Long retrieval")],["quality",t("中英文生成","Bilingual generation")]])
+  if(state.cacheView==="retrieve")return retrieval()
+  if(state.cacheView==="quality")return quality()
+  select("prefix",t("已缓存词元","Cached tokens"),[["8128","8,128"],["2048","2,048"]])
+  const r=data["kv-"+state.quant+"-"+state.prefix]
+  const keys=["kvlegacy","kvfp16","kvfp8"]
+  const runs=k=>r.results.filter(x=>"kv"+x.mode===k)
+  const times=Object.fromEntries(keys.map(k=>[k,runs(k).flatMap(x=>x.ms)]))
+  const rate=k=>64000/qt(times[k])
+  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
+    "FP16 · "+num(rate(keys[1]))+" tok/s   ·   FP8 · "+num(rate(keys[2]))+" tok/s",
+    t("同一 FA3 预填充，缓存容量均为 8,192。每种模式两轮次序相反，共计时 12 次。仅计入随后的 64 个固定词元及逐步选词。","All runs use the FA3 prompt path and an 8,192-slot cache. Two passes reverse the order for 12 timed trials per mode, each covering 64 fixed tokens and stepwise token selection."))
+  plot([[t("64 步解码","64 decode steps"),times]],keys,"ms",1)
+  table([t("路径","Path"),"tok/s","KV MiB",t("解码峰值 MiB","Peak MiB")],keys.map(k=>[nameOf(k),num(rate(k)),num(mib(runs(k)[0].cache_bytes),0),num(mib(Math.max(...runs(k).map(x=>x.decode_peak_bytes))),1)]))
+  table([t("相对原路径","vs prior"),t("首选词一致","Top-1 match"),t("平均 KL","Mean KL"),t("最大差值","Max Δ")],keys.slice(1).map(k=>{
+    const x=runs(k)[0]
+    return [nameOf(k),x.top1_equal+"/64",x.mean_kl_nats.toExponential(2),num(x.max_logit_abs,4)]
+  }))
+  note(t("FP8 让常驻 KV 减半。峰值为 PyTorch 解码阶段分配量，包含权重和临时张量。","FP8 halves persistent KV storage. Peak PyTorch allocations during decode include weights and temporary tensors."))
+  note(t("KL 以原路径分布为参照，单位为 nat。最大差值为所有词表分数的最大绝对差。输入是重复的代码文本，首选词一致不保证生成质量相同。","KL uses the prior distribution as the reference and is measured in nats. Max Δ covers all logits. Agreement on this repeated code input cannot establish general generation quality."))
+  source(t("输入","Input")+" · "+r.input_sha256)
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  inspect(r)
+}
+function serving(){
+  const r=data.vllm
+  select("traffic",t("测试","Test"),[["single",t("单请求","Single request")],["staggered",t("四请求错峰","Four staggered requests")],["archive",t("8K 前缀失效","8K prefix invalidation")],["check",t("服务验证","Service checks")]])
+  if(state.traffic==="check"){
+    const ada=["bf16","gguf"].flatMap(kind=>["nvcc","kvcc"].map(cc=>data["ada-"+kind+"-"+cc]))
+    const http=[...r.http,r.ada_http,...ada.map(d=>d.http)]
+    const answers=http.flatMap(x=>x.answers),count=answers.filter(a=>a.trim().replace(/\.$/,"")==="Paris").length
+    heading("vLLM · 0.19.1 / 0.35.0",
+      count+"/"+answers.length+t(" 个并发请求答对"," concurrent requests correct"),
+      t("每组四个并发请求，其中两个使用流式响应。以下另列共享前缀检查，冷、热两次的输出词元一致。","Four concurrent requests per group include two streamed responses. The separate shared-prefix checks below match cold and warm output IDs."))
+    const controls=[...r.prefix.map((x,i)=>[device(i?"75":"70"),"FP16",x]),...ada.filter(d=>d.compiler==="nvcc").map(d=>["RTX 4090",d.case==="gguf"?"Q4 · FP16":"BF16",d.prefix])]
+    table([t("显卡","GPU"),t("模型精度","Model path"),"vLLM",t("命中 / 输入","Reused / input")],controls.map(([gpu,label,x])=>[gpu,label,x.vllm,x.cached_tokens[0]+" / "+x.prompt_length[0]]))
+    note(t("上表使用 Qwen2.5-0.5B-Instruct。每组四条相同长度的请求。4090 的两套编译器结果一致。","The table uses Qwen2.5-0.5B-Instruct, four equal-length requests per group. Results match across both compilers on 4090."))
+    note(t("HTTP 测试中，TITAN V 使用 7B AWQ，开关前缀缓存各测一组。4090 使用 7B AWQ 开启前缀缓存，另测 0.5B 的 BF16 和 Q4，两套编译器各跑一组。2080 只参加本页的共享前缀检查。","For HTTP, TITAN V runs 7B AWQ with prefix caching off and on. RTX 4090 runs 7B AWQ with prefix caching on, plus 0.5B BF16 and Q4 with each compiler. The 2080 only participates in the prefix test on this page."))
+    for(const h of http)source(h.dtype+" · "+h.traces.join(" · "))
+    for(const [gpu,label,x] of controls)source(gpu+" · "+label+" · "+x.answers.join(" / ")+" · "+x.cached_tokens.join(" / "))
+    for(const x of ada)source(x.case+" · "+x.compiler+" · "+x.cubin_sha256.fa3)
+    return
+  }
+  select("serveGpu",t("显卡","GPU"),[["70","TITAN V"],["89","RTX 4090"]])
+  const ada=state.serveGpu==="89"
+  if(state.traffic==="archive"){
+    const paths=ada?r.ada_long:r.long, sample=paths.fa3
+    const row=sample.results[2], warm=sample.results[3]
+    heading(device(state.serveGpu)+" · Qwen2.5-7B-Instruct AWQ · vLLM "+sample.vllm,
+      t("修改一个词元后复用 ","One token edited, ")+num(row.hits,0)+" / "+num(sample.length,0)+t(" 个词元"," tokens reused"),
+      t("两份文档仅第 ","The two prompts differ only at token ")+num(sample.changed+1,0)+t(" 个词元不同。每页 ",". Page size is ")+sample.page+t(" 个词元。复用在包含修改位置的页之前停止。"," tokens. Reuse stops before the page containing the edit."))
+    const phase=i=>[t("冷启动 B","Cold B"),t("冷启动 A","Cold A"),t("A 改为 B","A to B"),t("换序 B","Reorder B"),t("换序 A","Reorder A")][i]
+    const other=ada?paths.default:paths.prior
+    table([t("请求","Request"),t("命中","Reused"),nameOf(ada?"stock":"previous"),"KUDA FA3"],sample.results.map((x,i)=>[phase(i),num(x.hits,0),other.results[i].text,x.text]))
+    note(t("A 的城市为 Oslo，B 的城市为 Rome。前两条各自清空缓存。第三条沿用 A 的缓存，最后一批按 B、A 的顺序共同提交。","A contains Oslo and B contains Rome. Each cold request clears the cache. The edit reuses A’s prefix, then B and A are submitted together."))
+    note(t("两条路径命中数和输出词元一致。最后每条命中 ","Both paths yield identical hit counts and output IDs. Each reordered request reuses ")+num(warm.hits,0)+t(" 个词元。该测试只检查这组缓存和答案。"," tokens. This test only checks reuse and answers for this pair."))
+    for(const [method,d] of Object.entries(paths)){
+      source(method+" · "+d.quantization+" · "+d.graph+" · "+d.results.map(r=>r.output.join(", ")).join(" / "))
+    }
+    source(t("输入","Inputs")+" · "+sample.prompts.join(" / "))
+    return
+  }
+  const single=state.traffic==="single",count=single?32:78
+  const keys=["previous","fa3"]
+  if(ada)keys.push("engine","stock")
+  const runs=Object.entries(ada?r.ada_runs:r.runs)
+  const selectRows=key=>runs.filter(([k])=>k.startsWith(key==="previous"?"prior":key)).flatMap(([,s])=>s.runs[state.traffic].rows.filter(row=>row.iteration>=0))
+  const samples=Object.fromEntries(keys.map(k=>[k,selectRows(k).map(s=>s.wall_ms)]))
+  const latency=k=>qt(samples[k]),rate=k=>count*1000/latency(k)
+  const unique=key=>new Set(selectRows(key).map(x=>JSON.stringify(x.outputs))).size
+  heading(device(state.serveGpu)+" · Qwen2.5-7B-Instruct AWQ · NVCC · vLLM "+runs[0][1].vllm,
+    num(rate("previous"))+" → "+num(rate("fa3"))+" tok/s",
+    single?t("单次请求固定输出 32 个词元，计入预填充。","One request emits 32 tokens. Elapsed time includes prefill."):
+      t("四个请求依次到达，各输出 32、10、20、16 个词元。吞吐量使用全部 78 个词元和整批耗时。","Four staggered requests emit 32, 10, 20 and 16 tokens. Throughput uses all 78 tokens and elapsed time for the entire batch."))
+  plot([[t("引擎整批耗时","Engine wall time"),samples]],keys,"ms",1)
+  table([t("路径","Path"),"tok/s","P95 (ms)",t("输出种数","Distinct outputs")],keys.map(k=>[nameOf(k),num(rate(k)),num(qt(samples[k],.95),1),unique(k)]))
+  const id=selectRows("previous")[0].outputs.flat()
+  const matches=id.filter((v,i)=>keys.every(k=>selectRows(k).every(row=>row.outputs.flat()[i]===v))).length
+  note(t("所有计时轮次和路径中，输出一致的位置数为 ","Agreement across all paths and timed trials is ")+matches+"/"+count+t("。输出种数按整批词元序列去重。",". Distinct outputs count unique full-batch token sequences."))
+  note(ada?t("八次独立启动。顺序为 vLLM 默认、原 KUDA、KUDA FA3、FA3 搭配引擎 AWQ，随后倒序重复。默认路径使用 FlashAttention "+r.ada_stock_versions[0][0]+"。两条完整的 KUDA 路径都用自研 AWQ 投影。","Eight fresh engines run in order, then in reverse. The order is vLLM default (FlashAttention "+r.ada_stock_versions[0][0]+"), prior KUDA, KUDA FA3, then FA3 with engine AWQ. Both full KUDA paths use KUDA AWQ projections."):t("四次独立启动按原版、新版、新版、原版的顺序执行。","Four fresh engines run in prior, FA3, FA3, prior order."))
+  if(!ada)note(t("本机 vLLM 0.19.1 的默认 AWQ 路径要求 sm_","The default AWQ route in vLLM 0.19.1 requires sm_")+r.default.minimum_sm+t("，在 TITAN V 上加载被拒绝。这里比较两种可运行的 KUDA 路径。"," and rejects TITAN V at load time. The two KUDA paths both run."))
+  note(t("每次预热两轮，再计时七轮。结果包含引擎调度，排除加载和 HTTP。每种配置有 14 个样本，P95 仅作参考。","Two warmups precede seven trials per launch. Times include scheduling and exclude loading and HTTP. P95 is descriptive with 14 samples per setting."))
+  note(t("只替换头宽 64 或 128、每个请求至多四个查询位置的分页读取。长分块仍使用原路径，KV 页保留 FP16。","Only short paged reads change, with head width 64 or 128 and up to four query positions per request. Longer chunks retain the prior path and pages stay FP16."))
+  for(const [name,record] of runs)source(name+" · "+(record.paths||record.attention).join(" / ")+" · "+record.quantization+" · "+record.runs[state.traffic].rows.filter(x=>x.iteration>=0).map(x=>num(x.wall_ms,1)).join(" / ")+" ms")
+  source("Qwen2.5 · "+r.awq_revision)
+  source("FA3 cubin · "+(ada?r.ada_nvcc:r.nvcc["70"]).fa3)
+}
+function accuracy(){
+  graphics()
+  compilers()
+  select("dtype",t("精度","Storage"),[["float16","FP16"],["bfloat16","BF16"]])
+  const r=data["replay-"+state.compiler+"-"+state.gpu], ref=data.reference
+  const selected=Object.entries(r.results).filter(([k])=>k.startsWith(state.dtype+"-"))
+  const rows = ["out","lse","dq","dk","dv"].map(k=>{
+    const tested=selected.filter(([,v])=>k in v.fp64)
+    const max=(base,j)=>Math.max(...tested.map(([,v])=>v[base][k][j]))
+    return [k==="out"?t("输出","Output"):k==="lse"?"LSE":"d"+k[1].toUpperCase(),tested.length,
+      max("fp64",0).toExponential(2),max("upstream",0).toExponential(2)]
+  })
+  heading(device(state.gpu)+" · "+state.compiler.toUpperCase()+" · "+storage(state.dtype),
+    t("对照通过","Comparisons passed")+"  "+selected.length+" / 20",
+    t("每列为最大的逐元素绝对误差。LSE 是 FP32 对数归一化常数。","Maximum absolute error per output. LSE is the FP32 log normalizer."))
+  table([t("张量","Tensor"),t("例数","Cases"),"CPU FP64",t("上游 FA3","Upstream")],rows)
+  const record=data["probe-"+state.compiler+"-"+state.gpu]
+  const probes=Object.entries(record.results)
+  const examples=probes.map(([key,x])=>[
+    ({qv:"QV 64/256",e4m3:"E4M3FN",float16:"FP16",bfloat16:"BF16"})[key],
+    x.guard?t("拒绝","Rejected"):t("通过","Passed"),
+    x.auto==="kuda"?"KUDA":t("上游","Upstream"),
+    x.kuda_fp64.out[0].toExponential(2)
+  ])
+  $("chart").append(elem("h3",t("同一输入下的独立调用","Separate calls on identical inputs")))
+  table([t("输入","Input"),t("上游 FA3","Upstream"),t("自动选用","Auto route"),t("KUDA 误差","KUDA error")],examples)
+  note(t("第二张表另测 4 种输入，误差列为 KUDA 输出相对 CPU FP64 的最大绝对误差。自动分发在调用前选择路径。","Four additional inputs. The error column compares KUDA output with CPU FP64. Automatic routing happens before the call."))
+  for(const [key,x] of probes)source(key+" · "+(x.guard||t("上游通过","Upstream passed"))+" · "+x.input_sha256)
+  note(t("上游参考张量来自 RTX 4090，三张显卡回放同一组输入。六个接口覆盖普通、打包、变长、缓存、调度和分片合并。","The upstream reference was captured on RTX 4090 and replayed with the same inputs on three GPUs. The six calls cover dense, packed, variable-length, cache, scheduler and merge."))
+  note(t("旧卡运行 KUDA 的自研内核。4090 用上游的 SM8x 路径。三张显卡都没有 Hopper 的 WGMMA 和 TMA 指令。","KUDA supplies kernels for older cards. RTX 4090 runs the upstream SM8x path. None of these GPUs have Hopper WGMMA or TMA."))
+  source(t("上游版本","Upstream revision")+" · "+ref.upstream)
+  source(t("上游扩展","Upstream library")+" · "+ref.extension_sha256)
+  source(t("参考张量","Reference payload")+" · "+ref.outputs_sha256)
+  inspect(r)
+}
+function render() {
+  document.documentElement.lang=state.zh?"zh-CN":"en"
+  $("heading").textContent=t("FlashAttention 3 接口实测","FlashAttention 3 interface tests")
+  $("intro").textContent=t("TITAN V 上的 Qwen 与 Whisper 实测，另含三代 GPU 的算子和精度对照。","Qwen and Whisper on TITAN V, with operator and accuracy checks across three GPU generations.")
+  $("lang").textContent=t("English","中文")
+  const tabs=$("tabs")
+  tabs.setAttribute("aria-label",t("结果类别","Results"))
+  for(const [id,label] of Object.entries(viewNames())){
+    let button=$("tab-"+id)
+    if(!button){
+      button=elem("button")
+      button.type="button"
+      button.id="tab-"+id
+      button.onclick=()=>{state.view=id;render()}
+      tabs.append(button)
+    }
+    button.textContent=label
+    button.setAttribute("aria-pressed",String(state.view===id))
+  }
+  for(const id of ["filters","chart","source","notes"])$(id).replaceChildren()
+  $("inspectLabel").textContent=t("查看四分位数与来源","Inspect quartiles and provenance")
+  if(state.view==="accuracy"||(state.view==="cache"&&state.cacheView!=="decode")||(state.view==="serving"&&["check","archive"].includes(state.traffic)))$("inspectLabel").textContent=t("查看来源","Inspect provenance")
+  ;({model:models,cache,serving,ops:kernels,routes:routing,accuracy})[state.view]()
+  $("footer").textContent=t("短线表示第 25 至第 75 百分位数，百分比为耗时变化。负值表示耗时缩短。所有测量限于所列环境。","Short marks span the 25th to 75th percentiles. Negative changes indicate lower latency. Results apply to the measured configurations.")+"  ·  warlockee/kuda"
+}
+$("lang").onclick=()=>{state.zh=!state.zh;render()}
+render()
+</script>
+</body>
+</html>

@@ -1,0 +1,103 @@
+{
+  "device": "NVIDIA GeForce RTX 4090",
+  "sm": 89,
+  "torch": "2.16.0+cu132",
+  "cuda": "13.2",
+  "images": {
+    "attention": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66",
+    "compiler": "kvcc",
+    "fa3": "3cdb3c57e294d1447fbc766c16642d1220ade6f82db6ce611ee2e3b7d204811f"
+  },
+  "suite_sha256": "eb6a39b3dd29c0327217e1c44faee2268ab5e6769d8a0a147aca0b4b78854a46",
+  "upstream": "0d0376354223f4be5ce48fb373f44753164431f9",
+  "interface_sha256": "887eb85ea5380707a78cd15dc04169e654f4dee58f9bddab49a2ce71f1680e35",
+  "extension_sha256": "59f6144a0d4cda70482ae0908df24c9b3ec554a8bb706da8565ee722fa9d3ec8",
+  "signatures": [
+    "flash_attn_combine",
+    "flash_attn_func",
+    "flash_attn_qkvpacked_func",
+    "flash_attn_varlen_func",
+    "flash_attn_with_kvcache",
+    "get_scheduler_metadata"
+  ],
+  "results": {
+    "float16": {
+      "input_sha256": "8e7c61cad303bc7eb583ef36274cca3e3af7961cf16632b8f2af08617a27b32e",
+      "auto": "upstream",
+      "kuda_fp64": {
+        "out": [
+          0.0004234913148106756,
+          0.07008792829003217
+        ],
+        "lse": [
+          4.498844425881998e-07,
+          0.0014214348970593381
+        ]
+      },
+      "upstream_fp64": {
+        "out": [
+          0.0004234913148106756,
+          0.07008792829003217
+        ],
+        "lse": [
+          6.520143243093912e-07,
+          0.0021398812603064684
+        ]
+      }
+    },
+    "bfloat16": {
+      "input_sha256": "9103f6576ae6eddc90fd3527b38f86b24ec94df3661a3649abe29ecf56e6b580",
+      "auto": "upstream",
+      "kuda_fp64": {
+        "out": [
+          0.002954166402297176,
+          0.08596282844490687
+        ],
+        "lse": [
+          4.654632270728598e-07,
+          0.0016533516812907575
+        ]
+      },
+      "upstream_fp64": {
+        "out": [
+          0.002954166402297176,
+          0.08596282844490687
+        ],
+        "lse": [
+          6.419279934277711e-07,
+          0.0020439223122336553
+        ]
+      }
+    },
+    "qv": {
+      "input_sha256": "4268aa19acea6f7ce852b3d3d348106d12e13acda8a06d9c7ea000b5f79a0f0b",
+      "auto": "kuda",
+      "kuda_fp64": {
+        "out": [
+          0.000539670743562759,
+          0.0871185614703235
+        ],
+        "lse": [
+          4.6731508618336193e-07,
+          0.0014907187285998897
+        ]
+      },
+      "guard": "Only Hopper supports different V headdim"
+    },
+    "e4m3": {
+      "input_sha256": "fa174fb7cb496f9f33256585f796e038d86c92ce747bad9ffea89a44e3fb6816",
+      "auto": "kuda",
+      "kuda_fp64": {
+        "out": [
+          0.003224083903469399,
+          0.07923629819072135
+        ],
+        "lse": [
+          4.592649069934396e-07,
+          0.0016239150842207884
+        ]
+      },
+      "guard": "FlashAttention on Ampere/Ada cards only supports fp16 and bf16 data type"
+    }
+  }
+}
