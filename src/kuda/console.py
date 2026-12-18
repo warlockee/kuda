@@ -42,8 +42,6 @@ def respond(session, tokenizer, text, *, limit, write):
 
 
 def main():
-    from tokenizers import Tokenizer
-
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("model", type=Path)
     p.add_argument("--tokenizer", type=Path, help="Qwen tokenizer.json or folder")
@@ -55,6 +53,8 @@ def main():
     path = path / "tokenizer.json" if path.is_dir() else path
     if not path.is_file() or path.suffix != ".json" or args.max_new_tokens < 1:
         p.error("Use a matching local tokenizer.json and a positive token limit")
+    from tokenizers import Tokenizer
+
     tokenizer = Tokenizer.from_file(str(path))
     print(f"Loading {args.model.name} on {args.device}", file=sys.stderr, flush=True)
     model = Decoder.load(args.model, device=args.device)

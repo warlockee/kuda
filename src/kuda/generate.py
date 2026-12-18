@@ -4,7 +4,6 @@ import argparse
 from pathlib import Path
 
 import torch
-from tokenizers import Tokenizer
 
 from .model import Decoder
 
@@ -36,6 +35,8 @@ def parse_decoder_args(parser):
         help="Cache partitions for --fa3-kv (0 auto, 1..256)",
     )
     args = parser.parse_args()
+    if args.prefill_chunk_size is not None and args.prefill_chunk_size <= 0:
+        parser.error("--prefill-chunk-size must be positive")
     if not 0 <= args.fa3_kv_splits <= 256 or (args.fa3_kv_splits and not args.fa3_kv):
         parser.error("Use --fa3-kv-splits 1..256 with --fa3-kv, or 0 for automatic selection")
     return args
@@ -78,6 +79,8 @@ def main():
             args.prompt = args.prompt_file.read_text(encoding="utf-8-sig")
         except (OSError, UnicodeError) as err:
             parser.error(f"Cannot read --prompt-file as UTF-8 ({err})")
+    from tokenizers import Tokenizer
+
     tok = Tokenizer.from_file(str(path))
     ids = encode(tok, args.prompt, chat=not args.raw)
     stop = [
