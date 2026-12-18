@@ -11,6 +11,8 @@ python -m kuda.build --arch native --only attention fa3
 python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_attention.py
 ```
 
+For a [model-free device check](../benchmarks/FA3-REPRODUCE.md#check-another-gpu-without-a-model), run `python benchmarks/fa3_replay.py check my-run.json` with one GPU visible and NumPy installed. Summarize all 40 cases on any CPU with `python -S benchmarks/verify_fa3.py --run my-run.json`. The JSON is independent of the published measurements. Use a new filename each time.
+
 ## Selecting an implementation
 
 `kuda.flash_attn_3` always uses KUDA. For ordinary FP16 prefill, KUDA tiles the sequence and prefetches K/V in registers while processing the current tile. FP16 matrix products accumulate in FP32. The width 64 and 128 kernels specialize the single-pass case. E4M3FN tiles expand to FP16 on the device. The separate 64+256 and 64+512 FP16 kernels share scores across four warps and support QV. These paths maintain online softmax state without allocating the full score matrix. BF16 and ordinary training still use the existing attention kernels where applicable.
@@ -69,6 +71,8 @@ For [vLLM](serving.md), `kuda.serve --fa3` instead selects grouped reads from sc
 With `--fa3-kv`, `--fa3-kv-splits N` or `model.session(8192, fa3_kv="fp16", fa3_kv_splits=N)` sets the number of partitions for decode and short cache verification. The setting applies to both devices in a layer split. Zero keeps the shape-based default. One disables splitting. Values through 256 are allowed, including more partitions than active tokens. Each partition stores FP32 results for a final reduction. More partitions can increase parallel work, merge time and scratch space, and change floating-point rounding. Set this when creating the session. Changing the active length does not change the selected count.
 
 To compare counts for the Qwen3-8B layout, run `python benchmarks/fa3_splits.py splits.json` with a single visible GPU. This tests grouped reads with 32 query heads, 8 KV heads and width 128. Compare end-to-end decode separately on real inputs. Kernel timing alone cannot predict whole-model throughput.
+
+See the [paired decoder measurements](../benchmarks/FA3.md#choosing-a-split-count) for the same 8,192-slot Qwen3-8B sessions on TITAN V. The independent 8,128-token FP16 sweep selected 20 splits for KVCC and 30 for NVCC. On RTX 4090 the isolated read benchmark favored 32 at that length. The default stays automatic.
 
 ### Long documents
 

@@ -4,15 +4,40 @@
 
 ## Read the archived measurements
 
-From the root of this checkout, Python 3.10+ can check the 54 records and build the offline report without a GPU, a Python package install or a network connection.
+From the root of this checkout, Python 3.10+ can check the 74 records and build the offline report without a GPU, a Python package install or a network connection.
 
 ```bash
 python -S benchmarks/verify_fa3.py
 python -S benchmarks/verify_fa3.py --show
 python -S benchmarks/fa3_report.py kuda-fa3.html
+python -S benchmarks/replay_awq.py --fa3 --output awq-demo.html
 ```
 
+The [one-minute AWQ replay](results/awq-fa3) has its own run, timeline and video digest outside the 74 measurements. It can be generated from the checkout without the MP4. To check a local video copy, pass `--video path/to/KUDA-FA3-60s.mp4` to `replay_awq.py --fa3`.
+
 Choose a new output filename. The report embeds the verified measurements. Switching languages, models, input sizes, compilers and devices works offline. The [verifier](verify_fa3.py) compares identities, inputs, sample counts, numerical bounds, traces, generated IDs, memory accounting and a sorted SHA-256 manifest. This checks the consistency of the archive. Only a new run exercises a GPU. The capture and replay commands below also check the reference bytes directly.
+
+## Check another GPU without a model
+
+An independent check takes 40 synthetic FP16 and BF16 cases, including a subset with gradients. It needs a CUDA-enabled PyTorch build for your card, NumPy and an activated [KUDA checkout](../docs/build.md). Use an empty cache and expose one GPU. The two modules build ahead of time. No model, vLLM or upstream FA3 installation is needed.
+
+```bash
+export CUDA_DEVICE_ORDER=PCI_BUS_ID CUDA_VISIBLE_DEVICES=0
+export OMP_NUM_THREADS=2 OPENBLAS_NUM_THREADS=2 MKL_NUM_THREADS=2
+work="$(mktemp -d)"
+export KUDA_CACHE="$work/kernels"
+python -m kuda.build --arch native --only attention fa3
+python benchmarks/fa3_replay.py check "$work/check.json"
+python -S benchmarks/verify_fa3.py --run "$work/check.json"
+```
+
+`check` compares with CPU FP64. If you also have this revision's `reference.json` and `reference.bin` together in `$REF`, use `python benchmarks/fa3_replay.py replay "$REF" "$work/replay.json"` followed by `python -S benchmarks/verify_fa3.py --run "$work/replay.json"`. That summary includes a second, upstream comparison. It requires the exact archived reference digest. For a new upstream capture use the [replay steps below](#build-and-replay-the-upstream-control).
+
+`--run` accepts one independent JSON on a CPU. It checks the benchmark revision, inputs, case coverage, shapes of the statistics and tolerance fractions. A fraction of 1 is the allowed limit. `matches_published_images` compares both recorded cubin hashes with the target manifest. A different toolchain can pass numerically while producing different bytes. `nvcc-volta` uses the NVCC manifest. The original archive check still requires its exact cards, binaries and measurements.
+
+NVCC builds include line information. In fresh `nvcc-volta` builds on TITAN V and RTX 2080 the file hashes differed from the NVCC manifest. Comparing ELF sections showed changes in `.debug_line` and `.rel.debug_line`. All 161 code sections per device matched, as did the output tensor digests. Other hash differences need their own investigation.
+
+To report a result, review the summary first. Include the GPU model, driver version, Git commit and build command. On failure, include the first sanitized error. Omit personal paths, UUIDs and full logs. The summary contains no device name or build suffix. It describes the supplied record and cannot independently attest to a physical GPU. A successful numerical test says nothing about model speed, memory capacity or service compatibility.
 
 ## Prepare one GPU
 
@@ -30,6 +55,7 @@ python -m pytest -q tests/test_fa3.py tests/test_decoder.py tests/test_paged.py
 python benchmarks/fa3_replay.py check "$RUN/fp64.json"
 python benchmarks/bench_fa3.py "$RUN/bench.json"
 python benchmarks/bench_fa3_device.py "$RUN/inside.json"
+python benchmarks/fa3_splits.py "$RUN/splits.json"
 ```
 
 Use `CC_TAG=kvcc` with the optional compiler suite enabled to exercise that build. The local FA3 calls require no upstream installation. `fa3_replay.py check` uses a CPU FP64 reference. The 20 measurements in `bench_fa3.py` include an eager-only dynamic cache case. The other 19 also run in `bench_fa3_device.py`, which records external CUDA events around 16 calls in one graph. Input reuse can favor the cache.
@@ -98,6 +124,7 @@ cmake -S "$RUN/llama.cpp" -B "$RUN/llbuild" -DCMAKE_BUILD_TYPE=Release \
   -DGGML_CUDA=ON -DGGML_CUDA_GRAPHS=ON -DGGML_CUDA_FA=ON -DCMAKE_CUDA_ARCHITECTURES=70
 cmake --build "$RUN/llbuild" --target llama -j 2
 bash benchmarks/build_runner.sh "$RUN/llama.cpp" "$RUN/llbuild" "$RUN/runner"
+bash benchmarks/build_runner.sh "$RUN/llama.cpp" "$RUN/llbuild" "$RUN/cache-runner" --cache
 for name in q4 q6
 do
   python benchmarks/fa3_baseline.py "$INPUTS" "$name" "$RUN/llama.cpp" "$RUN/runner" \
@@ -107,11 +134,60 @@ do
   python benchmarks/fa3_answers.py "$INPUTS" "$name" "$RUN/llama.cpp" "$RUN/runner" \
     "$RUN/answers-$name.json" --smi-index 0 --library-dir "$CUDA_HOME/lib64"
 done
+for capacity in 8192 40960
+do
+  for name in q4 q6
+  do
+    python benchmarks/fa3_llama_cache.py "$INPUTS" "$name" "$RUN/llama.cpp" "$RUN/cache-runner" \
+      "$RUN/cache-$name-$capacity.json" --smi-index 0 --capacity "$capacity" \
+      --library-dir "$CUDA_HOME/lib64"
+  done
+done
 ```
 
 The readback baseline picks the top logit on the CPU. The sampler control uses llama.cpp's backend greedy sampler and checks shared-library identities under a clean environment. `--library-dir` is repeatable for required runtime directories. The fixed workload supplies known tokens after prefill. The free-generation test feeds the model's own decisions back into the next step. The routing fixture separately constrains the decision to three label tokens.
 
 For the 16 bilingual questions, `fa3_answers.py` runs a fresh llama.cpp process per prompt with all 37 layers offloaded. It also generates answers with the original KUDA prefill and decode paths. `fa3_quality.py` runs the other three variants using FA3 prefill. All five use the same input IDs, tokenizer, stop IDs and 48-token limit. Compare generated IDs and scores here. These runs do not measure speed.
+
+The [second executable](llama_cache.cpp) runs a single resident sequence with the same GPU greedy sampler and linked libraries. It sets the requested capacity exactly. At 8,192 slots the order is FP16, Q8_0, Q8_0, FP16. It tries both 2,048 and 8,128 prompt tokens, reversing that order on the second pair. Each replay rewinds to the cached prefix and consumes 64 known tokens one by one. The C++ clock includes synchronization and top-1 selection at each step. Setup, pipe I/O, prefill and rewind are outside the interval. Discard two warmups per prefix in each process and pool the remaining six from each pass. KUDA and llama.cpp are timed separately. The CPU thread counts differ as noted above.
+
+The capacity check uses the first session of each format at 8,192 and only Q8_0 at 40,960 for llama.cpp. The two document variants each start with cleared memory. Prefill submissions are 512 tokens or smaller. The 33-token question arrives in groups of at most four, followed by independent greedy generation. Check document hashes, modified position and token IDs against KUDA. The CUDA KV size printed by llama.cpp includes Q8_0 block scales. Its model and compute buffer figures do not measure peak allocations. Cooling pauses are permitted between chunks, so this test does not compare long-prefill speed.
+
+## Cache partition measurements
+
+The [read sweep](fa3_splits.py) uses 32 query heads, eight KV heads, width 128 and one query position. Run it once per device and compiler. At each active length, four independently populated layers form one graph. Every timed trial averages three replays. The harness warms each candidate, shuffles the order and measures 11 trials with CUDA events. For FP8, timing includes query packing and conversion of the BF16 result to FP16. Projection, writes and token selection are outside this graph. The numerical check uses independent FP64 matrix products and softmax on the same stored values. It measures arithmetic error after quantization.
+
+Run the [paired decoder test](fa3_partitions.py) on TITAN V once per compiler. For each run use that compiler's cache and its matching `splits.json`. Keep other workloads off the card while timing.
+
+```bash
+for name in q4 q6
+do
+  for mode in fp16 fp8
+  do
+    python benchmarks/fa3_partitions.py "$INPUTS" "$name" "$mode" "$RUN/splits.json" \
+      "$RUN/paired-$CC_TAG-$name-$mode.json" --smi-index 0
+  done
+done
+```
+
+The control uses the automatic 16-way plan. The alternative is the lowest median among the other 13 counts at 8,128 tokens in the synthetic sweep for that precision. We freeze this choice before measuring either model. Two sessions share weights, prefill the same 8,128 tokens in chunks of 1,024, and check that their prompt logits and cache bytes are identical. A pair times the same 64 known continuation tokens twice, once per session. Each path goes first in six of 12 measured pairs after two warmups. Both sessions then rewind into the common prefix at 2,048 tokens and repeat. Token IDs, KL and maximum logit differences come from separate checks. Compare results within that paired experiment. The earlier KV comparison used independent, unchunked prefills.
+
+## Alternating engines
+
+The [crossover](fa3_crossover.py) is a follow-up to the split-count experiment. It tests whether the 8,128-token result holds across new launches. The setup reuses the NVCC images, the FP16 read sweep, the pinned llama.cpp cache executable and its checked shared libraries. Use the same GGUF and input IDs as before. Keep the machine idle during the serial launches.
+
+```bash
+for name in q4 q6
+do
+  python benchmarks/fa3_crossover.py "$INPUTS" "$name" "$RUN/llama.cpp" \
+    "$RUN/cache-runner" "$RUN/splits.json" "$RUN/crossover-$name.json" \
+    --smi-index 0 --library-dir "$CUDA_HOME/lib64"
+done
+```
+
+Each pair loads the engines sequentially on the same card. For Q4 the first engine in the four pairs is KUDA, llama.cpp, llama.cpp, KUDA. Q6 reverses those choices. Each launch starts its work below 68 °C, uses a fresh model, does two warmups and times six 64-step replays. A worker exits before the next one starts. Partial logs stay in a new `.sessions` directory next to each output. Use a fresh destination when retrying.
+
+Each engine receives identical 8,128 prompt and 64 continuation IDs. Each returns its first prediction and all 64 top-1 choices. The clock covers the decode loop, including the host reading each choice, with FP16 KV, 8,192 slots and GPU greedy selection. Loading, prefill, graph capture and rewind are outside timing. The engines keep their own prefill implementations, host threads and graph management. This repeat checks launch order and run-to-run variation on one workload. The input was already used in tuning. It cannot measure generalization to new prompts.
 
 ## AWQ serving
 
@@ -130,6 +206,13 @@ python integration/check_prefix.py "$small" --fa3 --report --memory 0.65
 python -m integration.check_fa3_prefix "$awq" --path fa3
 python benchmarks/vllm_decode.py "$awq" "$RUN/resident-fa3.json" \
   --backend kuda --int4 awq --graph --reps 7 --warmup 2 --memory 0.80 --fa3
+```
+
+For a shorter, independent repeat on TITAN V with vLLM 0.19.1, run the commands below in the same environment. This runs the default loader and the plugin in separate processes. It expects the specific AWQ device rejection followed by a successful KUDA FA3 trace and two verified output sequences. It uses five trials per load pattern, unlike the two seven-trial runs in the report. Keep the measurements separate.
+
+```bash
+python benchmarks/awq_demo.py "$awq" "$RUN/awq-fa3.json" --fa3 --answer
+python -S benchmarks/awq_demo.py --check "$RUN/awq-fa3.json" --fa3
 ```
 
 The HTTP check starts and stops a loopback server. Run it with prefix cache on and off on TITAN V. The 0.5B shared-prefix check also ran on RTX 2080. The 8K test uses `--path prior` and `--path fa3` on TITAN V. On RTX 4090 use `--path default` and `--path fa3`, with `--memory 0.50` on each 7B command. The separate [0.5B Ada checks](ada_serving.py) take `--fa3 --capture` with a kernel manifest and either BF16 weights or Q4 plus the tokenizer.

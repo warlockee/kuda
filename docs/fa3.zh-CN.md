@@ -11,6 +11,8 @@ python -m kuda.build --arch native --only attention fa3
 python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_attention.py
 ```
 
+也可在[不下载模型的情况下验证显卡](../benchmarks/FA3-REPRODUCE.md#check-another-gpu-without-a-model)。只暴露一张卡，安装 NumPy，运行 `python benchmarks/fa3_replay.py check my-run.json`。再用 `python -S benchmarks/verify_fa3.py --run my-run.json` 在 CPU 上汇总 40 个样例。每次用新文件名，结果与发布记录分开保存。摘要中的 `matches_published_images` 表示两个内核文件的哈希是否都匹配已发布的清单。即使哈希不同，数值检查仍可能通过。
+
 ## 选择后端
 
 `kuda.flash_attn_3` 固定使用 KUDA。常规 FP16 预填充分块处理序列，计算当前块时预取后续 K/V 到寄存器。矩阵乘使用 FP16 输入、FP32 累加。头宽 64 和 128 的无分片常见场景有专用内核。E4M3FN 在设备上按块展开为 FP16。另有两种 FP16 内核覆盖 64+256 和 64+512，四个 warp 共享分数，支持 QV。这些路径使用在线 softmax，无需分配完整的注意力分数矩阵。BF16 和常规训练在适用时仍使用原有注意力内核。
@@ -69,6 +71,8 @@ python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa
 使用 `--fa3-kv` 时，可以加 `--fa3-kv-splits N`，或使用 `model.session(8192, fa3_kv="fp16", fa3_kv_splits=N)`。该设置控制解码和短序列验证时的缓存分片，双卡分层时两张卡都生效。0 保留原有的自动策略，1 关闭分片，最大值 256。允许分片数大于当前有效词元数。分片越多，能同时处理的任务越多，合并耗时和 FP32 工作区也可能增大，浮点舍入次序会改变。请在建立会话时设置，图捕获后不会随长度变化。
 
 仅暴露一张卡，运行 `python benchmarks/fa3_splits.py splits.json`，可按 Qwen3-8B 的 32 个查询头、8 个 KV 头和 128 维头宽比较各分片数。还需使用真实输入测试整模型解码，才能判断吞吐收益。
+
+可参考 TITAN V 上 8,192 个缓存位置的 Qwen3-8B [整模型配对测试](../benchmarks/FA3.zh-CN.md#如何选择分片数)。已缓存 8,128 个词元时，独立的 FP16 读取实验为 KVCC 选出 20 个分片，为 NVCC 选出 30 个分片。RTX 4090 在同长度的读取实验中以 32 个分片最快。默认仍自动选择。
 
 ### 长文档
 

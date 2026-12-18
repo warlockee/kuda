@@ -8,6 +8,7 @@ import argparse
 import ast
 import json
 import math
+import re
 import struct
 from pathlib import Path
 from statistics import median
@@ -15,13 +16,13 @@ from statistics import median
 if __package__:
     from . import ada_serving, fa3_quality, fa3_service
     from . import fa3_replay as replay
-    from .verify_targets import CURRENT, ROOT, read, require, sha, verify_images
+    from .verify_targets import ARCHS, CURRENT, ROOT, read, require, sha, verify_images
 else:
     import ada_serving
     import fa3_quality
     import fa3_replay as replay
     import fa3_service
-    from verify_targets import CURRENT, ROOT, read, require, sha, verify_images
+    from verify_targets import ARCHS, CURRENT, ROOT, read, require, sha, verify_images
 
 DATA = ROOT / "results/fa3"
 DEVICES = {70: "NVIDIA TITAN V", 75: "NVIDIA GeForce RTX 2080", 89: "NVIDIA GeForce RTX 4090"}
@@ -46,6 +47,12 @@ def expected_records():
         yield "sampler-" + name
         yield "quality-" + name
         yield "answers-" + name
+        yield "crossover-" + name
+        for capacity in (8192, 40960):
+            yield f"cache-{name}-{capacity}"
+        for comp in COMPILERS:
+            for mode in ("fp16", "fp8"):
+                yield f"paired-{comp}-{name}-{mode}"
         for n in (2048, 8128):
             yield f"kv-{name}-{n}"
         for capacity, mode in CONTEXTS:
@@ -56,7 +63,7 @@ def expected_records():
         for kind in ada_serving.KINDS:
             yield f"ada-{kind}-{comp}"
         for sm in DEVICES:
-            for kind in ("replay", "bench", "inside", "probe"):
+            for kind in ("replay", "bench", "inside", "probe", "splits"):
                 yield f"{kind}-{comp}-{sm}"
 
 
@@ -108,24 +115,27 @@ def tokens(values, count):
     )
 
 
-def check_accuracy(record, reference):
-    capture = record is reference
-    require(record["action"] == ("capture" if capture else "replay"), "Wrong comparison type")
+def check_accuracy(record, reference, *, fp64_only=False):
+    action = "capture" if record is reference else "check" if fp64_only else "replay"
+    require(record["action"] == action, "Wrong comparison type")
     for key in ("inputs_sha256", "outputs_sha256"):
         sha(record[key])
     require(record["inputs_sha256"] == reference["inputs_sha256"], "Different replay inputs")
     require(record["bytes"] == reference["bytes"] > 0, "Payload size")
-    if not capture:
+    if action == "replay":
         require(record["reference_sha256"] == reference["outputs_sha256"], "Different reference")
     cases = list(replay.cases())
     require(set(record["results"]) == {c[0] for c in cases} and len(cases) == 40, "Coverage")
     for label, dtype, op, _ in cases:
         row = record["results"][label]
-        require(set(row) == ({"fp64"} if capture else {"fp64", "upstream"}), f"Comparison {label}")
+        expected = {"fp64", "upstream"} if action == "replay" else {"fp64"}
+        require(isinstance(row, dict) and set(row) == expected, f"Comparison {label}")
         for stats in row.values():
             fields = {"out", "lse", "dq", "dk", "dv"} if op == "grad" else {"out", "lse"}
-            require(set(stats) == fields, f"Outputs {label}")
-            for name, (error, fraction) in stats.items():
+            require(isinstance(stats, dict) and set(stats) == fields, f"Outputs {label}")
+            for name, values in stats.items():
+                require(isinstance(values, list) and len(values) == 2, f"Statistics {label}")
+                error, fraction = values
                 require(
                     number(error) and error >= 0 and number(fraction) and 0 <= fraction <= 1,
                     f"Tolerance {label}",
@@ -135,6 +145,83 @@ def check_accuracy(record, reference):
                 # The element with the largest relative tolerance use cannot
                 # have a larger absolute error than the reported maximum.
                 require(error >= fraction * tol - 1e-14, f"Error scale {label}")
+
+
+def independent_run(path):
+    """Summarize an external check without accepting it as an archived measurement."""
+
+    def unique(pairs):
+        data = dict(pairs)
+        require(len(data) == len(pairs), "Duplicate JSON key")
+        return data
+
+    require(path.is_file(), "Expected a regular file")
+    with path.open("rb") as source:
+        payload = source.read(256 * 1024 + 1)
+    require(len(payload) <= 256 * 1024, "Unexpected file size")
+    run = json.loads(payload, object_pairs_hook=unique)
+    ref_path = DATA / "reference.json"
+    require(
+        f"{replay.sha(ref_path.read_bytes())}  reference.json"
+        in (DATA / "SHA256SUMS").read_text("ascii").splitlines(),
+        "Reference checksum",
+    )
+    ref = read(ref_path)
+    identity(ref, "fa3_replay", 89)
+    upstream(ref)
+    check_accuracy(ref, ref)
+    fields = {
+        "torch",
+        "cuda",
+        "device",
+        "sm",
+        "action",
+        "suite_sha256",
+        "results",
+        "images",
+        "inputs_sha256",
+        "outputs_sha256",
+        "bytes",
+    }
+    if run["action"] == "replay":
+        fields.add("reference_sha256")
+    require(set(run) == fields and run["suite_sha256"] == ref["suite_sha256"], "Run format")
+    sm, images = run["sm"], run["images"]
+    require(type(sm) is int and sm in ARCHS, "Unsupported architecture")
+    require(isinstance(run["device"], str) and run["device"].strip(), "Missing GPU name")
+    require(type(run["bytes"]) is int, "Byte count")
+    torch = re.match(r"^([0-9]{1,3}\.[0-9]{1,3}(?:\.[0-9]{1,3})?)", run["torch"])
+    require(torch and re.fullmatch(r"[0-9]{1,3}\.[0-9]{1,3}", run["cuda"]), "Runtime versions")
+    require(set(images) == {"attention", "fa3", "compiler"}, "Kernel manifest")
+    compiler = images["compiler"]
+    require(compiler in (*COMPILERS, "nvcc-volta"), "Unexpected compiler")
+    manifest = "nvcc" if compiler == "nvcc-volta" else compiler
+    known = read(CURRENT / f"{manifest}.json")["targets"][f"sm_{sm}"]["modules"]
+    for name in ("attention", "fa3"):
+        sha(images[name])
+    check_accuracy(run, ref, fp64_only=run["action"] == "check")
+    # Only emit bounded numeric metadata, known enums, a digest and derived statistics.
+    # Never copy a device string, build suffix, local path, prompt or log into the summary.
+    comparisons = {}
+    rows = list(run["results"].values())
+    for key in sorted(rows[0]):
+        comparisons[key] = {
+            "max_tolerance_fraction": max(v[1] for r in rows for v in r[key].values()),
+            "max_abs_output": max(r[key]["out"][0] for r in rows),
+        }
+    return {
+        "scope": "independent_run",
+        "run_sha256": replay.sha(payload),
+        "sm": sm,
+        "torch": torch[1],
+        "cuda": run["cuda"],
+        "compiler": compiler,
+        "matches_published_images": all(
+            images[k] == known[k]["sha256"] for k in ("attention", "fa3")
+        ),
+        "cases": len(rows),
+        "comparisons": comparisons,
+    }
 
 
 def check_probe(record, reference, probes):
@@ -752,6 +839,327 @@ def check_answers(run, base, sample, show):
             )
 
 
+def check_splits(run, hashes, show):
+    require(
+        run["adapter_sha256"] == replay.sha((ROOT.parent / "src/kuda/_fa3_decode.py").read_bytes())
+        and (run["layers"], run["passes"], run["repeats"]) == (4, 11, 3),
+        "Partition workload",
+    )
+    counts = [16, 8, 10, 12, 20, 24, 30, 32, 40, 48, 60, 64, 80, 96]
+    cases = [(kind, n) for kind in ("fp16", "fp8") for n in (256, 2048, 8128, 40928)]
+    require(len(run["results"]) == len(cases), "Partition coverage")
+    for result, (mode, n) in zip(run["results"], cases, strict=True):
+        digest = result["inputs_sha256"]
+        sha(digest)
+        capacity = 8192 if n <= 8192 else 40960
+        require(
+            (result["mode"], result["length"], result["capacity"]) == (mode, n, capacity)
+            and hashes.setdefault(capacity, digest) == digest
+            and len(set(hashes.values())) == len(hashes),
+            "Partition inputs",
+        )
+        measurements = result["measurements"]
+        require([v["splits"] for v in measurements] == counts, "Partition sweep")
+        for option in measurements:
+            require(
+                len(option["us"]) == 11 and all(number(t) and t > 0 for t in option["us"]),
+                "Partition timing",
+            )
+            require(
+                number(option["max_abs"])
+                and number(option["scaled"])
+                and 0 <= option["scaled"] <= option["max_abs"]
+                and option["scaled"] <= (0.003 if mode == "fp16" else 0.02),
+                "Partition accuracy",
+            )
+        if show:
+            best = min(measurements, key=lambda x: median(x["us"]))
+            print(
+                run["sm"],
+                run["images"]["compiler"],
+                mode,
+                n,
+                "splits 16",
+                round(median(measurements[0]["us"]), 2),
+                "us, lowest median",
+                best["splits"],
+                round(median(best["us"]), 2),
+                "us",
+            )
+
+
+def check_partitions(run, mode, cached, sweep, show):
+    control = cached[8128]
+    selection = read(sweep)
+    sweep_row = next(r for r in selection["results"] if r["length"] == 8128 and r["mode"] == mode)
+    candidate = min(sweep_row["measurements"][1:], key=lambda x: median(x["us"]))["splits"]
+    require(
+        run["sweep_sha256"] == replay.sha(sweep.read_bytes())
+        and run["partitions"] == [16, candidate]
+        and run["images"] == selection["images"],
+        "Paired split selection",
+    )
+    require(
+        all(
+            run[k] == control[k]
+            for k in ("workload", "weights_sha256", "tokenizer_sha256", "capacity")
+        )
+        and run["mode"] == mode
+        and run["cache_bytes"] == control["results"][1 if mode == "fp16" else 2]["cache_bytes"]
+        and run["prefill_chunk"] == 1024
+        and run["identical_prompt"] is True,
+        "Paired cache inputs",
+    )
+
+    def temps(values, count):
+        return len(values) == count and all(type(x) is int and 0 < x < 77 for x in values)
+
+    require(
+        len(run["prefill_c"]) == 2 and all(temps(c, 18) for c in run["prefill_c"]),
+        "Paired prefill",
+    )
+    require([r["prompt"] for r in run["results"]] == [8128, 2048], "Paired lengths")
+    for row in run["results"]:
+        n = row["prompt"]
+        require(
+            row["input_sha256"] == cached[n]["input_sha256"]
+            and temps(row["start_c"], 14)
+            and tokens(row["first"], 12)
+            and sorted(row["first"]) == [0] * 6 + [1] * 6,
+            "Paired crossover",
+        )
+        require(
+            len(row["ms"]) == 2
+            and all(len(ms) == 12 and all(number(t) and t > 0 for t in ms) for ms in row["ms"]),
+            "Paired latency",
+        )
+        require(
+            len(row["top1"]) == 2
+            and all(tokens(ids, 64) and max(ids) < 151936 for ids in row["top1"])
+            and row["top1_equal"] == sum(a == b for a, b in zip(*row["top1"], strict=True)),
+            "Paired token comparison",
+        )
+        require(
+            all(number(row[k]) for k in ("max_logit_abs", "mean_logit_abs", "mean_kl_nats"))
+            and 0 <= row["mean_logit_abs"] <= row["max_logit_abs"]
+            and row["mean_kl_nats"] >= -1e-12,
+            "Paired logits",
+        )
+        if show:
+            a, b = map(median, row["ms"])
+            faster = sum(x > y for x, y in zip(*row["ms"], strict=True))
+            print(
+                run["images"]["compiler"],
+                run["workload"],
+                mode,
+                n,
+                "splits",
+                run["partitions"],
+                [round(64000 / t, 2) for t in (a, b)],
+                "tok/s",
+                faster,
+                "of 12 faster,",
+                row["top1_equal"],
+                "of 64 equal",
+            )
+
+
+def check_crossover(run, paired, control, show):
+    modules = read(CURRENT / "nvcc.json")["targets"]["sm_70"]["modules"]
+    require(
+        run["cache"]["modules"] == {k: v["sha256"] for k, v in modules.items()},
+        "Crossover modules",
+    )
+    sha(run["cache"]["bridge"])
+    require(
+        all(
+            run[k] == control[k]
+            for k in (
+                "llama_cpp",
+                "libraries",
+                "runner_sha256",
+                "source_sha256",
+                "workload",
+                "weights_sha256",
+                "tokenizer_sha256",
+                "capacity",
+            )
+        )
+        and run["helpers"]
+        == {
+            name: replay.sha((ROOT / name).read_bytes())
+            for name in ("fa3_llama_cache.py", "fa3_partitions.py", "fa3_models.py", "fixture.py")
+        },
+        "Crossover source or inputs",
+    )
+    fixed = control["results"][0]["replay"][1]
+    split = paired["results"][0]
+    require(
+        run["mode"] == paired["mode"] == "fp16"
+        and run["sweep_sha256"] == paired["sweep_sha256"]
+        and run["splits"] == paired["partitions"][1]
+        and run["images"] == paired["images"]
+        and run["prompt"] == split["prompt"] == fixed["prompt"] == 8128
+        and run["input_sha256"] == split["input_sha256"] == fixed["input_sha256"]
+        and run["chunks"] == {"kuda": 1024, "llama": 512}
+        and (run["warmups"], run["trials"]) == (2, 6),
+        "Crossover configuration",
+    )
+    first = ["kuda", "llama"] if run["workload"] == "q4" else ["llama", "kuda"]
+    plan = first + first[::-1] + first[::-1] + first
+    rows = run["results"]
+    require([row["engine"] for row in rows] == plan, "Crossover order")
+    times = {"llama": [], "kuda": []}
+    outputs = {"llama": fixed["top1"], "kuda": split["top1"][1]}
+    for row in rows:
+        engine = row["engine"]
+        require(
+            row["cache_bytes"] == paired["cache_bytes"]
+            and type(row["start_c"]) is int
+            and 0 < row["start_c"] < 68
+            and len(row["prefill_c"]) == (18 if engine == "kuda" else 16)
+            and len(row["trial_c"]) == 8
+            and all(type(c) is int and 0 < c < 77 for c in row["prefill_c"] + row["trial_c"]),
+            "Crossover cache or temperatures",
+        )
+        require(
+            type(row["first"]) is int
+            and row["first"] == fixed["first"]
+            and tokens(row["top1"], 64)
+            and row["top1"] == outputs[engine],
+            "Crossover first token or continuation",
+        )
+        ms = row["ms"]
+        require(
+            len(ms) == 6 and all(number(v) and v > 0 for v in ms),
+            "Crossover latency",
+        )
+        times[engine].append(ms)
+    if show:
+        rate = {k: round(64000 / median(t for row in v for t in row), 2) for k, v in times.items()}
+        wins = sum(
+            median(k) < median(l) for k, l in zip(times["kuda"], times["llama"], strict=True)
+        )
+        print("crossover", run["workload"], rate, f"{wins}/4 lower KUDA medians")
+
+
+def check_llama_cache(run, base, capacity, kv, retrieval, runners, show):
+    for key in ("workload", "weights_sha256", "tokenizer_sha256", "llama_cpp", "libraries"):
+        require(run[key] == base[key], "llama.cpp cache control")
+    sha(run["runner_sha256"])
+    require(
+        run["source_sha256"] == replay.sha((ROOT / "llama_cache.cpp").read_bytes())
+        and run["context_sha256"] == retrieval["suite_sha256"]
+        and run["runner_sha256"] != base["runner_sha256"],
+        "llama.cpp cache sources",
+    )
+    runners.add(run["runner_sha256"])
+    require(
+        (run["capacity"], run["chunk_size"]) == (capacity, 512)
+        and run["stop"] == retrieval["stop"]
+        and run["question_ids"] == retrieval["question_ids"],
+        "llama.cpp cache settings",
+    )
+    rows = run["results"]
+    modes = ["fp16", "q8_0", "q8_0", "fp16"] if capacity == 8192 else ["q8_0"]
+    require([r["mode"] for r in rows] == modes, "llama.cpp cache order")
+
+    def temps(values, count):
+        return len(values) == count and all(type(x) is int and 0 < x < 77 for x in values)
+
+    decisions, times = {}, {}
+    for i, row in enumerate(rows):
+        mode = row["mode"]
+        b = row["buffers_mib"]
+        require(
+            0 < row["start_c"] < 68
+            and number(b["model"])
+            and number(b["compute"])
+            and 0 < b["model"] < 12288
+            and 0 < b["compute"] < 12288
+            and b["KV"] == (612 if mode == "q8_0" else 1152) * (capacity // 8192),
+            "llama.cpp device buffers",
+        )
+        prompts = [2048, 8128] if capacity == 8192 else []
+        if i >= 2:
+            prompts.reverse()
+        require([r["prompt"] for r in row["replay"]] == prompts, "llama.cpp replay order")
+        for result in row["replay"]:
+            n = result["prompt"]
+            ms, top = result["ms"], result["top1"]
+            require(
+                result["input_sha256"] == kv[n]["input_sha256"]
+                and temps(result["start_c"], (n + 511) // 512 + 8)
+                and len(ms) == 6
+                and all(number(x) and x > 0 for x in ms),
+                "llama.cpp replay conditions",
+            )
+            choice = [result["first"], *top]
+            require(
+                tokens(choice, 65)
+                and all(x < 151936 for x in choice)
+                and decisions.setdefault((mode, n), choice) == choice,
+                "llama.cpp replay decisions",
+            )
+            times.setdefault((mode, n), []).extend(ms)
+        docs = row["retrieval"]
+        require(len(docs) == (2 if i < 2 else 0), "llama.cpp retrieval coverage")
+        if not docs:
+            continue
+        for doc, ref in zip(docs, retrieval["results"], strict=True):
+            require(
+                all(
+                    doc[k] == ref[k]
+                    for k in (
+                        "document_sha256",
+                        "without_city_sha256",
+                        "city_index",
+                        "city_id",
+                        "expected",
+                    )
+                )
+                and temps(doc["start_c"], capacity // 512 + 1),
+                "llama.cpp retrieval input",
+            )
+            ids = doc["answer_ids"]
+            require(
+                0 < len(ids) <= 12
+                and tokens(ids, len(ids))
+                and all(x < 151936 for x in ids)
+                and (len(ids) == 12 or ids[-1] in run["stop"])
+                and not set(ids[:-1]).intersection(run["stop"])
+                and doc["tokens_in_cache"]
+                == capacity - 64 + len(run["question_ids"]) + len(ids) - 1
+                and doc["correct"] is (doc["text"].strip() == doc["expected"])
+                and (ids != ref["answer_ids"] or doc["text"] == ref["text"]),
+                "llama.cpp retrieval answer",
+            )
+        if show:
+            print(
+                "llama.cpp",
+                run["workload"],
+                capacity,
+                mode,
+                [r["text"] for r in docs],
+                b["KV"],
+                "MiB KV",
+            )
+    if show:
+        for (mode, n), ms in times.items():
+            top = decisions[mode, n][1:]
+            prior = kv[n]["results"][0]["top1"]
+            print(
+                "llama.cpp",
+                run["workload"],
+                mode,
+                n,
+                round(64000 / median(ms), 2),
+                "tok/s",
+                sum(a == b for a, b in zip(top, prior, strict=True)),
+                "of 64",
+            )
+
+
 def verify_ada(directory, show):
     for kind in ada_serving.KINDS:
         controls = []
@@ -778,9 +1186,13 @@ def verify(directory, raw=None, show=False):
             "Reference bytes",
         )
     inputs, pairs, probes = {}, {}, {}
+    split_inputs = {}
     for compiler in COMPILERS:
         for sm in DEVICES:
             suffix = f"{compiler}-{sm}.json"
+            splits = read(directory / ("splits-" + suffix))
+            identity(splits, "fa3_splits", sm, compiler)
+            check_splits(splits, split_inputs, show)
             row = read(directory / ("replay-" + suffix))
             identity(row, "fa3_replay", sm, compiler)
             check_accuracy(row, ref)
@@ -829,6 +1241,8 @@ def verify(directory, raw=None, show=False):
     kv_inputs = {}
     contexts = {}
     questions = {}
+    runners = set()
+    crossover_bridges = set()
     for name in ("q4", "q6"):
         base = read(directory / f"llama-{name}.json")
         identity(base, "fa3_baseline", 70, "kvcc")
@@ -842,10 +1256,12 @@ def verify(directory, raw=None, show=False):
         answers = read(directory / f"answers-{name}.json")
         identity(answers, "fa3_answers", 70, "kvcc")
         check_answers(answers, base, sample, show)
+        cached = {}
         for n in (2048, 8128):
             kv = read(directory / f"kv-{name}-{n}.json")
             identity(kv, "fa3_kv", 70, "kvcc")
             check_kv(kv, name, n, pairs, kv_inputs)
+            cached[n] = kv
             if show:
                 for mode in ("legacy", "fp16", "fp8"):
                     selected = [x for x in kv["results"] if x["mode"] == mode]
@@ -862,11 +1278,30 @@ def verify(directory, raw=None, show=False):
                         selected[0]["top1_equal"],
                         "of 64",
                     )
+        for compiler in COMPILERS:
+            for mode in ("fp16", "fp8"):
+                paired = read(directory / f"paired-{compiler}-{name}-{mode}.json")
+                identity(paired, "fa3_partitions", 70, compiler)
+                check_partitions(
+                    paired, mode, cached, directory / f"splits-{compiler}-70.json", show
+                )
         for capacity, mode in CONTEXTS:
             context = read(directory / f"context-{name}-{capacity}-{mode}.json")
             identity(context, "fa3_context", 70, "kvcc")
             docs = check_context(context, name, capacity, mode, pairs)
             require(contexts.setdefault(capacity, docs) == docs, "Different context documents")
+            if mode == "fp8":
+                control = read(directory / f"cache-{name}-{capacity}.json")
+                identity(control, "fa3_llama_cache", 70)
+                check_llama_cache(control, base, capacity, cached, context, runners, show)
+                require(len(runners) == 1, "llama.cpp cache executable changed")
+                if capacity == 8192:
+                    cross = read(directory / f"crossover-{name}.json")
+                    identity(cross, "fa3_crossover", 70, "nvcc")
+                    tuned = read(directory / f"paired-nvcc-{name}-fp16.json")
+                    check_crossover(cross, tuned, control, show)
+                    crossover_bridges.add(cross["cache"]["bridge"])
+                    require(len(crossover_bridges) == 1, "Crossover bridge changed")
             if show:
                 results = context["results"]
                 print(
@@ -916,7 +1351,8 @@ def verify(directory, raw=None, show=False):
         "Record checksums",
     )
     print(
-        f"Verified 6 signatures, 40 reference cases, {len(inputs)} timing profiles and {len(pairs)} model inputs"
+        f"Verified {len(expected)} records with 6 signatures, 40 reference cases, "
+        f"{len(inputs)} timing profiles and {len(pairs)} model inputs"
     )
     print(
         "Both compilers on TITAN V, RTX 2080 and RTX 4090. Qwen3 and Whisper on TITAN V. "
@@ -926,8 +1362,17 @@ def verify(directory, raw=None, show=False):
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("directory", type=Path, nargs="?", default=DATA)
+    parser.add_argument("directory", type=Path, nargs="?")
     parser.add_argument("--raw", type=Path, help="Optional path to reference.bin")
     parser.add_argument("--show", action="store_true", help="Print timing medians")
+    parser.add_argument("--run", type=Path, help="Summarize one independent check or replay JSON")
     args = parser.parse_args()
-    verify(args.directory, args.raw, args.show)
+    if args.run is None:
+        verify(args.directory or DATA, args.raw, args.show)
+    else:
+        if args.directory or args.raw or args.show:
+            parser.error("--run takes only a standalone check or replay JSON")
+        try:
+            print(json.dumps(independent_run(args.run), allow_nan=False, indent=2))
+        except (KeyError, OSError, OverflowError, RecursionError, TypeError, ValueError) as exc:
+            parser.error(str(exc) if type(exc) is ValueError else "Invalid independent run")

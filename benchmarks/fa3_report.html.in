@@ -12,12 +12,14 @@
   --bg:#edf1ed; --paper:#fff; --fg:#142d2c; --muted:#465d5a; --line:#c8d4d1;
   --main:#066c55; --prior:#607380; --other:#3e5eae; --bad:#9a3921; --hot:#f7fbfa;
   --soft:#eff5f2; --glow:#c7ed88; --ink:#112e29; --extra:#946216;
+  --fifth:#854593;
 }
 @media (prefers-color-scheme:dark) {
   :root {
     --bg:#101c1c; --paper:#152727; --fg:#e0f0ea; --muted:#b0c5c0; --line:#3a5350;
     --main:#66debb; --prior:#acb9cd; --other:#9dbaff; --bad:#ffad93; --hot:#1c3432;
     --soft:#203a38; --glow:#c5ed8b; --ink:#102926; --extra:#ffc36d;
+    --fifth:#d9a4ee;
   }
 }
 *{box-sizing:border-box}
@@ -33,14 +35,18 @@ p,details{color:var(--muted);font-size:14px}
 .top{margin-bottom:14px}
 .id{font-size:12px;color:var(--muted);letter-spacing:.115em}
 .logo{font-weight:850;font-size:16px;letter-spacing:.09em;color:var(--glow);background:var(--ink);padding:4px 11px;border-radius:5px}
-header p{margin:9px 0 18px;max-width:78ch}
+header p{margin:9px 0 18px;max-width:107ch}
+#intro a{color:var(--main);font-weight:600;text-underline-offset:.2em}
 button,select{border:1px solid var(--line);background:var(--paper);font:inherit;color:var(--fg);border-radius:7px;padding:8px 13px;min-height:42px;max-width:100%}
 button[aria-pressed=true]{color:var(--glow);background:var(--ink);border-color:var(--ink);font-weight:650}
 button:hover,select:hover,summary:hover{outline:1px solid var(--main);outline-offset:1px}
 nav{padding-bottom:14px}
 #panel{background:var(--paper);padding:clamp(13px,3.1vw,30px);border:1px solid var(--line);border-radius:16px}
 .filters{align-items:flex-end;margin-bottom:24px;gap:12px}
-label{display:flex;flex-direction:column;gap:4px;min-width:0;flex:1;max-width:100%;font-size:13px;color:var(--muted)}
+label{display:flex;flex-direction:column;gap:4px;min-width:min(var(--min,110px),100%);flex:1;max-width:100%;font-size:13px;color:var(--muted)}
+label:has(#filter-quant,#filter-model,#filter-route,#filter-task,#filter-audio){--min:190px}
+label:has(#filter-cacheView,#filter-traffic,#filter-mode){--min:211px}
+label:has(#filter-length,#filter-splitKind,#filter-gpu,#filter-serveGpu){--min:151px}
 label.wide{flex-basis:100%}
 select{min-width:0;width:100%;font-size:15px}
 .context{font-size:13px;font-weight:600;color:var(--main);margin:0 0 5px;overflow-wrap:anywhere}
@@ -126,8 +132,39 @@ code{font:13px/1.5 ui-monospace,Consolas,monospace;overflow-wrap:anywhere}
 "use strict"
 const $ = id => document.getElementById(id)
 const data = JSON.parse($("measurements").textContent)
-const state = {zh:true,view:"model",compiler:"kvcc",gpu:"70",model:"q4",length:"2048",audio:"en",route:"challenge",quant:"q4",dtype:"float16",shape:"3",mode:"inside_us",cacheView:"decode",prefix:"8128",capacity:"40960",task:"0",traffic:"single",serveGpu:"70"}
+const state = {zh:true,view:"model",compiler:"kvcc",gpu:"70",model:"q4",length:"free",audio:"en",route:"challenge",quant:"q4",dtype:"float16",shape:"3",mode:"inside_us",cacheView:"decode",prefix:"8128",capacity:"40960",task:"0",splitKind:"fp16",splitLength:"8128",traffic:"single",serveGpu:"70"}
 const t = (zh,en) => state.zh ? zh : en
+const presets={
+  "awq":{view:"serving",serveGpu:"70",traffic:"single"},
+  "40k":{view:"cache",cacheView:"retrieve",capacity:"40960",quant:"q6"},
+  "tuning":{view:"cache",cacheView:"paired",quant:"q4",splitKind:"fp16",prefix:"8128",compiler:"kvcc"},
+  "crossover":{view:"cache",cacheView:"crossover",quant:"q4"},
+  "reads":{view:"cache",cacheView:"sweep",gpu:"70",splitLength:"8128",splitKind:"fp16",compiler:"kvcc"},
+  "quality":{view:"cache",cacheView:"quality",quant:"q4",task:"12"},
+  "llama":{view:"model",model:"q4",length:"free"},
+  "speech":{view:"model",model:"whisper",audio:"en"},
+  "numeric":{view:"accuracy",gpu:"70",dtype:"float16",compiler:"kvcc"},
+  "router":{view:"routes",route:"challenge",quant:"q4"}
+}
+function entryPoint(){
+  const text=location.hash.slice(1),english=text.startsWith("en-")
+  const key=english?text.slice(3):text
+  if(Object.prototype.hasOwnProperty.call(presets,key)){
+    Object.assign(state,presets[key],{zh:!english})
+  }
+  render()
+}
+function shortcut(key,label){
+  const a=elem("a",label)
+  a.href="#"+(state.zh?"":"en-")+key
+  a.onclick=event=>{
+    if(!event.ctrlKey&&!event.metaKey&&!event.shiftKey&&!event.altKey&&a.hash===location.hash){
+      event.preventDefault()
+      entryPoint()
+    }
+  }
+  return a
+}
 const num = (n,digits=2) => n.toLocaleString("en-US",{minimumFractionDigits:digits,maximumFractionDigits:digits})
 const qt = (a,p=.5) => {
   const b = [...a].sort((x,y)=>x-y), i = (b.length-1)*p, j = Math.floor(i)
@@ -136,10 +173,11 @@ const qt = (a,p=.5) => {
 const device = sm => ({"70":"TITAN V","75":"RTX 2080","89":"RTX 4090"})[sm]
 const storage = x => ({"float16":"FP16","bfloat16":"BF16","float8_e4m3fn":"FP8 E4M3FN"})[x]
 const checkpoint = v => v==="whisper"?"Whisper-small":"Qwen3-8B · "+(v==="q4"?"Q4_K_M":"Q6_K")
-const nameOf = k => ({
+const nameOf = k => k.startsWith("parts-") ? k.slice(6)+t(" 份"," splits") : ({
   previous:t("原 KUDA","Prior KUDA"),fa3:"KUDA FA3",kuda:"KUDA FA3",llama:"llama.cpp",
   engine:t("FA3 + 引擎 AWQ","FA3 + engine AWQ"),stock:t("vLLM 默认","vLLM default"),
   kvlegacy:t("原解码","Prior decode"),kvfp16:"FA3 FP16",kvfp8:"FA3 FP8",
+  llfp16:"llama.cpp FP16",llq8_0:"llama.cpp Q8_0",
   greedy:t("llama.cpp 后端","llama.cpp backend"),cpu:t("llama.cpp 读回","llama.cpp readback"),
   fp16:t("先展开到 FP16","Pre-expanded FP16"),rows:t("原逐行实现","Scalar rows"),
   upstream:t("上游 FA3","Upstream FA3"),plain:t("直接载入","Direct load"),
@@ -209,7 +247,7 @@ function plot(groups,keys,unit,digits=2) {
     for(const k of keys) {
       const val=samples[k],v=qt(val),lo=qt(val,.25),hi=qt(val,.75)
       const bar=elem("div",null,"barrow"+(k===keys[1]?" focus":""))
-      const color=k===keys[0]?"--prior":k===keys[1]?"--main":k===keys[2]?"--other":"--extra"
+      const color=["--prior","--main","--other","--extra","--fifth"][keys.indexOf(k)]
       const track=elem("div",null,"track"),mark=elem("i"),band=elem("b",null,"band")
       mark.style.width=(100*v/maximum)+"%"
       mark.style.background="var("+color+")"
@@ -246,7 +284,7 @@ function generation(){
     const n=rec.ids[k].length
     return [nameOf(k),rec.valid[k]?t("是","Yes"):t("否","No"),n,num((n-1)*1000/qt(groups[1][1][k]),1)]
   }))
-  note(t("步数包含生成的停止词元。解码速率排除首词。llama.cpp 使用后端贪心采样。每条路径计时 12 次。","Counts include a stop token when emitted. Decode throughput excludes the first token. llama.cpp uses backend greedy sampling. 12 timed runs per path."))
+  note(t("FA3 只切换预填充注意力。步数包含生成的停止词元。解码速率排除首词。llama.cpp 使用后端贪心采样。每条路径计时 12 次。","FA3 only changes prefill attention here. Counts include a stop token when emitted. Decode throughput excludes the first token. llama.cpp uses backend greedy sampling. 12 timed runs per path."))
   source(rec.question)
   for(const k of keys)source(nameOf(k)+" · "+rec.text[k])
   source("llama.cpp · "+r.llama_cpp)
@@ -304,6 +342,13 @@ function describe(shape){
     "cache-static":t("固定 KV","Fixed KV"),"cache-verify":t("四词元 KV","Four-token KV")})[op]
   return [name,storage(tag),"S"+n,"H"+h+"/"+g,"D"+d+(dv===d?"":"/"+dv)].join(" · ")
 }
+function shapeChoice(shape){
+  const [op,tag,n,h,,d,dv]=shape
+  const label=describe(shape).split(" · ")[0]
+  const fmt=tag==="float8_e4m3fn"?"FP8":storage(tag)
+  const size=op.startsWith("cache")?"":op==="qv"?" D"+d+"/"+dv:" H"+h+" D"+d
+  return label+" "+fmt+" S"+n+size
+}
 function kernels(){
   graphics()
   compilers()
@@ -313,7 +358,7 @@ function kernels(){
   const modes=[["eager_us",t("普通调用","Eager")]]
   if(rec.graph_us)modes.push(["graph_us",t("单次图回放","Graph replay")],["inside_us",t("图内 16 次","16 calls in-graph")])
   select("mode",t("计时方式","Timing"),modes)
-  select("shape",t("输入 · S 为键长度，H 和 D 分别为头数和头宽","Input · S is key length, H counts heads and D measures head width"),r.results.map((v,i)=>[String(i),describe(v.shape)]),true)
+  select("shape",t("输入 · S 为键长度，H 和 D 分别为头数和头宽","Input · S is key length, H counts heads and D measures head width"),r.results.map((v,i)=>[String(i),shapeChoice(v.shape)]),true)
   const chain=data["inside-"+state.compiler+"-"+state.gpu]
   const inside=state.mode==="inside_us"
   const samples=inside ? chain.results.find(x=>x.input_sha256===rec.input_sha256 && x.shape[0]===rec.shape[0]).inside_us : rec[state.mode]
@@ -383,10 +428,13 @@ function retrieval(){
   const modes=state.capacity==="40960"?["fp8"]:["fp16","fp8"]
   const docs=modes.map(k=>data["context-"+state.quant+"-"+state.capacity+"-"+k])
   const r=docs.at(-1),n=num(r.document_tokens,0)
+  const control=data["cache-"+state.quant+"-"+state.capacity]
+  const external=control.results.filter(x=>x.retrieval.length)
   const success=docs.flatMap(d=>d.results).filter(x=>x.correct).length
+  const matched=external.flatMap(d=>d.retrieval).filter(x=>x.correct).length
   const all=docs.length*2
-  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
-    t(n+" 词元的文档，答对 "+success+"/"+all+" 次",n+" document tokens, "+success+"/"+all+" correct"),
+  heading("TITAN V · "+checkpoint(state.quant)+" · "+n+t(" 词元文档"," document tokens"),
+    t("答对","Correct")+" · KUDA "+success+"/"+all+" · llama.cpp "+matched+"/"+(external.length*2),
     t("两份档案只差一个城市名。正文写入缓存后，才分批送入相同的 33 词元问题，再让模型自由回答。","The two archives differ by one city token. Both receive the same 33-token question after prefill, followed by greedy generation."))
   for(const d of docs){
     const peak=Math.max(...d.results.map(x=>x.prefill_peak_bytes))
@@ -399,17 +447,22 @@ function retrieval(){
       [t("其余分配","Other allocations"),peak-d.weights_resident_bytes-d.cache_bytes]
     ],d.gpu_bytes)
   }
-  table([t("缓存","Cache"),t("正文城市","In text"),t("回答","Answer"),t("一致","Exact")],
-    docs.flatMap(d=>d.results.map(x=>[d.mode.toUpperCase(),x.expected,x.text.trim(),x.correct?t("是","Yes"):t("否","No")])))
+  const answers=values=>values.map(x=>x.text.trim()+(x.correct?" ✓":" ×"))
+  table([t("路径","Path"),"KV MiB",...r.results.map(x=>x.expected)],[
+    ...docs.map(d=>[nameOf("kv"+d.mode),num(mib(d.cache_bytes),0),...answers(d.results)]),
+    ...external.map(d=>[nameOf("ll"+d.mode),num(d.buffers_mib.KV,0),...answers(d.retrieval)])
+  ])
+  note(t("两列城市名是预期答案。KV 一列只计缓存。KUDA 用 KVCC 内核，llama.cpp 启用自己的 GPU 注意力和贪心选词。Q8_0 含分块缩放因子，FP8 使用 E4M3FN。","City columns show expected answers. KV covers the cache alone. KUDA uses KVCC images. llama.cpp uses its own GPU attention and greedy sampler. Q8_0 includes block scales. FP8 uses E4M3FN."))
   const lower=mib(r.fp16_floor_bytes)
   if(state.capacity==="40960"){
     note(t("同一解码器使用 FP16 缓存时，仅常驻模型、完整 KV 和提示词隐藏状态就需要至少 ","With an FP16 cache, this decoder needs at least ")+num(lower,1)+t(" MiB。这里只计算下限，未在该容量下运行 FP16。"," MiB for the resident model, full KV and prompt hidden states. This is a lower bound. FP16 was not run at this capacity."))
   }
-  note(t("每次按 1,024 个词元处理，保留完整因果前缀。条形图表示 PyTorch 峰值分配量占设备内存的比例，未包含驱动和其他进程。","Each 1,024-token chunk retains the full causal prefix. Bars show peak PyTorch allocations against device memory. Drivers and other processes are excluded."))
+  note(t("KUDA 按 1,024 个词元分块，llama.cpp 按 512 个词元提交。两者均保留完整前缀。条形图只展示 KUDA 的 PyTorch 峰值分配量占设备内存的比例，不含驱动和其他进程。","KUDA uses 1,024-token chunks. llama.cpp submits 512 tokens at a time. Both keep the entire prefix. Bars show KUDA peak PyTorch allocations against device memory. Drivers and other processes are excluded."))
   note(t("此处只检验两次定点检索。分层检查温度，计时不参与对比。","These are two synthetic retrieval checks. Layer-level temperature checks preclude speed comparisons."))
   source(t("城市词元位置，从零计","City token index, zero-based")+" · "+r.results[0].city_index)
   for(const x of r.results)source(x.expected+" · "+x.document_sha256)
   source(t("移除城市词元后相同的哈希","Common digest after removing the city token")+" · "+r.results[0].without_city_sha256)
+  source("llama.cpp · "+control.llama_cpp+" · "+t("测试程序","Control script")+" · "+control.suite_sha256)
   source(t("权重","Weights")+" · "+r.weights_sha256)
   inspect(r)
 }
@@ -463,27 +516,123 @@ function quality(){
   source("llama.cpp · "+controls.llama_cpp)
   source(t("对照程序","Control script")+" · "+controls.suite_sha256)
 }
+function splitControl(){
+  select("splitKind",t("缓存精度","Cache format"),[["fp16","FP16"],["fp8","FP8 E4M3FN"]])
+}
+function sweep(){
+  graphics()
+  compilers()
+  splitControl()
+  select("splitLength",t("有效词元","Active tokens"),["256","2048","8128","40928"].map(x=>[x,num(+x,0)]))
+  const r=data["splits-"+state.compiler+"-"+state.gpu]
+  const item=r.results.find(x=>x.mode===state.splitKind&&x.length===+state.splitLength)
+  const rows=item.measurements
+  const best=[...rows].sort((a,b)=>qt(a.us)-qt(b.us))[0]
+  const next=best===rows[0]?[...rows.slice(1)].sort((a,b)=>qt(a.us)-qt(b.us))[0]:best
+  const subset=[rows[0],next], keys=subset.map(x=>"parts-"+x.splits)
+  const samples=Object.fromEntries(subset.map((x,i)=>[keys[i],x.us]))
+  heading(device(state.gpu)+" · "+state.compiler.toUpperCase()+" · "+state.splitKind.toUpperCase(),
+    t("最低中位耗时","Lowest median")+" · "+nameOf("parts-"+best.splits)+" · "+num(qt(best.us))+" µs",
+    t("模拟 Qwen3-8B 的单词元缓存读取。每次使用四层不同的缓存，测量读取和分片合并。FP8 含查询打包和输出转换。","Simulated single-token reads, Qwen3-8B head layout. Four distinct caches per graph. Timings cover reads and merges, including FP8 query packing and output conversion."))
+  plot([[t("默认值与最快的其他设置","Default and fastest alternative"),samples]],keys,"µs")
+  table([t("分片数","Splits"),"P25 µs","P50 µs","P75 µs",t("最大误差","Max error")],
+    [...rows].sort((a,b)=>a.splits-b.splits).map(x=>[
+      String(x.splits)+(x.splits===16?t(" 默认"," auto"):""),... [.25,.5,.75].map(p=>num(qt(x.us,p))),x.max_abs.toExponential(2)
+    ]))
+  note(t("每组 11 次，分片顺序随机打乱。每次取三次图重放的 12 层平均耗时。以上不含缓存写入、线性投影、图捕获或选词。","Eleven trials in shuffled order. Each trial averages 12 reads across three graph replays. Writes, projections, graph capture and token selection are excluded."))
+  note(t("误差对照独立的 FP64 计算，输入取自相同的存储值。微小的耗时差异可能来自波动。分片越多，合并开销和 FP32 临时空间也越大。","Errors use independent FP64 math on the same stored values. Small gaps may be noise. More splits require more merge work and FP32 workspace."))
+  source(t("容量","Capacity")+" · "+num(item.capacity,0)+" · "+t("输入","Input")+" · "+item.inputs_sha256)
+  source("DecodeStep · "+r.adapter_sha256)
+  inspect(r)
+}
+function paired(){
+  compilers()
+  splitControl()
+  select("prefix",t("已缓存词元","Cached tokens"),[["8128","8,128"],["2048","2,048"]])
+  const r=data["paired-"+state.compiler+"-"+state.quant+"-"+state.splitKind]
+  const row=r.results.find(x=>x.prompt===+state.prefix)
+  const keys=r.partitions.map(n=>"parts-"+n)
+  const times=Object.fromEntries(keys.map((k,i)=>[k,row.ms[i]]))
+  const speeds=row.ms.map(arr=>64000/qt(arr))
+  const faster=row.ms[1].filter((v,i)=>v<row.ms[0][i]).length
+  const ratios=row.ms[1].map((v,i)=>v/row.ms[0][i])
+  heading("TITAN V · "+checkpoint(state.quant)+" · "+state.compiler.toUpperCase()+" · "+state.splitKind.toUpperCase(),
+    num(speeds[0])+" → "+num(speeds[1])+" tok/s",
+    t("只改变缓存分片数。两份独立缓存的提示词分数和已写入字节相同。每条路径采用 12 次测量的中位数，固定续文 64 步。","Only the partition count changes. Two independent sessions start with identical prompt logits and prefix bytes. Medians of 12 trials, 64 fixed steps per trial."))
+  plot([[t("64 步整模型解码","64 model decode steps"),times]],keys,"ms",1)
+  table([t("分片数","Splits"),"tok/s","P25 ms","P75 ms"],keys.map((k,i)=>[
+    nameOf(k),num(speeds[i]),num(qt(row.ms[i],.25),1),num(qt(row.ms[i],.75),1)
+  ]))
+  note(t("指定分片数在 12 轮中有 "+faster+" 轮更快。两种设置各有六轮先跑。每轮先算耗时变化，再取中位数为 ","The alternative was faster in "+faster+" of 12 pairs. Each setting went first six times. The median of the paired latency changes was ")+change(1,qt(ratios))+t("。","."))
+  note(t("逐步首选词元一致","Top-1 agreement")+" · "+row.top1_equal+"/64 · "+t("平均 KL","Mean KL")+" "+row.mean_kl_nats.toExponential(2)+" nat · max |Δ| "+num(row.max_logit_abs,4))
+  note(t("候选分片数取自独立的 8,128 词元算子实测，选择默认值以外中位耗时最低的一项。两种长度都沿用此设置。","The candidate is the fastest alternative to the default in a separate 8,128-token read sweep. Both prefix lengths use that same candidate."))
+  note(t("先分块预填充 8,128 个词元，长前缀试完后再回退到 2,048。计时排除预填充、回退和图捕获。与固定续文页的独立计时分开看。","Both sessions prefill 8,128 tokens in chunks. After the longer trials each rewinds to 2,048. Prefill, rewind and graph capture are excluded. The fixed-continuation tab uses a separate run."))
+  source("--fa3-kv "+r.mode+" --fa3-kv-splits "+r.partitions[1]+" --prefill-chunk-size "+r.prefill_chunk+" --capacity "+r.capacity)
+  source(t("下列每轮均按自动值、指定值顺序列出计时。","Each pair lists the automatic setting first and the fixed setting second."))
+  ratios.forEach((ratio,i)=>source(t("第 "+(i+1)+" 轮","Pair "+(i+1))+" · "+num(row.ms[0][i])+" → "+num(row.ms[1][i])+" ms · "+change(1,ratio)+" · "+nameOf(keys[row.first[i]])+t("先跑"," first")+" · "+row.start_c[i+2]+" °C"))
+  source(t("算子实测","Sweep")+" · "+r.sweep_sha256)
+  source(t("输入","Input")+" · "+row.input_sha256)
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  inspect(r)
+}
+function crossover(){
+  const r=data["crossover-"+state.quant]
+  const launches=Array.from({length:4},(_,i)=>r.results.slice(2*i,2*i+2))
+  const keys=["llama","kuda"]
+  const samples=Object.fromEntries(keys.map(k=>[k,r.results.filter(x=>x.engine===k).flatMap(x=>x.ms)]))
+  const paired=launches.map(pair=>keys.map(k=>qt(pair.find(x=>x.engine===k).ms)))
+  const wins=paired.filter(([a,b])=>b<a).length
+  const rates=keys.map(k=>64000/qt(samples[k]))
+  const ids=r.results.map(row=>[row.first,...row.top1])
+  const same=ids[0].filter((id,i)=>ids.every(seq=>seq[i]===id)).length
+  heading("TITAN V · "+checkpoint(state.quant)+" · FP16 KV · NVCC",
+    "llama.cpp "+num(rates[0])+" · KUDA FA3 "+num(rates[1])+" tok/s",
+    t("相对 llama.cpp，KUDA 解码吞吐变化为 "+change(...rates)+"。两种引擎各加载四次，轮流运行。预填充相同的 8,128 个词元后，固定续文 64 步。下图比较每种引擎 24 次计时的耗时。","KUDA decode throughput changed by "+change(...rates)+" relative to llama.cpp. Four fresh starts per engine, one engine at a time. Each replays 64 fixed steps after the same 8,128 prompt tokens. The chart compares elapsed time over 24 trials per engine."))
+  plot([[t("64 步解码耗时","Time for 64 decode steps"),samples]],keys,"ms",1)
+  table([t("先运行","First"),"llama.cpp", "KUDA FA3", t("耗时变化","Latency change")],
+    paired.map(([a,b],i)=>[(i+1)+" · "+nameOf(launches[i][0].engine),num(64000/a),num(64000/b),change(a,b)]))
+  note(t("表中每行是一对独立启动，速度单位为 tok/s。每次预热两轮、计时六轮。按每次启动的中位耗时比较，KUDA 在四对中有 "+wins+" 对更快。","Each row compares two launches in tok/s. Each launch has two warmups and six timed trials. KUDA had lower median latency in "+wins+" of four launch pairs."))
+  note(t("首词及随后 64 步的首选词元一致","First and subsequent top-1 agreement")+" · "+same+"/65 · KV "+num(r.results[0].cache_bytes/1048576,0)+" MiB")
+  note(t("KUDA 使用 "+r.splits+" 个分片和 1,024 词元分块，llama.cpp 使用 512 词元分块和 GPU 贪心采样。只测带选词的解码，排除加载、预填充、建图和缓存回退。","KUDA uses "+r.splits+" splits and 1,024-token chunks. llama.cpp uses 512-token chunks and GPU greedy sampling. Timings include token selection and exclude load, prefill, graph capture and rewind."))
+  note(t("这一轮复用前面的输入来检查启动顺序的影响，无法推断其他提示词或自由生成的速度。","This repeat uses the earlier input to check launch order. Results may change with other prompts and free generation."))
+  r.results.forEach((row,i)=>source((i+1)+" · "+nameOf(row.engine)+" · "+row.start_c+" °C · "+row.ms.map(x=>num(x,2)).join(" / ")+" ms"))
+  source("llama.cpp · "+r.llama_cpp)
+  source(t("输入","Input")+" · "+r.input_sha256)
+  source(t("权重","Weights")+" · "+r.weights_sha256)
+  inspect(r)
+}
 function cache(){
-  select("quant",t("模型","Model"),quantModels())
-  select("cacheView",t("任务","Task"),[["decode",t("固定续文","Fixed continuation")],["retrieve",t("长文档检索","Long retrieval")],["quality",t("中英文生成","Bilingual generation")]])
+  if(state.cacheView!=="sweep")select("quant",t("模型","Model"),quantModels())
+  select("cacheView",t("任务","Task"),[["decode",t("固定续文","Fixed continuation")],["crossover",t("引擎交替启动","Alternating engines")],["paired",t("整模型分片对照","Decode by split count")],["sweep",t("分片算子实测","Cache read sweep")],["retrieve",t("长文档检索","Long retrieval")],["quality",t("中英文生成","Bilingual generation")]])
+  if(state.cacheView==="sweep")return sweep()
+  if(state.cacheView==="paired")return paired()
+  if(state.cacheView==="crossover")return crossover()
   if(state.cacheView==="retrieve")return retrieval()
   if(state.cacheView==="quality")return quality()
   select("prefix",t("已缓存词元","Cached tokens"),[["8128","8,128"],["2048","2,048"]])
   const r=data["kv-"+state.quant+"-"+state.prefix]
-  const keys=["kvlegacy","kvfp16","kvfp8"]
-  const runs=k=>r.results.filter(x=>"kv"+x.mode===k)
+  const control=data["cache-"+state.quant+"-8192"]
+  const external=control.results.map(x=>({...x.replay.find(y=>y.prompt===Number(state.prefix)),mode:x.mode,cache_bytes:x.buffers_mib.KV*1048576}))
+  const keys=["kvlegacy","kvfp16","kvfp8","llfp16","llq8_0"]
+  const runs=k=>(k.startsWith("ll")?external:r.results).filter(x=>k.slice(2)===x.mode)
   const times=Object.fromEntries(keys.map(k=>[k,runs(k).flatMap(x=>x.ms)]))
   const rate=k=>64000/qt(times[k])
-  heading("TITAN V · "+checkpoint(state.quant)+" · KVCC",
-    "FP16 · "+num(rate(keys[1]))+" tok/s   ·   FP8 · "+num(rate(keys[2]))+" tok/s",
-    t("同一 FA3 预填充，缓存容量均为 8,192。每种模式两轮次序相反，共计时 12 次。仅计入随后的 64 个固定词元及逐步选词。","All runs use the FA3 prompt path and an 8,192-slot cache. Two passes reverse the order for 12 timed trials per mode, each covering 64 fixed tokens and stepwise token selection."))
+  heading("TITAN V · "+checkpoint(state.quant)+" · FP16 KV",
+    "FA3 "+num(rate(keys[1]))+" · llama.cpp "+num(rate(keys[3]))+" tok/s",
+    t("相同输入和 8,192 个缓存位置。每个引擎内反转顺序，每种模式计时 12 次。只计 64 个固定词元的解码和逐步选词，均不计预填充。","Same IDs and 8,192 cache slots. Reversed order within each engine, 12 timed trials per mode. Only the 64 fixed decode steps and token selection are timed. Prefill is excluded."))
   plot([[t("64 步解码","64 decode steps"),times]],keys,"ms",1)
-  table([t("路径","Path"),"tok/s","KV MiB",t("解码峰值 MiB","Peak MiB")],keys.map(k=>[nameOf(k),num(rate(k)),num(mib(runs(k)[0].cache_bytes),0),num(mib(Math.max(...runs(k).map(x=>x.decode_peak_bytes))),1)]))
+  table([t("路径","Path"),"tok/s","KV MiB",t("解码峰值 MiB","Peak MiB")],keys.map(k=>[nameOf(k),num(rate(k)),num(mib(runs(k)[0].cache_bytes),0),k.startsWith("ll")?"—":num(mib(Math.max(...runs(k).map(x=>x.decode_peak_bytes))),1)]))
   table([t("相对原路径","vs prior"),t("首选词一致","Top-1 match"),t("平均 KL","Mean KL"),t("最大差值","Max Δ")],keys.slice(1).map(k=>{
     const x=runs(k)[0]
+    if(k.startsWith("ll")){
+      const prior=runs("kvlegacy")[0].top1
+      return [nameOf(k),x.top1.filter((id,i)=>id===prior[i]).length+"/64","—","—"]
+    }
     return [nameOf(k),x.top1_equal+"/64",x.mean_kl_nats.toExponential(2),num(x.max_logit_abs,4)]
   }))
   note(t("FP8 让常驻 KV 减半。峰值为 PyTorch 解码阶段分配量，包含权重和临时张量。","FP8 halves persistent KV storage. Peak PyTorch allocations during decode include weights and temporary tensors."))
+  note(t("前三行共用 KUDA FA3 预填充和 KVCC 内核。llama.cpp 独立运行，采用自己的预填充与 GPU 贪心选词。Q8_0 含分块缩放因子，和 FP8 的编码不同。破折号表示没有测量。","The first three paths use KUDA FA3 prefill and KVCC images. Separate llama.cpp processes use their own prefill and GPU greedy sampler. Q8_0 includes block scales and uses different encoding from FP8. Dashes indicate unmeasured quantities."))
+  source("llama.cpp · "+control.llama_cpp+" · "+t("测试程序","Control script")+" · "+control.suite_sha256)
   note(t("KL 以原路径分布为参照，单位为 nat。最大差值为所有词表分数的最大绝对差。输入是重复的代码文本，首选词一致不保证生成质量相同。","KL uses the prior distribution as the reference and is measured in nats. Max Δ covers all logits. Agreement on this repeated code input cannot establish general generation quality."))
   source(t("输入","Input")+" · "+r.input_sha256)
   source(t("权重","Weights")+" · "+r.weights_sha256)
@@ -536,7 +685,7 @@ function serving(){
   const latency=k=>qt(samples[k]),rate=k=>count*1000/latency(k)
   const unique=key=>new Set(selectRows(key).map(x=>JSON.stringify(x.outputs))).size
   heading(device(state.serveGpu)+" · Qwen2.5-7B-Instruct AWQ · NVCC · vLLM "+runs[0][1].vllm,
-    num(rate("previous"))+" → "+num(rate("fa3"))+" tok/s",
+    t("原 KUDA ","Prior KUDA ")+num(rate("previous"))+" → KUDA FA3 "+num(rate("fa3"))+" tok/s",
     single?t("单次请求固定输出 32 个词元，计入预填充。","One request emits 32 tokens. Elapsed time includes prefill."):
       t("四个请求依次到达，各输出 32、10、20、16 个词元。吞吐量使用全部 78 个词元和整批耗时。","Four staggered requests emit 32, 10, 20 and 16 tokens. Throughput uses all 78 tokens and elapsed time for the entire batch."))
   plot([[t("引擎整批耗时","Engine wall time"),samples]],keys,"ms",1)
@@ -590,7 +739,11 @@ function accuracy(){
 function render() {
   document.documentElement.lang=state.zh?"zh-CN":"en"
   $("heading").textContent=t("FlashAttention 3 接口实测","FlashAttention 3 interface tests")
-  $("intro").textContent=t("TITAN V 上的 Qwen 与 Whisper 实测，另含三代 GPU 的算子和精度对照。","Qwen and Whisper on TITAN V, with operator and accuracy checks across three GPU generations.")
+  $("intro").replaceChildren(
+    t("在 TITAN V 上，KUDA 让 ","On TITAN V, KUDA enabled "),
+    shortcut("awq",t("vLLM 0.19.1 加载 7B AWQ","7B AWQ in vLLM 0.19.1")),
+    t("。换成 Qwen3-8B GGUF，KUDA 与 llama.cpp 都通过了 ",". With Qwen3-8B GGUF, KUDA and llama.cpp both passed "),
+    shortcut("40k",t("40K 检索","the 40K retrieval check")),t("。","."))
   $("lang").textContent=t("English","中文")
   const tabs=$("tabs")
   tabs.setAttribute("aria-label",t("结果类别","Results"))
@@ -608,12 +761,13 @@ function render() {
   }
   for(const id of ["filters","chart","source","notes"])$(id).replaceChildren()
   $("inspectLabel").textContent=t("查看四分位数与来源","Inspect quartiles and provenance")
-  if(state.view==="accuracy"||(state.view==="cache"&&state.cacheView!=="decode")||(state.view==="serving"&&["check","archive"].includes(state.traffic)))$("inspectLabel").textContent=t("查看来源","Inspect provenance")
+  if(state.view==="accuracy"||(state.view==="cache"&&["retrieve","quality"].includes(state.cacheView))||(state.view==="serving"&&["check","archive"].includes(state.traffic)))$("inspectLabel").textContent=t("查看来源","Inspect provenance")
   ;({model:models,cache,serving,ops:kernels,routes:routing,accuracy})[state.view]()
   $("footer").textContent=t("短线表示第 25 至第 75 百分位数，百分比为耗时变化。负值表示耗时缩短。所有测量限于所列环境。","Short marks span the 25th to 75th percentiles. Negative changes indicate lower latency. Results apply to the measured configurations.")+"  ·  warlockee/kuda"
 }
 $("lang").onclick=()=>{state.zh=!state.zh;render()}
-render()
+window.addEventListener("hashchange",entryPoint)
+entryPoint()
 </script>
 </body>
 </html>

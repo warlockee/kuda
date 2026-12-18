@@ -4,7 +4,9 @@
 
 这个项目让 12 GB 的 NVIDIA TITAN V 可以直接运行量化 Qwen、Llama、短语音识别、单说话人语音合成和图像分类。代码包括离线编译的推理算子、PyTorch 接口、Linux 版 KUDA 驱动桥接层、实验编译器和 PyTorch 2.16.0 实验性源码构建脚本。
 
-**[FlashAttention 3 接口实测](benchmarks/FA3.zh-CN.md)。** [KUDA 自研内核](docs/fa3.zh-CN.md)提供六个 Python 入口，三张卡、两套编译器分别重放 40 个上游样例。TITAN V 上的 Qwen3-8B Q6_K 使用 FP8 KV 和 1,024 词元分块，读完两份各 40,896 词元的文档后，正确区分了只改一个词元的城市名。报告还包括 llama.cpp 对照及 Whisper、vLLM 实测。运行 `python -S benchmarks/fa3_report.py kuda-fa3.html` 即可离线查看。
+**[FlashAttention 3 接口实测](benchmarks/FA3.zh-CN.md)。** [KUDA 自研内核](docs/fa3.zh-CN.md)提供六个 Python 入口，三张卡、两套编译器分别重放了 40 个上游样例。在 TITAN V 上，KUDA 和 llama.cpp 都通过了 Qwen3-8B Q4、Q6 的 40,896 词元文档问答。预留 40,960 个位置，KUDA FP8 缓存占 2,880 MiB，llama.cpp Q8_0 缓存占 3,060 MiB。换成 [vLLM 0.19.1 的 7B AWQ 测试](docs/serving.zh-CN.md)，默认加载器拒绝该卡，接入 KUDA 后可以用 FA3 分页解码提供服务。运行 `python -S benchmarks/fa3_report.py kuda-fa3.html` 即可离线查看。
+
+[不下载模型，复核自己的显卡](benchmarks/FA3-REPRODUCE.md#check-another-gpu-without-a-model) · [重建一分钟的 AWQ 回放](benchmarks/FA3.zh-CN.md) · [与 llama.cpp 轮换复测 8K 解码](benchmarks/FA3.zh-CN.md#轮换启动-kuda-与-llamacpp)
 
 **0.3.0 开发快照。** 已在 WSL2 的 Ubuntu 24.04 上实测 TITAN V（sm_70）、RTX 2080（sm_75）和 [RTX 4090（sm_89）](benchmarks/ADA.md)。Ampere 的 sm_80、sm_86、sm_87 均通过 NVCC 和 kvcc 交叉编译与[指令检查](benchmarks/results/targets)。Ampere 的数值正确性、性能及 Jetson 主机环境仍待真机验证。源码包不含权重或 GPU 二进制。
 

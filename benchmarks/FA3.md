@@ -4,13 +4,16 @@
 
 **On a 12 GB TITAN V, Qwen3-8B Q6_K answered a question submitted after a 40,896-token document.** The standalone decoder used a 40,960-slot E4M3FN cache and chunked prefill. It peaked at 9,935 MiB of live PyTorch allocations. Changing exactly one city token changed its answer from Oslo to Rome. [Q4_K_M](results/fa3/context-q4-40960-fp8.json) and [Q6_K](results/fa3/context-q6-40960-fp8.json) both passed. This pair checks capacity and a specific retrieval behavior. Broader long-context accuracy remains open.
 
-For a different task, [llama.cpp](https://github.com/ggml-org/llama.cpp/tree/f48d38cc2985ac28cab5e6414623ddaedcee496d) ran the same Q4 and Q6 weights on TITAN V. It won several long-prefill comparisons below. A useful compatibility claim needs a specific model, version and backend.
+[llama.cpp](https://github.com/ggml-org/llama.cpp/tree/f48d38cc2985ac28cab5e6414623ddaedcee496d) also passed both 40K questions with both weights on TITAN V. KUDA's compatibility advantage here is specific to another workload. The default vLLM 0.19.1 AWQ loader rejected this GPU, while KUDA served Qwen2.5-7B-Instruct-AWQ through that engine. The two results address different versions, model formats and APIs.
 
 ```bash
 # From the checkout, no GPU or third-party Python packages required
 python -S benchmarks/verify_fa3.py
 python -S benchmarks/fa3_report.py kuda-fa3.html
+python -S benchmarks/replay_awq.py --fa3 --output awq-demo.html
 ```
+
+Open `awq-demo.html` to replay [one minute of the TITAN V experiment](results/awq-fa3). This separate recording includes verification of the checkpoint, the loader message, a live answer, engine traces and GPU readings. Its five-trial results are independent of the [two-launch comparison](#vllm).
 
 The offline report includes both compilers, both languages, all measured shapes, trial distributions and negative results. Use `--show` on the verifier to print medians. The [reproduction guide](FA3-REPRODUCE.md) distinguishes archived evidence, a new CPU reference check and cross-machine tensor replay.
 
@@ -38,6 +41,8 @@ The [reference capture](results/fa3/reference.json) recorded 40 cases on RTX 409
 | BF16 | 0.007813 | 0.007813 | 0.00000549 |
 
 Values are rounded upward. The elementwise test uses `absolute_error ≤ tolerance × (1 + |reference|)`, with 0.003 for FP16, 0.02 for BF16 and 0.00005 for log-sum-exp. The worst observed fractions of the budget were 19.38% against the upstream capture and 12.99% against CPU FP64. The raw stream is 5,052,096 bytes. Its SHA-256 is recorded in `reference.json`. No upstream library, model weights or tensor payload is embedded in the Git archive.
+
+To [try another card without a model](FA3-REPRODUCE.md#check-another-gpu-without-a-model), build just the two attention modules and compare against CPU FP64. The standalone summary keeps independent observations separate from these three devices.
 
 ## Attention in isolation
 
@@ -113,18 +118,62 @@ These are two short clips, with no streaming, TTS or production ASR quality clai
 
 ## KV memory and decode
 
-All paths start with the same FA3 prompt logits. The standalone decoder then uses the original read path, grouped FA3 with FP16 K/V, or grouped FA3 with E4M3FN K/V and packed queries. The cache always reserves 8,192 slots in this rate test. Each number uses 64 teacher-forced decisions divided by the median of 12 decode times from two sessions in reversed order, with KVCC. Prompt processing is excluded.
+The three KUDA runs use identical FA3 prompt logits with KVCC images. They vary the cache read path. The [Q4](results/fa3/cache-q4-8192.json) and [Q6](results/fa3/cache-q6-8192.json) llama.cpp controls use the same GGUF bytes and input IDs with their own prefill and GPU greedy sampler. All reserve 8,192 slots. Rates below are 64 fixed decode steps per median elapsed second, excluding prefill and rewind. Each engine ran its variants in forward and reverse order with 12 timed trials per cell. These are separate sessions on one GPU.
 
-| Model | Cached tokens | Original tok/s | FA3 FP16 tok/s | FA3 FP8 tok/s |
-| --- | ---: | ---: | ---: | ---: |
-| [Q4](results/fa3/kv-q4-2048.json) | 2,048 | 91.48 | 93.29 | 83.64 |
-| [Q4](results/fa3/kv-q4-8128.json) | 8,128 | 68.62 | 75.72 | 65.21 |
-| [Q6](results/fa3/kv-q6-2048.json) | 2,048 | 74.43 | 75.52 | 68.87 |
-| [Q6](results/fa3/kv-q6-8128.json) | 8,128 | 58.59 | 63.68 | 55.98 |
+| Model | Cached tokens | Prior KUDA | FA3 FP16 | FA3 FP8 | llama.cpp FP16 | llama.cpp Q8_0 |
+| --- | ---: | ---: | ---: | ---: | ---: | ---: |
+| [Q4](results/fa3/kv-q4-2048.json) | 2,048 | 91.48 | 93.29 | 83.64 | 90.26 | 87.77 |
+| [Q4](results/fa3/kv-q4-8128.json) | 8,128 | 68.62 | 75.72 | 65.21 | 80.44 | 80.07 |
+| [Q6](results/fa3/kv-q6-2048.json) | 2,048 | 74.43 | 75.52 | 68.87 | 75.03 | 73.07 |
+| [Q6](results/fa3/kv-q6-8128.json) | 8,128 | 58.59 | 63.68 | 55.98 | 67.40 | 67.42 |
 
-FP16 grouped reads were fastest in this set. FP8 halved persistent KV from 1,152 to 576 MiB. On the repeated-code inputs all variants agreed on 64/64 top choices. The largest absolute logit change was 29.13 for FP8 even though mean KL stayed below 0.000011 nats. Check free-running behavior on representative prompts.
+Units are tok/s. KUDA FA3 FP16 led at 2,048 while llama.cpp led at 8,128. Small gaps such as Q6 at 2,048 may be noise. FP16 KV used 1,152 MiB in both engines. KUDA E4M3FN used 576 MiB and packed the query as well. llama.cpp Q8_0 used 612 MiB including block scales. On these repeated-code inputs all five paths agreed on 64/64 top choices. Within KUDA, the largest absolute logit change was 29.13 for FP8 even though mean KL stayed below 0.000011 nats. Check free-running behavior on representative prompts.
 
 **Capacity.** At 40,960 slots, Q6 uses 6,441.93 MiB of resident model allocations plus 2,880 MiB of FP8 KV. A 1,024-token chunk size bounds projection and attention scratch space. The prompt's hidden states and one layer of FP16 K/V remain live. The question adds 33 tokens after prefill. Each response populated 40,931 slots including the document. The same decoder with full FP16 KV would need at least 12,521 MiB for resident weights, KV and prompt hidden states alone, above the device's 12,288 MiB. This is a lower bound. No FP16 run was attempted at that capacity. Other engines can use different allocations.
+
+[llama.cpp Q4](results/fa3/cache-q4-40960.json) and [Q6](results/fa3/cache-q6-40960.json) kept 37/37 layers on TITAN V and used 3,060 MiB for Q8_0 K/V at the same 40,960 slots. Both returned the expected city on both documents, with identical answer IDs to KUDA. The difference of 180 MiB concerns the cache alone. Allocator accounting across engines is different. The 512-token llama.cpp submissions and 1,024-token KUDA chunks included cooling checks, so this comparison excludes prefill timing.
+
+### Choosing a split count
+
+We tested reads from four independent layers with 32 query heads, eight KV heads and width 128. Three cards, two compilers, two precisions, four lengths and 14 partition counts give 672 combinations. The largest absolute difference from FP64 on the stored values was 0.001904, rounded up. This check excludes the loss from quantizing to FP8.
+
+The table gives the winning split counts by median per-layer read time at 8,128 cached tokens, with 11 trials per combination. At 256 tokens, for example, all four RTX 4090 configurations favored 16 splits.
+
+| GPU | KVCC FP16 | KVCC FP8 | NVCC FP16 | NVCC FP8 |
+| --- | ---: | ---: | ---: | ---: |
+| TITAN V | [20](results/fa3/splits-kvcc-70.json) | 20 | [30](results/fa3/splits-nvcc-70.json) | 20 |
+| RTX 2080 | [10](results/fa3/splits-kvcc-75.json) | 40 | [16](results/fa3/splits-nvcc-75.json) | 40 |
+| RTX 4090 | [32](results/fa3/splits-kvcc-89.json) | 32 | [32](results/fa3/splits-nvcc-89.json) | 32 |
+
+**Whole-model check on TITAN V.** For each compiler and precision, we chose the candidate above before timing either model. The automatic policy chose 16. Both sessions used 1,024-token prefill chunks and had identical prompt logits and prefix bytes. We tested 8,128 cached tokens, then rewound to 2,048. The two paths took turns going first, six times each in randomized order. Rates in tok/s use the median of 12 times per path for the same 64 fixed steps. Wins count pairs where the candidate took less time.
+
+| Compiler | Weights | KV | Splits | 2,048 | Wins | 8,128 | Wins |
+| --- | --- | --- | ---: | ---: | ---: | ---: | ---: |
+| KVCC | Q4 | [FP16](results/fa3/paired-kvcc-q4-fp16.json) | 16 → 20 | 93.14 → 94.35 | 11/12 | 75.72 → 79.17 | 12/12 |
+| KVCC | Q4 | [FP8](results/fa3/paired-kvcc-q4-fp8.json) | 16 → 20 | 84.00 → 85.55 | 11/12 | 65.32 → 69.59 | 11/12 |
+| KVCC | Q6 | [FP16](results/fa3/paired-kvcc-q6-fp16.json) | 16 → 20 | 75.62 → 76.23 | 11/12 | 63.57 → 65.95 | 10/12 |
+| KVCC | Q6 | [FP8](results/fa3/paired-kvcc-q6-fp8.json) | 16 → 20 | 69.40 → 70.45 | 11/12 | 56.18 → 59.18 | 12/12 |
+| NVCC | Q4 | [FP16](results/fa3/paired-nvcc-q4-fp16.json) | 16 → 30 | 95.02 → 95.88 | 11/12 | 79.99 → 83.57 | 11/12 |
+| NVCC | Q4 | [FP8](results/fa3/paired-nvcc-q4-fp8.json) | 16 → 20 | 86.87 → 88.16 | 10/12 | 71.43 → 74.45 | 10/12 |
+| NVCC | Q6 | [FP16](results/fa3/paired-nvcc-q6-fp16.json) | 16 → 30 | 76.44 → 76.59 | 8/12 | 66.15 → 68.45 | 10/12 |
+| NVCC | Q6 | [FP8](results/fa3/paired-nvcc-q6-fp8.json) | 16 → 20 | 70.37 → 71.10 | 9/12 | 59.83 → 61.77 | 9/12 |
+
+The alternatives won 167 of 192 timed pairs. All 1,024 top-1 choices matched. The largest per-case mean KL was 0.00000611 nat, rounded up, even though one absolute logit difference reached 21.80. This comparison holds the cache precision fixed. The earlier FP8 quality test changes precision and lets the model generate freely.
+
+These timings exclude prefill, graph capture and rewind. The standalone KV table above used different runs with unchunked prefill. The default remains automatic. To try Q4 with NVCC under these settings, use `kuda.console` with `--capacity 8192 --fa3-kv fp16 --fa3-kv-splits 30 --prefill-chunk-size 1024`. Retest with your own prompts.
+
+### Alternating KUDA and llama.cpp
+
+Can launch order explain the gap? On TITAN V we took the 30-split NVCC configuration selected by the FP16 read sweep and alternated it with llama.cpp. Each pair uses fresh processes with just one engine on the GPU. Each engine goes first twice per model. The 8,192 slots use 1,152 MiB of FP16 KV in either engine. Both receive the same GGUF bytes, 8,128 repeated-code prompt tokens and 64 fixed continuation tokens. All eight launches for each model agree on the first prediction and all 64 subsequent top choices.
+
+| Weights | llama.cpp tok/s | KUDA FA3 tok/s | Rate change | Faster KUDA launches | Rate change by pair |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| [Q4](results/fa3/crossover-q4.json) | 80.31 | 83.49 | +3.97% | 4/4 | +3.37% … +4.79% |
+| [Q6](results/fa3/crossover-q6.json) | 67.46 | 68.56 | +1.63% | 4/4 | +1.42% … +1.95% |
+
+Each launch has two warmups and six timed trials. Each pooled rate divides 64 by the median seconds over 24 trials. The last two columns compare the median times of adjacent launches and show the range of rate changes relative to llama.cpp. Percentages use unrounded times.
+
+The loop includes GPU greedy selection and the host reading each choice. Loading, prompt processing, graph capture and cache rewind are outside the clock. KUDA uses 1,024-token chunks and two host threads. llama.cpp uses 512-token chunks and 12 host threads. This [order check](FA3-REPRODUCE.md#alternating-engines) reuses the tuning input. Longer fixed prompts in the earlier end-to-end tests favored llama.cpp. Free generation and first-token latency need separate measurements.
 
 ## vLLM
 
