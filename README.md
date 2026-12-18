@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [vLLM and attention](docs/serving.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
 
+**[Long prefix hits on TITAN V](benchmarks/VOLTA-GQA7.md).** With Qwen2.5-7B-AWQ in vLLM, four identical concurrent requests with 8,112 cached tokens reached 207.51 aggregate decode tok/s, up from 90.39 on the original KUDA reader. Single-request decode rose from 75.30 to 85.89 tok/s. The kernel is optional. Short prompts took longer overall.
+
 Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and an experimental source recipe for PyTorch 2.16.0.
 
 **[FlashAttention 3 interface results](benchmarks/FA3.md).** [KUDA kernels](docs/fa3.md) cover six Python entry points. We replayed 40 upstream cases on three GPUs with two compilers. On TITAN V, both KUDA and llama.cpp answered the same Qwen3-8B Q4 and Q6 questions after 40,896-token documents. KUDA stored 2,880 MiB of FP8 KV for 40,960 slots, while llama.cpp used 3,060 MiB with Q8_0. For the [vLLM 0.19.1 AWQ check](docs/serving.md#replay-the-titan-v-awq-check), the default loader refused the card and KUDA served 7B with paged FA3 decode. Run `python -S benchmarks/fa3_report.py kuda-fa3.html` to explore the measurements offline.

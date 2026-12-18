@@ -2,6 +2,8 @@
 
 [English](README.md) · [实测数据与复现方法](benchmarks/README.md) · [vLLM 与注意力](docs/serving.zh-CN.md) · [算子接口](docs/operators.md) · [编译指南](docs/build.md)
 
+**[TITAN V 长前缀命中实测](benchmarks/VOLTA-GQA7.zh-CN.md)。** vLLM 跑 Qwen2.5-7B-AWQ，四条相同请求同时命中 8,112 个缓存词元时，总解码吞吐从原版 KUDA 的 90.39 提到 207.51 tok/s。单条从 75.30 提到 85.89 tok/s。短提示总耗时有所增加，因此保留手动开关。
+
 这个项目让 12 GB 的 NVIDIA TITAN V 可以直接运行量化 Qwen、Llama、短语音识别、单说话人语音合成和图像分类。代码包括离线编译的推理算子、PyTorch 接口、Linux 版 KUDA 驱动桥接层、实验编译器和 PyTorch 2.16.0 实验性源码构建脚本。
 
 **[FlashAttention 3 接口实测](benchmarks/FA3.zh-CN.md)。** [KUDA 自研内核](docs/fa3.zh-CN.md)提供六个 Python 入口，三张卡、两套编译器分别重放了 40 个上游样例。在 TITAN V 上，KUDA 和 llama.cpp 都通过了 Qwen3-8B Q4、Q6 的 40,896 词元文档问答。预留 40,960 个位置，KUDA FP8 缓存占 2,880 MiB，llama.cpp Q8_0 缓存占 3,060 MiB。换成 [vLLM 0.19.1 的 7B AWQ 测试](docs/serving.zh-CN.md)，默认加载器拒绝该卡，接入 KUDA 后可以用 FA3 分页解码提供服务。运行 `python -S benchmarks/fa3_report.py kuda-fa3.html` 即可离线查看。
