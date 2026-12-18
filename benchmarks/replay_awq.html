@@ -70,15 +70,16 @@ function pending(x,t,m,s1,s2,col,active){
  type(s1,x,yy+90,23,gray,440);
  type(s2,x,yy+125,23,gray,440);
 }
-function frame({t,events,telemetry}){
+function frame({t,events,telemetry,fa3=false,live=false}){
  const has=(key,backend)=>events.find(e=>e.event===key&&(!backend||e.backend===backend));
  const check=has('verified'),base=has('start','default'),no=has('refused'),plugin=has('start','kuda'),up=has('loaded','kuda'),sample=has('sample'),pass=has('verified_run');
+ if(fa3&&pass&&!has('traces')?.attention.includes('fa3_decode'))throw Error("Missing FA3 trace");
  const trials=events.filter(e=>e.event==="trial"), trial=trials.at(-1);
  rect(0,0,1600,900,ink);
  for(let i=0;i<77;i++)rect(750+i*5,53,2,2,line);
  path([[58,32],[58,64]],lime,8);path([[86,31],[69,48],[86,65]],lime,8);
- type("KUDA",104,60,32,bone,700);label("/   VOLTA FIELD TEST    01",225,58,jade);
- type("REPLAY",1285,58,20,jade,700,true,'right');
+ type("KUDA",104,60,32,bone,700);label(fa3?"/   VOLTA   02   ·   PAGED FA3":"/   VOLTA FIELD TEST    01",225,58,jade);
+ type(live?"LOCAL RUN":"REPLAY",1285,58,20,jade,700,true,'right');
  rect(1309,40,14,14,lime,8);
  type(clock(t),1539,60,35,bone,700,true,'right');
  rect(57,86,1486,2,line);rect(57,85,1486*Math.min(1,t/60),4,lime);
@@ -86,7 +87,7 @@ function frame({t,events,telemetry}){
  type("Qwen2.5-7B-Instruct-AWQ    /    vLLM 0.19.1    /    PyTorch 2.10.0 + cu128    /    FP16",57,203,25,gray,500);
  if(check)tag("SHA256  "+check.files+"/5 MATCH",1541,197,jade);else tag("HASHING LOCAL FILES",1541,197,bone);
  tile(57,236,"Default vLLM","01   /   STOCK AWQ","VLLM_PLUGINS=''    ·    quantization=awq",base,no,no?"REJECTED":base?"STARTING":"WAITING",no?orange:jade);
- tile(811,236,"Same wheel + KUDA","02   /   PLUGIN","VLLM_PLUGINS=kuda   ·   CUSTOM  +  kuda_awq",plugin,pass,pass?"VERIFIED":up?"RUNNING":plugin?"STARTING":"WAITING",lime);
+ tile(811,236,fa3?"Same wheel + KUDA FA3":"Same wheel + KUDA",fa3&&pass?"02   /   fa3_decode + prefill + awq":"02   /   PLUGIN",fa3?"VLLM_PLUGINS=kuda  ·  kuda_awq  ·  --fa3":"VLLM_PLUGINS=kuda   ·   CUSTOM  +  kuda_awq",plugin,pass,pass?"VERIFIED":up?"RUNNING":plugin?"STARTING":"WAITING",lime);
  if(no){
   label("AWQ CHECK   /   "+no.seconds.toFixed(2)+" s into test",87,456,orange);
   type("Minimum   sm_"+no.minimum_sm+"      GPU   sm_"+no.sm,87,510,34,orange,650,true);
@@ -144,13 +145,13 @@ function frame({t,events,telemetry}){
 const data=/* DATA */ null;
 const el=id=>document.getElementById(id);
 let tick=0,player=0,epoch=0;
-function draw(t){
+function draw(t,through=Infinity){
  tick=Math.max(0,Math.min(t,60));el('time').value=tick;
- const ev=data.events.filter(e=>e.received<=tick);
- frame({t:tick,events:ev,telemetry:data.telemetry});
+ const ev=data.events.filter((e,i)=>i<=through&&e.received<=tick);
+ frame({t:tick,events:ev,telemetry:data.telemetry,fa3:data.events.some(e=>e.event==='traces')});
  el("stamp").textContent=clock(tick).slice(0,5)+" / 01:00";
  const event=ev.at(-1);
- const labels={verify:'Checking weights',verified:'Five hashes matched',start:'Starting engine',refused:'AWQ requires sm_75',loaded:'Engine ready',trial:'Measuring requests',sample:'Generated the warmup sample',answer:'Untimed answer',verified_run:'Outputs and medians verified'};
+ const labels={verify:'Checking weights',verified:'Five hashes matched',start:'Starting engine',refused:'AWQ requires sm_75',loaded:'Engine ready',trial:'Measuring requests',sample:'Generated the warmup sample',answer:'Untimed answer',traces:'Verified paged FA3 and AWQ traces',verified_run:'Outputs and medians verified'};
  const gpu=data.telemetry.filter(x=>x.t<=tick).at(-1);
  let message=event?labels[event.event]:'Recorded hardware run';
  if(event?.event==='start')message+=' · '+event.backend;
@@ -165,13 +166,28 @@ function advance(){
  if(tick>=60)pause();else player=requestAnimationFrame(advance)
 }
 if(data){
+ if(data.events.some(e=>e.event==='traces')){
+  document.title="KUDA FA3 · TITAN V · Recorded AWQ experiment";
+  document.querySelector("canvas").setAttribute("aria-label","Default vLLM 0.19.1 refuses AWQ on TITAN V. KUDA handles AWQ projections and FA3 paged decode.");
+  const limits=document.createElement("p");
+  limits.textContent="KUDA supplied AWQ projections and a custom attention backend. The --fa3 option enabled paged decode in this plugin. The card has no Hopper WGMMA or TMA instructions. The refusal check is specific to this model, wheel and GPU.";
+  el("rates").before(limits);
+  document.querySelector("details a").href="https://github.com/warlockee/kuda/tree/volta-development/benchmarks/results/awq-fa3";
+  const milestones=['verified','refused','sample','answer','verified_run'];
+  document.querySelectorAll('#jump button').forEach((button,i)=>{
+   const matches=data.events.filter(e=>e.event===milestones[i]);
+   const event=milestones[i]==='answer'?matches.at(-1):matches[0];
+   button.dataset.t=String(event.received);
+   button.dataset.through=String(data.events.indexOf(event));
+  });
+ }
  el("play").onclick=()=>{
   if(player){pause();return}
   epoch=performance.now()-(tick>=60?0:tick*1000);
   el("play").textContent="Pause";advance()
  };
  el("time").oninput=e=>{draw(+e.target.value);pause()};
- document.querySelectorAll('#jump button').forEach(x=>x.onclick=()=>{draw(+x.dataset.t);pause()});
+ document.querySelectorAll('#jump button').forEach(x=>x.onclick=()=>{draw(+x.dataset.t,Number(x.dataset.through??Infinity));pause()});
  const summary=data.events.at(-1);
  el("rates").textContent=['single','staggered'].map((name,i)=>{
    const v=summary[name],count=i?78:32;

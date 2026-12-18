@@ -1,0 +1,10 @@
+{
+  "run": "awq-live-1797625570027",
+  "frames": 720,
+  "fps": 12,
+  "width": 1600,
+  "height": 900,
+  "codec": "h264",
+  "bytes": 1059099,
+  "sha256": "a7587b0700ac9c0c54ae91081d4d55ec7fbb2aa98dc95dd98d9098d707d85396"
+}

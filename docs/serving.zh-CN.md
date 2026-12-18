@@ -36,9 +36,20 @@ mkdir -p local
 CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq.json --answer
 ```
 
+要验证 TITAN V 上的 FA3 分页解码，可加 `--fa3` 并换一个输出文件名。默认 vLLM 子进程不加载 KUDA 插件，也不接收 FA3 选项。第二个进程必须记录 `fa3_decode`、`prefill` 和 AWQ 投影。若实际运行的是原解码器，核验会失败。`--check` 可在 CPU 上复核结构化计时和输出，无需安装 torch 或 vLLM。额外的问答不计时。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq-fa3.json --fa3 --answer
+python -S benchmarks/awq_demo.py --check local/awq-fa3.json --fa3
+```
+
 [启动器](../benchmarks/awq_demo.py)先校验五个文件的 SHA-256，再从同一 Python 环境启动两个独立进程。第一个禁用通用插件，按模型配置选择 AWQ。它必须报告最低要求 75、当前能力 70，其他错误均判为失败。第二个显式启用 `VLLM_PLUGINS=kuda`、KUDA 开关、`attention_backend="CUSTOM"` 和 `quantization="kuda_awq"`。整个过程不预加载动态库或更改设备能力。两组都配置 FP16、256 个 token 的上下文和解码图。`--answer` 在计时后额外输出一个实时回答。
 
-两次独立实测中，单请求生成 32 个 token 的端到端吞吐为 **88.37–89.52 tok/s**。四个交错请求共生成 78 个 token，合计 **141.55–141.84 tok/s**。每组预热两次，输出数量除以五次计时的中位数。计时包含预填充，排除加载、分词和 HTTP。运行 `python benchmarks/verify_hybrid.py --suites serving` 可在 CPU 上核验[原始记录](../benchmarks/results/targets/qwen35/inference/serving)。
+未启用 `--fa3` 的原 KUDA 解码器两次独立实测中，单请求生成 32 个 token 的端到端吞吐为 **88.37–89.52 tok/s**。四个交错请求共生成 78 个 token，合计 **141.55–141.84 tok/s**。每组预热两次，输出数量除以五次计时的中位数。计时包含预填充，排除加载、分词和 HTTP。运行 `python benchmarks/verify_hybrid.py --suites serving` 可在 CPU 上核验[原始记录](../benchmarks/results/targets/qwen35/inference/serving)。
+
+**[另一次 FA3 录制](../benchmarks/results/awq-fa3)分别测得 89.51 和 145.75 tok/s。** 这次单独启动，每种负载先预热两轮再计时五轮。[FA3 服务对照](../benchmarks/FA3.zh-CN.md#vllm)每条路径启动两次，每次计时七轮。小幅差异无法证明稳定提速。解决加载问题还依赖插件提供的 AWQ 投影。
+
+只需源码和 Python 3.10 或更高版本，运行 `python -S benchmarks/replay_awq.py --fa3 --output demo.html` 即可生成离线回放，跳转到默认加载失败、生成样本、问答和结果。若另有录像文件，在命令中加 `--video path/to/KUDA-FA3-60s.mp4` 可核对大小和 SHA-256。
 
 这只证明特定版本的一条路径。[1Cat 的四请求 AWQ 实验](../benchmarks/SERVING.md)中，其原有路径更快。[Qwen3.5 文本解码器](../benchmarks/QWEN35.md)走另一条 GGUF 路径。
 

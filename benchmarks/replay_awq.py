@@ -1,7 +1,9 @@
 """Verify a single recorded AWQ demo on a CPU and optionally create a local HTML replay."""
 
 import argparse
+import hashlib
 import json
+from itertools import pairwise
 from pathlib import Path
 
 if __package__:
@@ -11,6 +13,7 @@ else:
 
 HERE = Path(__file__).resolve().parent
 DEMO = HERE / "results/targets/qwen35/demo"
+FA3_DEMO = HERE / "results/awq-fa3"
 
 
 def require(ok, message):
@@ -18,12 +21,13 @@ def require(ok, message):
         raise ValueError(message)
 
 
-def read(name):
-    return json.loads((DEMO / name).read_text(encoding="utf8"))
+def read(name, *, fa3=False):
+    directory = FA3_DEMO if fa3 else DEMO
+    return json.loads((directory / name).read_text(encoding="utf8"))
 
 
-def verify(run, capture):
-    rates = awq_demo.validate(run)
+def verify(run, capture, *, fa3=False):
+    rates = awq_demo.validate(run, fa3=fa3)
     stamps = capture["timecode"]
     require(
         (capture["fps"], capture["frames"], len(stamps)) == (12, 720, 720),
@@ -54,13 +58,16 @@ def verify(run, capture):
         and all(e0[3].get(k) == v for k, v in awq_demo.REFUSAL.items()),
         "Demo backend drift",
     )
-    previous = -1
+    previous = generated = -1
     for event in events:
         require(
-            0 <= event["seconds"] <= event["received"] and previous <= event["received"] < 60,
+            0 <= event["seconds"] <= event["received"]
+            and previous <= event["received"] < 60
+            and generated <= event["seconds"],
             "Incorrect event timing",
         )
         previous = event["received"]
+        generated = event["seconds"]
     trials = [e for e in events if e["event"] == "trial"]
     require(len(trials) == 14, "Missing AWQ measurements")
     for i, event in enumerate(trials):
@@ -77,11 +84,24 @@ def verify(run, capture):
         "Wrong progress sample",
     )
     example = run["plugin"]["untimed_answer"]
-    answer = events[21:-1]
+    if fa3:
+        marker = events[-2]
+        require(
+            marker["event"] == "traces"
+            and [e for e in events if e["event"] == "traces"] == [marker]
+            and marker["attention"] == run["plugin"]["paths"]
+            and marker["projections"] == run["plugin"]["projections"],
+            "Recorded FA3 paths do not match the engine",
+        )
+    else:
+        require(all(e["event"] != "traces" for e in events), "Unexpected FA3 marker")
+    answer = events[21 : -2 if fa3 else -1]
     require(
         answer
         and answer[-1]["text"] == example["text"]
         and answer[-1]["finished"]
+        and all(not e["finished"] for e in answer[:-1])
+        and all(b["text"].startswith(a["text"]) for a, b in pairwise(answer))
         and all(
             e["event"] == "answer"
             and e["question"] == example["question"]
@@ -120,14 +140,41 @@ def page(capture):
     return template.replace("/* DATA */ null", data)
 
 
+def verify_video(meta, capture, path=None):
+    require(
+        meta["run"] == capture["run"]
+        and (meta["frames"], meta["fps"]) == (capture["frames"], capture["fps"])
+        and (meta["width"], meta["height"], meta["codec"]) == (1600, 900, "h264")
+        and type(meta["bytes"]) is int
+        and meta["bytes"] > 0
+        and len(bytes.fromhex(meta["sha256"])) == 32,
+        "Wrong recording metadata",
+    )
+    if path is not None:
+        require(
+            path.stat().st_size == meta["bytes"]
+            and hashlib.sha256(path.read_bytes()).hexdigest() == meta["sha256"],
+            "Video size or SHA-256 differs",
+        )
+
+
 def main():
     p = argparse.ArgumentParser(description=__doc__)
+    p.add_argument("--fa3", action="store_true", help="Use the recorded KUDA FA3 decoder run")
+    p.add_argument("--video", type=Path, help="Also check a local copy of the FA3 MP4")
     p.add_argument("--output", type=Path, help="Create a new offline .html file")
     args = p.parse_args()
-    run, capture = read("run.json"), read("timeline.json")
-    scores = verify(run, capture)
+    if args.video and not args.fa3:
+        p.error("--video requires --fa3")
+    run = read("run.json", fa3=args.fa3)
+    capture = read("timeline.json", fa3=args.fa3)
+    scores = verify(run, capture, fa3=args.fa3)
+    if args.fa3:
+        verify_video(read("video.json", fa3=True), capture, args.video)
     print(
-        "Verified recorded TITAN V demo. End-to-end tok/s",
+        "Verified recorded TITAN V demo.",
+        run["plugin"]["paths"],
+        "End-to-end tok/s",
         {k: round(v["end_to_end_tps"], 2) for k, v in scores.items()},
     )
     if args.output:

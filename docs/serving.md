@@ -33,9 +33,20 @@ mkdir -p local
 CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq.json --answer
 ```
 
+To test the FA3 paged decoder on TITAN V, add `--fa3` and choose a new output file. The default vLLM child receives no KUDA plugin or FA3 option. The second must report `fa3_decode`, `prefill` and the AWQ projection. A run using the prior decoder fails this check. `--check` validates the structured measurements on a CPU without importing torch or vLLM. The extra answer is outside the timings.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python benchmarks/awq_demo.py models/Qwen2.5-7B-Instruct-AWQ local/awq-fa3.json --fa3 --answer
+python -S benchmarks/awq_demo.py --check local/awq-fa3.json --fa3
+```
+
 The [launcher](../benchmarks/awq_demo.py) verifies five files by SHA-256 and runs two independent Python processes. The first disables general plugins and lets vLLM read `awq` from the model. Only the specific AWQ rejection for minimum capability 75 versus actual 70 counts. The second enables `VLLM_PLUGINS=kuda`, the KUDA opt-in flags, `attention_backend="CUSTOM"` and `quantization="kuda_awq"`. No preload or capability override is used. Both use FP16, a 256-token context, the same inputs and a decode graph configuration. `--answer` adds an untimed, streamed sample after both timing cases.
 
-Two recorded runs produced **88.37–89.52 tok/s** for one 32-token request and **141.55–141.84 tok/s** aggregate for four staggered requests totaling 78 tokens. Each rate divides output count by the median elapsed time of five trials after two warmups. The timer includes prompt processing. Engine initialization, tokenization and HTTP are outside it. Run `python benchmarks/verify_hybrid.py --suites serving` on a CPU to check the [raw records](../benchmarks/results/targets/qwen35/inference/serving).
+Two runs of the earlier KUDA decoder, without `--fa3`, produced **88.37–89.52 tok/s** for one 32-token request and **141.55–141.84 tok/s** aggregate for four staggered requests totaling 78 tokens. Each rate divides output count by the median elapsed time of five trials after two warmups. The timer includes prompt processing. Engine initialization, tokenization and HTTP are outside it. Run `python benchmarks/verify_hybrid.py --suites serving` on a CPU to check the [raw records](../benchmarks/results/targets/qwen35/inference/serving).
+
+**The [separate FA3 recording](../benchmarks/results/awq-fa3) reached 89.51 and 145.75 tok/s.** It used a fresh launch with two warmups and five trials per workload. The controlled [FA3 serving comparison](../benchmarks/FA3.md#vllm) uses two launches per path, seven trials per launch. The small timing differences do not establish a general speedup. The compatibility result depends on the plugin's AWQ projections as well as attention.
+
+With only Python 3.10+ and the checkout, run `python -S benchmarks/replay_awq.py --fa3 --output demo.html`. Open the new file to jump to the default rejection, generated sample, answer and results. Pass `--video path/to/KUDA-FA3-60s.mp4` to verify a separate copy of the recording by size and SHA-256.
 
 This demonstrates one capability check in a pinned version. Other stacks already serve AWQ on Volta. In the [1Cat comparison](../benchmarks/SERVING.md), its original four-request path was faster. The [Qwen3.5 text decoder](../benchmarks/QWEN35.md) uses a separate GGUF path.
 

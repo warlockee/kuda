@@ -3,6 +3,8 @@
 Run in a virtual environment containing the official vLLM wheel and the
 KUDA plugin. Use one trusted local Qwen2.5-7B-Instruct-AWQ directory.
 Print only structured events. Neither engine opens an HTTP service.
+Use --fa3 to require KUDA paged FA3 decode in the second process.
+Use --check FILE to validate an existing run without importing vLLM.
 """
 
 import argparse
@@ -103,7 +105,7 @@ def classify(log):
     return {"unsupported": m[1], "minimum_sm": int(m[2]), "sm": int(m[3])}
 
 
-def validate(record):
+def validate(record, *, fa3=False):
     if (
         record.get("default") != REFUSAL
         or record.get("revision") != REVISION
@@ -120,7 +122,7 @@ def validate(record):
         "int4": "awq",
         "graph_mode": "FULL_DECODE_ONLY",
         "quantization": "kuda_awq",
-        "paths": ["decode", "prefill"],
+        "paths": ["fa3_decode" if fa3 else "decode", "prefill"],
         "projections": ["awq"],
         "attention": ["CUSTOM"],
     }
@@ -206,7 +208,9 @@ def validate(record):
     return metrics
 
 
-def run(model, root, backend, emit, answer=False):
+def run(model, root, backend, emit, answer=False, *, fa3=False):
+    if fa3 and backend != "kuda":
+        raise ValueError("Only the KUDA process may enable FA3")
     path = root / (backend + ".json")
     env = {k: v for k, v in os.environ.items() if k not in {"LD_PRELOAD", "PYTHONSTARTUP"}}
     env.update(
@@ -235,6 +239,8 @@ def run(model, root, backend, emit, answer=False):
     ]
     if answer:
         cmd.append("--answer")
+    if fa3:
+        cmd.append("--fa3")
     emit("start", backend=backend)
     lines = []
     with subprocess.Popen(
@@ -273,10 +279,21 @@ def run(model, root, backend, emit, answer=False):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("model", type=Path)
-    p.add_argument("output", type=Path)
+    p.add_argument("model", type=Path, nargs="?")
+    p.add_argument("output", type=Path, nargs="?")
+    p.add_argument("--fa3", action="store_true", help="Require KUDA paged FA3 decode")
+    p.add_argument("--check", type=Path, metavar="FILE", help="Check a saved run offline")
     p.add_argument("--answer", action="store_true", help="Stream one extra, untimed answer")
     args = p.parse_args()
+    if args.check is not None:
+        if args.model or args.output or args.answer:
+            p.error("--check takes only a saved run and optionally --fa3")
+        record = json.loads(args.check.read_bytes())
+        metrics = validate(record, fa3=args.fa3)
+        print(json.dumps({"paths": record["plugin"]["paths"], **metrics}, allow_nan=False))
+        return
+    if args.model is None or args.output is None:
+        p.error("Provide a local model directory and a new output file")
     if args.output.exists():
         p.error("Use a new output path")
     if importlib.metadata.version("vllm") != "0.19.1":
@@ -299,7 +316,7 @@ def main():
     with tempfile.TemporaryDirectory() as tmp:
         root = Path(tmp)
         baseline = run(model, root, "default", emit, args.answer)
-        plugin = run(model, root, "kuda", emit, args.answer)
+        plugin = run(model, root, "kuda", emit, args.answer, fa3=args.fa3)
     if args.answer:
         from tokenizers import Tokenizer
 
@@ -308,8 +325,10 @@ def main():
         if tok.decode(sample["ids"], skip_special_tokens=True).strip() != sample["text"]:
             raise RuntimeError("Answer does not match the model token IDs")
     record = {"files": FILES, "revision": REVISION, "default": baseline, "plugin": plugin}
-    metrics = validate(record)
+    metrics = validate(record, fa3=args.fa3)
     write_record(args.output, record)
+    if args.fa3:
+        emit("traces", attention=plugin["paths"], projections=plugin["projections"])
     emit("verified_run", **metrics)
 
 

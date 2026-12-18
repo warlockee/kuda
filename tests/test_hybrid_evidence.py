@@ -4,6 +4,7 @@ import hashlib
 import io
 import json
 import subprocess
+import sys
 import tarfile
 from copy import deepcopy
 
@@ -41,10 +42,12 @@ def test_recorded_container_checks():
     assert [r["label"] for r in record["route_tiled"]["results"]] == ["TECH", "SALES", "BILLING"]
 
 
-@pytest.mark.parametrize("fault", ["timing", "reading", "frames", "answer"])
-def test_demo_replay(fault):
-    run, tape = replay_awq.read("run.json"), replay_awq.read("timeline.json")
-    assert replay_awq.verify(run, tape)["single"]["end_to_end_tps"] > 0
+@pytest.mark.parametrize("fa3", [False, True])
+@pytest.mark.parametrize("fault", ["timing", "reading", "frames", "answer", "path", "sequence"])
+def test_demo_replay(fault, fa3):
+    run = replay_awq.read("run.json", fa3=fa3)
+    tape = replay_awq.read("timeline.json", fa3=fa3)
+    assert replay_awq.verify(run, tape, fa3=fa3)["single"]["end_to_end_tps"] > 0
     assert "/* DATA */ null" not in replay_awq.page(tape)
     if fault == "timing":
         tape["events"][-1]["staggered"]["end_to_end_tps"] += 10
@@ -53,9 +56,16 @@ def test_demo_replay(fault):
     elif fault == "frames":
         tape["timecode"][0] = None
     elif fault == "answer":
-        tape["events"][-2]["text"] = "mismatch"
+        tape["events"][-3 if fa3 else -2]["text"] = "mismatch"
+    elif fault == "path":
+        if fa3:
+            tape["events"][-2]["attention"] = ["decode", "prefill"]
+        else:
+            tape["events"][-2]["event"] = "traces"
+    elif fault == "sequence":
+        tape["events"][8]["seconds"] = 0
     with pytest.raises(ValueError):
-        replay_awq.verify(run, tape)
+        replay_awq.verify(run, tape, fa3=fa3)
 
 
 def test_intake(monkeypatch):
@@ -137,6 +147,18 @@ def test_generation_audit():
         verify.check_engine(data, "9B", "llama.cpp", adaptive=True)
 
 
+def test_awq_fa3_video_manifest(tmp_path):
+    tape = replay_awq.read("timeline.json", fa3=True)
+    info = replay_awq.read("video.json", fa3=True)
+    replay_awq.verify_video(info, tape)
+    wrong = tmp_path / "wrong.mp4"
+    wrong.write_bytes(b"wrong")
+    with pytest.raises(ValueError, match="SHA-256"):
+        replay_awq.verify_video(info, tape, wrong)
+    with pytest.raises(ValueError, match="metadata"):
+        replay_awq.verify_video(info, replay_awq.read("timeline.json"))
+
+
 def test_awq_must_be_a_real_refusal():
     msg = "The quantization method awq is not supported for the current GPU. Minimum capability: 75. Current capability: 70."
     assert awq_demo.classify(msg) == awq_demo.REFUSAL
@@ -172,6 +194,38 @@ def test_awq_tampering(key):
         p["attention"] = []
     with pytest.raises(ValueError):
         awq_demo.validate(d)
+
+
+def test_awq_demo_requires_the_selected_decode_path(tmp_path):
+    d = verify.read(verify.ROOT / "serving" / "awq-1.json")
+    with pytest.raises(ValueError, match="trace"):
+        awq_demo.validate(d, fa3=True)
+    with pytest.raises(ValueError, match="KUDA process"):
+        awq_demo.run(tmp_path, tmp_path, "default", None, fa3=True)
+    # Use five measured repetitions of an actual FA3 run as a validation fixture.
+    record = verify.read(replay_awq.HERE / "results" / "fa3" / "vllm.json")
+    d["plugin"] = record["runs"]["fa3a"]
+    d["plugin"]["reps"] = 5
+    for group in d["plugin"]["runs"].values():
+        group["rows"] = group["rows"][:7]
+    assert awq_demo.validate(d, fa3=True)["single"]["end_to_end_tps"] > 0
+    with pytest.raises(ValueError, match="trace"):
+        awq_demo.validate(d)
+    d["plugin"]["paths"].append("decode")
+    with pytest.raises(ValueError, match="trace"):
+        awq_demo.validate(d, fa3=True)
+
+
+def test_awq_check_offline_without_vllm(monkeypatch, capsys):
+    path = str(verify.ROOT / "serving" / "awq-1.json")
+    monkeypatch.setattr(sys, "argv", ["awq_demo", "--check", path])
+    awq_demo.main()
+    assert json.loads(capsys.readouterr().out)["paths"] == ["decode", "prefill"]
+    for extra in (["--answer"], ["model"], ["model", "new.json"]):
+        monkeypatch.setattr(sys, "argv", ["awq_demo", "--check", path, *extra])
+        with pytest.raises(SystemExit) as err:
+            awq_demo.main()
+        assert err.value.code == 2
 
 
 def test_both_http_cache_settings():
