@@ -63,9 +63,17 @@ def extract(path, key, root, prefix):
 
 
 def sources():
+    # Preserve the object order of the reference link, including the first
+    # SM80 instantiation built alongside the host API.
+    kernels = instantiations()
     yield "flash_api_stable.cpp", "host"
+    yield next(kernels)
     yield "flash_prepare_scheduler.cu", "both"
     yield "flash_fwd_combine.cu", "both"
+    yield from kernels
+
+
+def instantiations():
     for width, dtype in itertools.product((64, 128, 96), ("fp16", "bf16")):
         for paged, split in itertools.product(("", "_paged"), ("", "_split")):
             name = f"instantiations/flash_fwd_hdim{width}_{dtype}{paged}{split}"
