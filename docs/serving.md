@@ -13,6 +13,7 @@ The serving path uses a vLLM V1 general plugin. vLLM schedules requests, owns th
 | TITAN V, sm_70 | FP16 | GPU execution, Qwen2.5-7B, vLLM 0.19.1 and 1Cat-vLLM 1.6.1 |
 | RTX 2080, sm_75 | FP16 | GPU execution, concurrent chat, streaming and shared prompt tests |
 | Ampere, sm_80, sm_86, sm_87 | FP16 and BF16 | Both compilers produced native images. Device validation remains open. The sm_87 build covers device code only. Jetson Linux and ARM host packages are untested. |
+| Ada, sm_89 | FP16 and BF16 | [RTX 4090](../benchmarks/ADA.md) dense and paged attention, gradients and GGUF were tested separately from the vLLM benchmarks. |
 
 The pinned engines use the vLLM Python package name. Install each in a separate Linux x86-64 environment. The GPU tests used Python 3.12 and PyTorch 2.10 with CUDA 12.8. An independent vLLM 0.35.0 CPU environment exercised plugin registration and configuration checks only. Plugin registration cannot add a missing GPU target to PyTorch, vLLM, Triton or another dependency. Check [upstream requirements](https://docs.vllm.ai/en/stable/getting_started/installation/gpu/) before changing the versions. Avoid mixing the standalone Transformers 4 media environment or a different PyTorch build with engine wheels containing native extensions.
 
@@ -123,4 +124,4 @@ print(b.shape, lse.shape, q.grad.norm())
 | Cache | `flash_attn_with_kvcache` reads or appends K/V, optionally with rotary embeddings. Pass `block_table` to FA2 or `page_table` to FA3 for paged layouts. The caller updates lengths and must provide private write pages. Inference only. |
 | Diagnostics | With `return_attn_probs=True`, dense FA2 returns `(out, lse, None)` and FA3 returns `(out, lse)`. Cache `return_softmax_lse=True` yields `(out, lse)` and `(out, lse, None, None)` respectively. No dense probability matrix is produced. |
 
-FP16 uses FP32 accumulation. Dense BF16 on Volta/Turing uses FP32 PyTorch math and rounds the output to BF16. Ampere has native BF16 attention images including paged kernels. Volta and Turing require FP16 pages. Dropout, windows, ALiBi, soft-capping, FP8, QV, deterministic overrides and specialized FA3 scheduling arguments are unsupported. See [the API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.
+FP16 uses FP32 accumulation. Dense BF16 on Volta/Turing uses FP32 PyTorch math and rounds the output to BF16. Ampere and Ada have native BF16 attention images including paged kernels. Volta and Turing require FP16 pages. Dropout, windows, ALiBi, soft-capping, FP8, QV, deterministic overrides and specialized FA3 scheduling arguments are unsupported. See [the API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.

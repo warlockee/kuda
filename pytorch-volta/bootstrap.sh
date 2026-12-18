@@ -19,10 +19,10 @@ mkdir -p "$P/wheels"
 touch "$P/.kv-recipe"
 if [[ "${1-}" != --deps-only ]]; then
   if [[ ! -d pytorch/.git ]]; then
-      git -c protocol.version=2 clone --depth 1 --branch v2.15.0 --single-branch https://github.com/pytorch/pytorch.git pytorch
+      git -c protocol.version=2 clone --depth 1 --branch v2.16.0 --single-branch https://github.com/pytorch/pytorch.git pytorch
   fi
-  test "$(git -C pytorch rev-parse HEAD)" = 31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457
-  git -C pytorch -c protocol.file.allow=never submodule update --init --recursive --jobs 8 --depth 1
+  test "$(git -C pytorch rev-parse HEAD)" = 27e20e8715c941909a0fabc8d9efb408936a04b1
+  git -C pytorch -c protocol.file.allow=never submodule update --init --recursive --jobs "${VOLTATORCH_SUBMODULE_JOBS:-2}" --depth 1
   git -C pytorch diff --exit-code HEAD --ignore-submodules=none
 fi
 if [[ ! -x "$P/venv/bin/python" ]]; then python3 -m venv "$P/venv"; fi

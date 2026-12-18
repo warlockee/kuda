@@ -10,11 +10,11 @@ from pathlib import Path
 import re
 import subprocess as sp
 
-TARGETS = [70,75,80,86,87] if os.environ.get("VOLTATORCH_TARGETS") == "all" else [70,75]
+TARGETS = [70,75,80,86,87,89] if os.environ.get("VOLTATORCH_TARGETS") == "all" else [70,75]
 HERE = Path(__file__).resolve().parent
 SRC = HERE/"pytorch"
 NATIVE = SRC/"aten/src/ATen/native/cuda"
-EXPECTED = "31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457"
+EXPECTED = "27e20e8715c941909a0fabc8d9efb408936a04b1"
 
 def digest(buf):
     return sha256(buf).hexdigest()

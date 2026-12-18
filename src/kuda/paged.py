@@ -9,7 +9,7 @@ import math
 
 import torch
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability, launch, launch_paged
 from .attention import DIMS, _aligned
 
@@ -44,8 +44,8 @@ def _cache(k, v):
     if d not in DIMS or g > 65535 or blocks * size > _INT_MAX:
         raise ValueError("Invalid page geometry")
     sm = capability(k.device)
-    if sm not in SUPPORTED or (k.dtype == torch.bfloat16 and sm not in AMPERE):
-        raise ValueError("Paged attention requires a KUDA target, BF16 pages require Ampere")
+    if sm not in SUPPORTED or (k.dtype == torch.bfloat16 and sm not in NATIVE_BF16):
+        raise ValueError("Paged attention requires a KUDA target, BF16 pages require Ampere or Ada")
     # Verify non-overlapping coordinates, including two views of one allocation.
     axes = list(zip(k.stride(), k.shape))
     if k.untyped_storage().data_ptr() == v.untyped_storage().data_ptr():

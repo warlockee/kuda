@@ -1,0 +1,88 @@
+"""Check the public GPU execution matrix independently of a CUDA installation."""
+
+import pytest
+
+from benchmarks import native_device as nd
+
+
+@pytest.fixture
+def sample():
+    return nd.read(nd.DATA / "ada/Qwen3-8B-Q4_K_M-kvcc.json")
+
+
+def test_ada_model_matrix():
+    reports = nd.ada_matrix()
+    for record in reports.values():
+        result = nd.compare(record["model"])
+        assert result["kuda_differences"] == []
+        expected = [56, 57] if "Q4_K_M" in result["name"] else []
+        assert result["llama_differences"] == expected
+        for dt, runs in record["device"]["attention"].items():
+            limit = 0.003 if dt == "torch.float16" else 0.02
+            for run in runs:
+                assert max(run["max_abs_error"].values()) <= limit
+    for model, compiler in reports:
+        if compiler == "kvcc":
+            assert (
+                reports[model, compiler]["model"]["greedy"]
+                == reports[model, "nvcc"]["model"]["greedy"]
+            )
+
+
+@pytest.mark.parametrize("field", ["compiler", "driver_api", "evidence"])
+def test_bad_identity(sample, field):
+    sample[field] = False
+    with pytest.raises(ValueError):
+        nd.verify(sample)
+
+
+def test_wrong_sm(sample):
+    sample["device"]["sm"] = 86
+    with pytest.raises(ValueError, match="cubin"):
+        nd.verify(sample)
+
+
+def test_wrong_image(sample):
+    sample["cubin_sha256"]["attention"] = "0" * 64
+    with pytest.raises(ValueError, match="cubin"):
+        nd.verify(sample)
+
+
+def test_missing_gradient_kernel(sample):
+    sample["functions"]["attention"].remove("attn_bf16_dkv_64")
+    with pytest.raises(ValueError, match="kernels"):
+        nd.verify(sample)
+
+
+def test_missing_dtype(sample):
+    del sample["device"]["attention"]["torch.bfloat16"]
+    with pytest.raises(ValueError, match="precision"):
+        nd.verify(sample)
+
+
+def test_bad_error(sample):
+    sample["device"]["attention"]["torch.float16"][0]["max_abs_error"]["dq"] = float("nan")
+    with pytest.raises(ValueError, match="error"):
+        nd.verify(sample)
+
+
+@pytest.mark.parametrize("field", ["sha256", "fixture_sha256", "greedy", "top1", "nll"])
+def test_wrong_model_record(sample, field):
+    sample["model"][field] = sample["model"][field][1:]
+    with pytest.raises(ValueError):
+        nd.verify(sample)
+
+
+def test_ada_operator_parity():
+    import hashlib
+
+    record = nd.read(nd.DATA / "ada-parity.json")
+    names = nd.DATA.parents[2] / "toolchain/src/ops.txt"
+    assert record["gpu"] == "NVIDIA GeForce RTX 4090" and record["sm"] == 89
+    assert hashlib.sha256(names.read_bytes()).hexdigest() == record["sha256"]["ops.txt"]
+    first, second = record["opseq"], record["canaries"]
+    assert len(first) == 36 and len(second) == 50 and len(set(first + second)) == 86
+    assert set(first + second) == set(names.read_text().splitlines())
+    assert len(set(record["probes"])) == 6
+    assert record["comparison"] == "byte-identical on the tested inputs"
+    assert "92 OK, 0 FAIL, 0 SKIP, 0 UNSTABLE" in record["summary"]

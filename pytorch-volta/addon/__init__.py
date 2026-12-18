@@ -35,7 +35,7 @@ def _check(err):
 
 def _arch(device):
     cap = torch.cuda.get_device_capability(device)
-    if cap not in ((7, 0), (7, 5), (8, 0), (8, 6), (8, 7)) or f"sm_{cap[0]}{cap[1]}" not in torch.cuda.get_arch_list():
+    if cap not in ((7, 0), (7, 5), (8, 0), (8, 6), (8, 7), (8, 9)) or f"sm_{cap[0]}{cap[1]}" not in torch.cuda.get_arch_list():
         raise RuntimeError(f"No KUDA-Volta image for sm_{cap[0]}{cap[1]}")
     return cap[0]*10 + cap[1]
 

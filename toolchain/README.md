@@ -4,9 +4,9 @@
 
 **适用范围是有源码的 CUDA C++ 程序与本包提供的 KUDA 算子。** GPU 端可使用 CUDA 13.5.1 头文件、CCCL 3.5 和 libdevice。主机 API 和运行时停留在 CUDA 12.9.2。程序不会宣称驱动支持 CUDA 13，也没有更换 Windows 驱动或 WSL 中的系统工具链。
 
-## Ampere 编译目标
+## Ampere 和 Ada 编译目标
 
-`kvcc --arch=sm_80`、`--arch=sm_86` 和 `--arch=sm_87` 分别生成单一 Ampere 目标。`--arch=ampere` 生成包含这三个目标的主机程序，`--arch=all` 还会加入 sm_70 和 sm_75。`--arch=both` 保留原来的双卡语义，未指定架构时默认 sm_70。单个 cubin 或 PTX 文件一次只能指定一个目标。五种机器码均经过离线检查，硬件实测为 TITAN V 和 RTX 2080。
+`kvcc --arch=sm_80`、`--arch=sm_86` 和 `--arch=sm_87` 分别生成单一 Ampere 目标。`--arch=ampere` 生成包含这三个目标的主机程序，`--arch=ada` 或 `--arch=sm_89` 生成 Ada 目标。`--arch=all` 加入 sm_70、sm_75 和 sm_89。`--arch=both` 保留原来的双卡语义，未指定架构时默认 sm_70。单个 cubin 或 PTX 文件一次只能指定一个目标。六种机器码均经过离线检查，硬件实测为 TITAN V、RTX 2080 和 [RTX 4090](../benchmarks/ADA.md)。
 
 ```bash
 kvcc -O3 --arch=all "$KUDA_HOME/examples/saxpy.cu" -o saxpy

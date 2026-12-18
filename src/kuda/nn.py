@@ -6,7 +6,7 @@ import torch
 from torch.nn import functional as F
 from torch.overrides import TorchFunctionMode
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability
 from .bf16 import bf16_linear, bf16_rms_norm
 from .quant import PackedWeight, quantize
@@ -97,7 +97,7 @@ class bf16_kernel(TorchFunctionMode):
             w = get(1, "weight")
             if isinstance(w, torch.Tensor) and w.dtype == torch.bfloat16 and w.ndim == 2:
                 bias = get(2, "bias")
-                if capability(x.device) in AMPERE and (bias is None or bias.dtype == x.dtype):
+                if capability(x.device) in NATIVE_BF16 and (bias is None or bias.dtype == x.dtype):
                     self.counts["linear_native"] += 1
                     return func(*args, **kwargs)
                 result = bf16_linear(x, w, bias)

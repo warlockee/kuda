@@ -1,12 +1,12 @@
-# KUDA for Volta, Turing and Ampere
+# KUDA for Volta, Turing, Ampere and Ada
 
 [简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [vLLM and attention](docs/serving.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
 
-Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and a source recipe for PyTorch 2.15.0.
+Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and an experimental source recipe for PyTorch 2.16.0.
 
-**0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70) and RTX 2080 (sm_75) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
+**0.3.0 development snapshot.** GPU tests ran on a TITAN V (sm_70), RTX 2080 (sm_75) and [RTX 4090 (sm_89)](benchmarks/ADA.md) under Ubuntu 24.04 on WSL2. Both compilers produced native images for Ampere sm_80, sm_86 and sm_87. [Binary checks](benchmarks/results/targets) verify FP16 and BF16 Tensor Core instructions. Ampere numerical results, throughput and Jetson host integration still require hardware validation. This source distribution contains no model weights or compiled CUDA code.
 
-**Kepler has a [separate experimental decoder](docs/kepler.md).** It runs standalone or with an optional [vLLM CPU scheduler](docs/kepler-vllm.md) and a private GPU cache. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. On TITAN V, the [HTTP replay](docs/kepler-vllm.md#http-checks) matched all 420 tokens from the standalone decoder. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing and Ampere.
+**Kepler has a [separate experimental decoder](docs/kepler.md).** It runs standalone or with an optional [vLLM CPU scheduler](docs/kepler-vllm.md) and a private GPU cache. We built and inspected six native images across sm_30, sm_32, sm_35 and sm_37, and tested the scalar code against NumPy. [Reassembly on two newer GPUs](docs/kepler.md#cross-check-the-gpu-path-on-newer-cards) passed 180 checks. On TITAN V, the [HTTP replay](docs/kepler-vllm.md#http-checks) matched all 420 tokens from the standalone decoder. Kepler hardware execution remains unverified. The CUDA 12.9 instructions below cover Volta, Turing, Ampere and Ada.
 
 ## What works
 
@@ -14,8 +14,8 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 | --- | --- | --- |
 | Local language models | GGUF, AWQ GEMM and GPTQ INT4 checkpoints, fused W4/W6/W8 × FP16 decode, FP16 WMMA prompt processing with FP32 accumulation, GPU KV cache and graph replay | Dense Qwen2/2.5/3 and conventional Llama with compatible RoPE. Equal-length batches of 1–4, greedy generation. No MoE or scaled RoPE. |
 | [vLLM serving](docs/serving.md) | V1 plugin, paged KV cache, mixed request lengths, continuous batching, decode graphs and optional KUDA projections | One GPU, causal decoder attention. Tested with vLLM 0.19.1 and 1Cat-vLLM 1.6.1. |
-| PyTorch attention | Tiled online softmax, grouped-query attention, causal offsets and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 on all targets, BF16 kernels on Ampere. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
-| BF16 | Volta and Turing use checked scaling or FP32. Ampere has a native BF16 dense and paged attention path with FP32 accumulation. | KUDA leaves the device capability and autocast policy unchanged. Hopper-only FlashAttention-3 kernels and FP8 are outside the API subset. |
+| PyTorch attention | Tiled online softmax, grouped-query attention, causal offsets and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 on all targets, BF16 kernels on Ampere and Ada. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
+| BF16 | Volta and Turing use checked scaling or FP32. Ampere and Ada have a native BF16 dense and paged attention path with FP32 accumulation. | KUDA leaves the device capability and autocast policy unchanged. Hopper-only FlashAttention-3 kernels and FP8 are outside the API subset. |
 | Speech and images | Multilingual Whisper short-clip transcription, FP32 MMS-TTS and FP16 ViT classification | Greedy ASR up to 30 seconds per clip, single-speaker synthesis, one image per example. Graph capture depends on shape. |
 
 ## Quick start
@@ -30,7 +30,7 @@ python -m kuda.doctor
 python -m pytest -q tests
 ```
 
-Choose `--arch ampere` for the three Ampere targets or `--arch all` for all five. The `native` option selects visible supported GPUs. The build stores native cubins and a shared driver bridge under `~/.cache/kuda-volta/kernels` or `$KUDA_CACHE`. Inference loads the images into the current CUDA context. There is no runtime compilation of KUDA operators.
+Choose `--arch ampere` for the three Ampere targets or `--arch ada` for sm_89. Use `--arch all` for all six. The `native` option selects visible supported GPUs. The build stores native cubins and a shared driver bridge under `~/.cache/kuda-volta/kernels` or `$KUDA_CACHE`. Inference loads the images into the current CUDA context. There is no runtime compilation of KUDA operators.
 
 ### Generate from a public 8B checkpoint
 

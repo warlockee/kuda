@@ -12,7 +12,7 @@ from vllm.v1.attention.backend import (
     MultipleOf,
 )
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from .attention import DIMS
 from .paged import _scheduled_attention
 
@@ -61,7 +61,9 @@ class KudaBackend(AttentionBackend):
     def supports_combination(cls, head_size, dtype, kv_cache_dtype, *options, **kwargs):
         # Some engine versions add flags before the final device argument.
         cap = kwargs.get("device_capability", options[-1] if options else None)
-        if dtype == torch.bfloat16 and (cap is None or cap.major * 10 + cap.minor not in AMPERE):
+        if dtype == torch.bfloat16 and (
+            cap is None or cap.major * 10 + cap.minor not in NATIVE_BF16
+        ):
             return "Use FP16 pages on Volta and Turing"
         expected = "bfloat16" if dtype == torch.bfloat16 else "float16"
         if kv_cache_dtype not in (None, "auto", expected):

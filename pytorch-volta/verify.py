@@ -11,7 +11,7 @@ from torch import nn
 from torch.nn import functional as F
 import volta_ops as kv
 
-PIN = "31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457"
+PIN = "27e20e8715c941909a0fabc8d9efb408936a04b1"
 
 
 def setup():
@@ -21,14 +21,14 @@ def setup():
     print("Toolkit",torch.version.cuda, "cuDNN",torch.backends.cudnn.version(),
           "NCCL",torch.cuda.nccl.version(), "GPU targets", torch.cuda.get_arch_list())
     assert Path(torch.__file__).resolve().is_relative_to(Path(sys.prefix).resolve())
-    version = os.environ.get("VOLTATORCH_VERSION", "2.15.0+ku129.volta")
+    version = os.environ.get("VOLTATORCH_VERSION", "2.16.0+ku129.volta")
     assert str(torch.__version__) in (version, version+".kv135")
     assert torch.version.git_version == PIN and torch.version.cuda == "12.9"
     assert torch.cuda.is_available() and torch.backends.cudnn.is_available()
     assert torch.backends.cudnn.version() == 91002
     required = {"sm_70","sm_75"}
     if os.environ.get("VOLTATORCH_TARGETS") == "all":
-        required.update({"sm_80","sm_86","sm_87"})
+        required.update({"sm_80","sm_86","sm_87","sm_89"})
     assert required <= set(torch.cuda.get_arch_list())
     assert torch.distributed.is_available() and torch.distributed.is_nccl_available()
     assert torch.cuda.nccl.version()[:3] == (2,30,7)
@@ -231,7 +231,7 @@ def main():
     for i in range(torch.cuda.device_count()):
         dev = torch.device("cuda",i)
         sm = torch.cuda.get_device_capability(i)
-        if sm not in ((7,0),(7,5),(8,0),(8,6),(8,7)):
+        if sm not in ((7,0),(7,5),(8,0),(8,6),(8,7),(8,9)):
             continue
         found.add(sm)
         with torch.cuda.device(i):

@@ -6,7 +6,7 @@ import torch
 from torch.nn import functional as F
 from torch.overrides import TorchFunctionMode
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability
 from .attention import DIMS, flash_attention
 
@@ -41,7 +41,7 @@ def backend_for(
         )
     ):
         return "pytorch"
-    if query.dtype == torch.bfloat16 and capability(query.device) not in AMPERE:
+    if query.dtype == torch.bfloat16 and capability(query.device) not in NATIVE_BF16:
         return "bf16_fp32"
     if (
         query.dtype not in (torch.float16, torch.bfloat16)

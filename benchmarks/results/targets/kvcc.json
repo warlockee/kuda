@@ -1,7 +1,7 @@
 {
   "evidence": "offline cubin inspection",
   "compiler": "kvcc",
-  "version": "KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | device CUDA 13.5.1\nheaders, CCCL 3.5, libdevice | PTX 8.8 | ptxas, host headers, cudart 12.9.2 |\nsm_70 / sm_75 / sm_80 / sm_86 / sm_87",
+  "version": "KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | device CUDA 13.5.1\nheaders, CCCL 3.5, libdevice | PTX 8.8 | ptxas, host headers, cudart 12.9.2 |\nsm_70 / sm_75 / sm_80 / sm_86 / sm_87 / sm_89",
   "sources": {
     "attention": "8c72e5ff999f7d06",
     "bf16": "c7926953240ab558",
@@ -202,6 +202,47 @@
         "speech": {
           "entries": 2,
           "sha256": "78e4526afa660d7179054cf140a8466319fba01ce7294de255ca335ac86898d8"
+        }
+      },
+      "checked_forward_kernels": 20,
+      "opcodes": {
+        "f16": [
+          "HMMA.16816.F32"
+        ],
+        "bf16": [
+          "HMMA.16816.F32.BF16"
+        ]
+      }
+    },
+    "sm_89": {
+      "modules": {
+        "attention": {
+          "entries": 81,
+          "sha256": "e1ea43160b5a921d98f48c15061a9fc48195f8409a1f255437b4909f81e028b0"
+        },
+        "bf16": {
+          "entries": 11,
+          "sha256": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21"
+        },
+        "fusion": {
+          "entries": 19,
+          "sha256": "85a8d39b14f6548512021d977e0704d73e01689f3bb7488c0f1492a16112803c"
+        },
+        "gguf": {
+          "entries": 6,
+          "sha256": "4dfa176e22835c22802209280efb83d8b378084a5741dbc3110340b4b04c4c57"
+        },
+        "prefill": {
+          "entries": 33,
+          "sha256": "6910ffeec19d01c59b86c9615acfc2a582938024ac5e089870ebbef7f26ca6ac"
+        },
+        "quant": {
+          "entries": 71,
+          "sha256": "86810ea85036e2402eb135124761c421cf27f3eb464986bdac3d0a3caa5bccd6"
+        },
+        "speech": {
+          "entries": 2,
+          "sha256": "e7b5dc7a1915d5db6dd2ce586f10ad66360fb19cdfaf951c6a1ade28b85efcac"
         }
       },
       "checked_forward_kernels": 20,

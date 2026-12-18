@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 # SPDX-License-Identifier: Apache-2.0
-"""Compile CUDA source to native Volta/Turing/Ampere code in an isolated toolchain."""
+"""Compile CUDA source to native Volta/Turing/Ampere/Ada code in an isolated toolchain."""
 import argparse
 import os
 import re
@@ -19,8 +19,8 @@ LLVM = TOOLS/'llvm/usr/lib'
 CLANG = LLVM/'llvm-23/bin/clang++'
 VERSION = ('KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | '
            'device CUDA 13.5.1 headers, CCCL 3.5, libdevice | PTX 8.8 | '
-           'ptxas, host headers, cudart 12.9.2 | sm_70 / sm_75 / sm_80 / sm_86 / sm_87')
-ARCHS = ['sm_70','sm_75','sm_80','sm_86','sm_87']
+           'ptxas, host headers, cudart 12.9.2 | sm_70 / sm_75 / sm_80 / sm_86 / sm_87 / sm_89')
+ARCHS = ['sm_70','sm_75','sm_80','sm_86','sm_87','sm_89']
 def arguments():
     p = argparse.ArgumentParser(
         description=VERSION, allow_abbrev=False,
@@ -28,7 +28,7 @@ def arguments():
                "No relocatable device code, PTX JIT, or CUDA 13 host ABI. Use nvcc-volta for nvcc 12.9.")
     p.add_argument('--version',action='version',version=VERSION)
     p.add_argument('-arch','--arch','--gpu-architecture',default='sm_70',
-                   choices=ARCHS+['both','ampere','all'],help="default sm_70 (TITAN V)")
+                   choices=ARCHS+['both','ampere','ada','all'],help="default sm_70 (TITAN V)")
     modes = p.add_mutually_exclusive_group()
     for opt, name, mode in [('-c','--compile','obj'),('-ptx','--ptx','ptx'),
                             ('-cubin','--cubin','cubin'),('-fatbin','--fatbin','fatbin'),
@@ -50,7 +50,7 @@ def arguments():
     a = p.parse_intermixed_args()
     a.sources = [f for f in a.inputs if f.suffix=='.cu']
     a.objects = [f for f in a.inputs if f.suffix in ('.o','.a','.so')]
-    a.gpus = {'both':ARCHS[:2], 'ampere':ARCHS[2:], 'all':ARCHS}.get(a.arch, [a.arch])
+    a.gpus = {'both':ARCHS[:2], 'ampere':ARCHS[2:5], 'ada':ARCHS[5:], 'all':ARCHS}.get(a.arch, [a.arch])
     if len(a.sources)+len(a.objects)!=len(a.inputs) or len(a.sources)>1:
         p.error('expected at most one .cu input, optionally with .o, .a, .so')
     if a.mode in ('ptx','cubin','fatbin','obj') and (a.objects or not a.sources):

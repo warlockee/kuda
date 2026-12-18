@@ -28,7 +28,7 @@ for idx in range(devices.value):
     check(cu.cudaDeviceGetAttribute(c.byref(major),75,idx))
     check(cu.cudaDeviceGetAttribute(c.byref(minor),76,idx))
     expected = 100*major.value + 10*minor.value
-    assert expected in (700,750,800,860,870),expected
+    assert expected in (700,750,800,860,870,890),expected
     check(cu.cudaSetDevice(idx))
     stream = P()
     check(cu.cudaStreamCreateWithFlags(c.byref(stream), 1))

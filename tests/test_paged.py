@@ -2,7 +2,7 @@ import pytest
 import torch
 
 import kuda
-from kuda._arch import AMPERE, CAPABILITIES, SUPPORTED, parse_archs
+from kuda._arch import CAPABILITIES, NATIVE_BF16, SUPPORTED, parse_archs
 from kuda.attention import DIMS
 
 devices = [
@@ -14,9 +14,12 @@ devices = [
 
 def test_targets():
     assert parse_archs("ampere") == [80, 86, 87]
-    assert parse_archs("70, sm_75,ampere,86") == list(SUPPORTED)
+    assert parse_archs("ada") == [89]
+    assert parse_archs("89,sm_89,ada") == [89]
+    assert parse_archs("ampere,ada") == list(NATIVE_BF16)
+    assert parse_archs("70, sm_75,ampere,86,ada") == list(SUPPORTED)
     assert parse_archs("all") == list(SUPPORTED)
-    for item in ("", "8.0", "70,", "89", "100", "sm_80a"):
+    for item in ("", "8.0", "70,", "88", "100", "sm_80a"):
         with pytest.raises(ValueError):
             parse_archs(item)
 
@@ -98,7 +101,7 @@ def test_noncausal(device):
     _case(device, 80, [3, 18], [24, 38], causal=False)
     _case(device, 96, [2, 1], [18, 24], causal=False)
     major, minor = torch.cuda.get_device_capability(device)
-    if 10 * major + minor in AMPERE:
+    if 10 * major + minor in NATIVE_BF16:
         for d in DIMS:
             _case(device, d, [3, 18], [24, 38], "interleaved", torch.bfloat16)
             _case(device, d, [1, 1], [18, 24], "hnd", torch.bfloat16)

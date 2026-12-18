@@ -12,7 +12,7 @@ import struct
 import subprocess
 from pathlib import Path
 
-from kuda._arch import AMPERE, parse_archs
+from kuda._arch import NATIVE_BF16, parse_archs
 from kuda._paths import SRC, fingerprint, target
 
 DIMS = (32, 64, 80, 96, 128)
@@ -50,11 +50,11 @@ def inspect_image(module, sm):
 
 def attention_check(sm, entries):
     cubin = target("attention", sm)
-    if sm not in AMPERE and any("bf16" in name for name in entries):
+    if sm not in NATIVE_BF16 and any("bf16" in name for name in entries):
         raise ValueError(f"Unexpected native BF16 attention on sm_{sm}")
     expected = set()
     forward = {}
-    for tag in ["f16", "bf16"] if sm in AMPERE else ["f16"]:
+    for tag in ["f16", "bf16"] if sm in NATIVE_BF16 else ["f16"]:
         prefix = "attn_bf16" if tag == "bf16" else "attn"
         expected.update((prefix + "_delta", "paged_merge_" + tag))
         for width in DIMS:

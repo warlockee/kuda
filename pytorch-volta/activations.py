@@ -77,7 +77,7 @@ def run(args):
         print("Comparing directly to the local NVCC output and gradient snapshot.")
     for device in range(torch.cuda.device_count()):
         sm = torch.cuda.get_device_capability(device)
-        if sm not in ((7,0),(7,5),(8,0),(8,6),(8,7)):
+        if sm not in ((7,0),(7,5),(8,0),(8,6),(8,7),(8,9)):
             continue
         dev = f"cuda:{device}"
         print(torch.cuda.get_device_name(device), "sm", sm, flush=True)

@@ -13,9 +13,9 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parent
 DATA = ROOT / "results/targets"
 SRC = ROOT.parent / "src/kuda/csrc"
-ARCHS = (70, 75, 80, 86, 87)
+ARCHS = (70, 75, 80, 86, 87, 89)
 COUNTS = {"bf16": 11, "fusion": 19, "gguf": 6, "prefill": 33, "quant": 71, "speech": 2}
-PIN = "31a77fc9c0a7c6fff15a1ff58c743f53b1a9d457"
+PIN = "27e20e8715c941909a0fabc8d9efb408936a04b1"
 
 
 def require(condition, label):
@@ -67,12 +67,14 @@ def verify_images(directory):
             else:
                 expected = {"f16": [f"HMMA.884.F32.F32.STEP{i}" for i in range(4)]}
             require(record["opcodes"] == expected, f"Tensor instructions {sm}")
-    print("Both compilers match the current CUDA sources, 7 modules on each of 5 targets")
+    print("Both compilers match the current CUDA sources, 7 modules on each of 6 targets")
 
 
 def verify_torch(path):
     data = read(path)
-    require(data["pytorch_git"] == PIN and data["sm"] == list(ARCHS), "PyTorch version or targets")
+    require(
+        data["pytorch_git"] == PIN and data["sm"] == list(ARCHS), "PyTorch version or targets"
+    )
     objects = data["kernels"]
     require(len(objects) == len({o["source"] for o in objects}) == 15, "ATen inputs")
     for row in objects:
@@ -91,7 +93,7 @@ def verify_torch(path):
         sha(overlay["overlay_sha256"])
     for name in ("reference", "hybrid"):
         wheel = data[name]
-        base = "torch-2.15.0+ku129.multi" + (".kv135" if name == "hybrid" else "")
+        base = "torch-2.16.0+ku129.multi" + (".kv135" if name == "hybrid" else "")
         require(wheel["wheel"] == base + "-cp312-cp312-linux_x86_64.whl", name)
         sha(wheel["sha256"])
         sha(wheel["libtorch_cuda_sha256"])
@@ -100,7 +102,9 @@ def verify_torch(path):
         require(len(set(counts.values())) == 1 and min(counts.values()) >= len(objects), name)
         require(wheel["matched_kvcc_fatbins"] == (15 if name == "hybrid" else 0), name)
     run = data["activation_suite"]
-    require(run["devices"] and all(d["sm"] in ARCHS for d in run["devices"]), "Runtime devices")
+    require(
+        run["devices"] and all(d["sm"] in ARCHS for d in run["devices"]), "Runtime devices"
+    )
     require(
         run["variants"] == 16 and run["forward_gradient_pairs"] == len(run["devices"]) * 192,
         "Activation coverage",

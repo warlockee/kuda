@@ -1,4 +1,4 @@
-# KUDA-Volta 与 PyTorch 2.15 的混合构建
+# KUDA-Volta 与 PyTorch 2.16 的混合构建
 
 本项目面向仍在使用 TITAN V 的 CUDA C++ 开发者，目标是在 WSL2 中从源码构建 PyTorch、保留原生 `sm_70` 内核，并验证一部分较新的设备端 C++ 代码。也为 `sm_75` 生成了独立机器码。本仓库不含 NVIDIA 二进制、预编译 PyTorch 或本机访问凭据。材料来源见 [SOURCES.md](SOURCES.md)。
 
@@ -6,7 +6,7 @@
 
 | 层 | 实际实现 |
 | --- | --- |
-| 框架基线 | [PyTorch v2.15.0](https://github.com/pytorch/pytorch/releases/tag/v2.15.0)，由 KUDA-Volta 附带的 NVCC 12.9.86 构建 CUDA 部分。默认生成 `sm_70` 和 `sm_75`，五架构配置额外生成 `sm_80`、`sm_86`、`sm_87`。 |
+| 框架基线 | [PyTorch v2.16.0](https://github.com/pytorch/pytorch/releases/tag/v2.16.0)，由 KUDA-Volta 附带的 NVCC 12.9.86 构建 CUDA 部分。默认生成 `sm_70` 和 `sm_75`，六架构配置额外生成 `sm_80`、`sm_86`、`sm_87`、`sm_89`。 |
 | 混合版本 | `kvcc` 重新编译 ATen 的 15 个 `Activation*Kernel.cu` 文件，含 GELU、SiLU、GLU、Mish、Threshold 等。CMake 在链接 `libtorch_cuda.so` 时将相应原对象换为这些结果。其余 CUDA 文件沿用基线构建。 |
 | 设备编译 | Clang 23.1.8 配合 CUDA 13.5.1 的设备端头文件、CCCL 3.5 和 libdevice，先生成 PTX 8.8，再用 12.9 的 ptxas 离线汇编。 |
 | 主机运行 | CUDA 12.9.2，cuDNN 9.10.2，NCCL 2.30.7，WSL 注入的 NVIDIA 驱动。运行时 `torch.version.cuda` 应为 `12.9`。 |
@@ -14,13 +14,13 @@
 
 PyTorch 的 Git 检出不需要改动。Threshold 单元单独使用两份构建时生成的头文件副本。它们只扩大 `c10::guts::apply` 的适用条件，使 Clang 能为仅限设备端的函数对象展开参数。原始和兼容头文件的哈希记录在构建清单中。没有为整套工具链伪造 HIP 宏。
 
-## 五架构构建
+## 六架构构建
 
-默认 `VOLTATORCH_TARGETS=both` 保留 sm_70、sm_75 的构建。设置 `VOLTATORCH_TARGETS=all` 会同时生成 sm_80、sm_86 和 sm_87，在独立目录 `~/.local/opt/pytorch-kuda-2.15.0` 安装。请从独立的干净源码目录开始，避免两个构建共用 CMake 缓存或 ATen 对象。若工具链安装在非默认目录，提前设置 `VOLTATORCH_TOOLCHAIN` 为实际路径。
+默认 `VOLTATORCH_TARGETS=both` 保留 sm_70、sm_75 的构建。设置 `VOLTATORCH_TARGETS=all` 会同时生成 sm_80、sm_86、sm_87 和 sm_89，在独立目录 `~/.local/opt/pytorch-kuda-2.16.0` 安装。请从独立的干净源码目录开始，避免两个构建共用 CMake 缓存或 ATen 对象。若工具链安装在非默认目录，提前设置 `VOLTATORCH_TOOLCHAIN` 为实际路径。
 
 ```bash
-VOLTATORCH_TARGETS=all VOLTATORCH_JOBS=12 bash full-build.sh
-source ~/.local/opt/pytorch-kuda-2.15.0/env.sh
+VOLTATORCH_TARGETS=all VOLTATORCH_JOBS=4 bash full-build.sh
+source ~/.local/opt/pytorch-kuda-2.16.0/env.sh
 python -c 'import torch; print(torch.__version__, torch.cuda.get_arch_list())'
 ```
 
@@ -37,22 +37,22 @@ python wheel_evidence.py wheel-evidence.json
 
 ## 构建
 
-目标系统为 x86-64 Ubuntu 24.04、Python 3.12 和 Bash。需要 Git、curl、dpkg-deb、GCC/G++ 13、binutils、python3-venv、libpython3.12、libnuma1、libllvm20，以及可用的 WSL CUDA 驱动。使用普通 Linux 用户，在 Linux 文件系统的独立目录中解压，选择不含空格的目录。默认 16 个并行任务，内存较少时可通过 `VOLTATORCH_JOBS` 降低并行度。
+目标系统为 x86-64 Ubuntu 24.04、Python 3.12 和 Bash。需要 Git、curl、dpkg-deb、GCC/G++ 13、binutils、python3-venv、libpython3.12、libnuma1、libllvm20，以及可用的 WSL CUDA 驱动。使用普通 Linux 用户，在 Linux 文件系统的独立目录中解压，选择不含空格的目录。默认 4 个并行任务，内存较少时可通过 `VOLTATORCH_JOBS` 降低并行度。
 
 在新环境中进入仓库根目录，在阅读上游条款后运行以下命令。已有匹配的 KUDA-Volta 1.0 时可跳过第一行。
 
 ```bash
 python3 toolchain/install.py
 cd pytorch-volta
-VOLTATORCH_JOBS=16 bash full-build.sh
+VOLTATORCH_JOBS=4 bash full-build.sh
 ```
 
-脚本联网获取固定提交、子模块和校验过的依赖。安装目标是当前用户的 `~/.local/opt/pytorch-volta-2.15.0`。构建过程不需要 sudo。主机当前的 Python 和 Windows 驱动不会被替换。已有本机安装时请直接激活，避免对正在使用的环境重建。
+脚本联网获取固定提交、子模块和校验过的依赖。安装目标是当前用户的 `~/.local/opt/pytorch-volta-2.16.0`。构建过程不需要 sudo。主机当前的 Python 和 Windows 驱动不会被替换。已有本机安装时请直接激活，避免对正在使用的环境重建。
 
 ## 使用
 
 ```bash
-source ~/.local/opt/pytorch-volta-2.15.0/env.sh
+source ~/.local/opt/pytorch-volta-2.16.0/env.sh
 python "$VOLTATORCH_HOME/tests/smoke.py"
 titan-python "$VOLTATORCH_HOME/tests/smoke.py"
 ```
@@ -75,7 +75,7 @@ print(torch.cuda.get_device_name(), loss.item(), a.grad.norm().item())
 
 ## 复核
 
-- `audit.py` 会检查源码、头文件副本、内核入口、目标文件、两份架构镜像和最终安装的库。通过在已安装文件中逐字节查找完整的 GPU 段，区分基线和混合构建。
+- `audit.py` 会检查源码、头文件副本、内核入口、目标文件、每个目标的架构镜像和最终安装的库。通过在已安装文件中逐字节查找完整的 GPU 段，区分基线和混合构建。
 - `driver_check.py` 在每个可见目标设备上通过驱动载入 15 个模块并查验函数的机器码架构。该检查与数学正确性验证分开。
 - `activations.py` 将输出和一阶梯度与 CPU 双精度及本机编译的 NVCC 基线对照。覆盖连续、错开起始地址和跨步张量。BF16 测试只检查算子结果。
 - `verify.py` 检查 GPU 矩阵计算、卷积、注意力、频谱变换、线性代数、稀疏运算、AdamW、自动混合精度、KUDA 扩展和库路径。
@@ -87,6 +87,6 @@ print(torch.cuda.get_device_name(), loss.item(), a.grad.norm().item())
 
 ## 边界
 
-[NVIDIA 的架构支持说明](https://developer.nvidia.com/blog/navigating-gpu-architecture-support-a-guide-for-nvidia-cuda-developers/) 解释了 CUDA 13 对旧架构离线编译支持的变化。[cuDNN 发布说明](https://docs.nvidia.com/deeplearning/cudnn/backend/latest/release-notes.html) 说明了 Volta 的支持边界。PyTorch 2.15 自身的 [发布架构表](https://github.com/pytorch/pytorch/blob/v2.15.0/torch/cuda/__init__.py#L387-L409) 仍为 x86-64 的 CUDA 12.6 组合列出计算能力 7.0。
+[NVIDIA 的架构支持说明](https://developer.nvidia.com/blog/navigating-gpu-architecture-support-a-guide-for-nvidia-cuda-developers/) 解释了 CUDA 13 对旧架构离线编译支持的变化。[cuDNN 发布说明](https://docs.nvidia.com/deeplearning/cudnn/backend/latest/release-notes.html) 说明了 Volta 的支持边界。此处的架构选择仅适用于本项目的源码构建。请在运行时用 `torch.cuda.get_arch_list()` 检查实际安装的 PyTorch。
 
 本实验的价值是复现较新设备端工具与 Volta 的兼容范围，保留基于源码的扩展和回归测试。它无法让仅含新架构机器码的程序、依赖 CUDA 13 主机运行库的现成 wheel 或硬件不支持的指令直接运行。构建没有开启 FlashAttention，也没有承诺 Triton 或 Inductor 全部功能可用。上游完整测试套件未运行。

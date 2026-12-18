@@ -11,7 +11,7 @@ import math
 import torch
 from torch.nn import functional as F
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability
 from .attention import DIMS, _shape, flash_attention
 from .paged import _cache, _validate, cache_write, paged_attention
@@ -65,7 +65,9 @@ def _dense(q, k, v, scale, causal, lse):
     drop = max(0, m - n) if causal else 0
     q = q[:, :, drop:]
     offset = max(0, n - m) if causal else 0
-    if q.dtype == torch.float16 or (q.dtype == torch.bfloat16 and capability(q.device) in AMPERE):
+    if q.dtype == torch.float16 or (
+        q.dtype == torch.bfloat16 and capability(q.device) in NATIVE_BF16
+    ):
         y = flash_attention(q, k, v, scale=scale, causal=causal, offset=offset, return_lse=lse)
         if lse:
             y, stats = y

@@ -57,7 +57,7 @@ def build(tmp):
         raise RuntimeError('KUDA API coverage mismatch')
     print(f'KUDA driver: {len(api)} public calls matched and linked',flush=True)
     with concurrent.futures.ThreadPoolExecutor(2) as pool:
-        images=list(pool.map(lambda a:kernel(a,tmp),(70,75,80,86,87)))
+        images=list(pool.map(lambda a:kernel(a,tmp),(70,75,80,86,87,89)))
     if len({manifest.read_bytes() for _,manifest in images}) != 1:
         raise RuntimeError('diverging PTX argument layouts')
     for image,_ in images:

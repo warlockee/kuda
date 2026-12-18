@@ -5,7 +5,7 @@ import math
 import torch
 from torch.autograd.function import once_differentiable
 
-from ._arch import AMPERE, SUPPORTED
+from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability, launch
 
 DIMS = (32, 64, 80, 96, 128)
@@ -86,7 +86,7 @@ class _Attn(torch.autograd.Function):
 def flash_attention(q, k, v, *, causal=False, offset=0, scale=None, return_lse=False):
     """Flash-style attention [B,H,S,D]. Supports GQA and first derivatives.
 
-    FP16 runs on all KUDA targets. Native BF16 requires Ampere.
+    FP16 runs on all KUDA targets. Native BF16 requires Ampere or Ada.
 
     With causal=True, query i may see keys through i+offset inclusive.
     Use offset=0 for PyTorch's upper-left mask, n-m for a cached prefix.
@@ -95,11 +95,11 @@ def flash_attention(q, k, v, *, causal=False, offset=0, scale=None, return_lse=F
     if (
         not q.is_cuda
         or q.dtype not in (torch.float16, torch.bfloat16)
-        or (q.dtype == torch.bfloat16 and capability(q.device) not in AMPERE)
+        or (q.dtype == torch.bfloat16 and capability(q.device) not in NATIVE_BF16)
         or d not in DIMS
         or capability(q.device) not in SUPPORTED
     ):
-        raise ValueError(f"Expected FP16 or Ampere BF16 CUDA with head dimension in {DIMS}")
+        raise ValueError(f"Expected FP16 or native BF16 CUDA with head dimension in {DIMS}")
     if not isinstance(offset, int) or offset < 0 or offset >= 2**30 or (offset and not causal):
         raise ValueError("Offset must be a nonnegative integer for causal attention")
     factor = float(scale) if scale is not None else d**-0.5

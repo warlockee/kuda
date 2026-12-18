@@ -1,4 +1,4 @@
-# 在 Volta、Turing 和 Ampere 上运行 KUDA
+# 在 Volta、Turing、Ampere 和 Ada 上运行 KUDA
 
 [英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md)
 
@@ -11,6 +11,7 @@ Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)或 [vLLM CPU 调度�
 | Volta `sm_70` | FP16 注意力与 KV，FP32 累加 | TITAN V 上跑通 Qwen2.5-7B、官方 vLLM 0.19.1 和 1Cat-vLLM 1.6.1 |
 | Turing `sm_75` | FP16 注意力与 KV，FP32 累加 | RTX 2080 上跑通并发聊天、流式响应、分块预填充和共享前缀 |
 | Ampere `sm_80/86/87` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | NVCC 和 kvcc 已离线编译，检查了机器码。尚无 Ampere 实机数值或吞吐结果。`sm_87` 仅覆盖设备代码，未测试 Jetson 主机环境 |
+| Ada `sm_89` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | [RTX 4090](../benchmarks/ADA.md) 已验证普通与分页注意力、梯度和 GGUF。vLLM 性能数据来自 TITAN V。 |
 
 KUDA 提供常用的 FlashAttention 2 和 3 Python 调用，包括稠密、变长、GQA、缓存追加、RoPE 和部分反向传播。用 `from kuda import flash_attn as fa2, flash_attn_3 as fa3` 显式导入。[上游 FlashAttention-3](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) 依赖 Hopper 硬件。这里使用 KUDA 自己的实现。FP8、dropout、局部窗口、ALiBi、softcap 和专用调度参数均未覆盖。
 

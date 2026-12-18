@@ -79,7 +79,7 @@ def main():
     p.add_argument(
         "--arch",
         default="70",
-        help="Choose a target list (70,75,80,86,87), ampere, all or native for visible GPUs",
+        help="Choose a target list (70,75,80,86,87,89), ampere, ada, all or native for visible GPUs",
     )
     p.add_argument("--compiler", choices=["nvcc", "nvcc-volta", "kvcc"], default=None)
     p.add_argument("--jobs", type=int, default=2)
