@@ -133,7 +133,7 @@ python integration/check_server.py models/Qwen2.5-0.5B-Instruct --dtype bfloat16
 
 ## FlashAttention-style Python calls
 
-Import the adapters explicitly. They use KUDA on supported shapes. They leave upstream imports and PyTorch's global backend selection unchanged. The [upstream FA3 implementation](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) uses Hopper hardware features. These adapters cover a subset of Python calls. They provide neither its binary ABI nor its kernel schedule.
+Import the adapters explicitly. They use KUDA on supported shapes. They leave upstream imports and PyTorch's global backend selection unchanged. The [upstream FA3 implementation](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) uses Hopper hardware features. The [FA3 guide](fa3.md) describes the six public signatures, hardware differences and KUDA-specific scheduler.
 
 ```python
 import torch
@@ -157,12 +157,12 @@ print(b.shape, lse.shape, q.grad.norm())
 | Score options | Both adapters accept `window_size` and `softcap`. FA3 also accepts `attention_chunk`. The mask is the intersection of the requested limits. |
 | Variable length | `flash_attn_varlen_func` uses int32 cumulative offsets. The compatibility path can read metadata on the host and iterate over sequences. Use the paged scheduler for continuous batching. |
 | Cache | `flash_attn_with_kvcache` reads or appends K/V, optionally with rotary embeddings. Pass `block_table` to FA2 or `page_table` to FA3 for paged layouts. The caller updates lengths and must provide private write pages. Inference only. |
-| Diagnostics | With `return_attn_probs=True`, dense FA2 returns `(out, lse, None)` and FA3 returns `(out, lse)`. Cache `return_softmax_lse=True` yields `(out, lse)` and `(out, lse, None, None)` respectively. No dense probability matrix is produced. |
+| Diagnostics | With `return_attn_probs=True`, dense FA2 returns `(out, lse, None)` and FA3 returns `(out, lse)`. Cache `return_softmax_lse=True` yields `(out, lse)` and `(out, lse, partials, partial_lse)` respectively. Both partials are `None` for a single partition. No dense probability matrix is produced. |
 
 To attend to the most recent 128 keys in the same 512-token chunk, use `fa3.flash_attn_func(q, k, v, causal=True, window_size=(127, 0), attention_chunk=512, softcap=30.0)`. The cap maps each scaled score `s` to `30*tanh(s/30)`. An empty row has zero output and negative infinity LSE.
 
 - In FA3 variable-length calls, `seqused_q` and `seqused_k` give the active prefix of each segment. KUDA fills padded outputs and gradients with zeros and padded LSE with negative infinity. Metadata uses int32 on the input device.
 - In cache calls, `cache_leftpad` specifies the start of each prefix. `cache_seqlens` is its absolute end before appending. FA3 accepts packed requests via `cu_seqlens_q` and `cu_seqlens_k_new`. Optional `rotary_seqlens` changes the rotary index independently of the write position.
-- For cache calls `num_splits=0` chooses a schedule and `1` disables splits. Explicit counts from 2 to 32 require at most four queries per request. Split workspaces stay internal.
+- For cache calls `num_splits=0` chooses a schedule and `1` disables splits. FA2 accepts 2 to 32 for up to four queries per request. FA3 accepts explicit counts through 256 and exposes normalized partials when requested.
 - Volta and Turing support BF16 storage with [FP32 arithmetic in registers](operators.md#bf16-compatibility) through the explicit adapters. The vLLM plugin requires FP16 on those GPUs. Ampere and Ada have native BF16 dense and paged attention.
-- Dropout, ALiBi, FP8, QV, deterministic overrides, unequal key and value widths and upstream FA3 scheduler metadata are unsupported. See the [window, cache and gradient tests](../tests/test_local_attention.py) and [API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.
+- The [FA3 adapter](fa3.md) supports FP8 storage, QV, deterministic first derivatives, unequal key and value widths and its own scheduler metadata. Dropout and ALiBi are unsupported. See the [window, cache and gradient tests](../tests/test_local_attention.py) and [API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.

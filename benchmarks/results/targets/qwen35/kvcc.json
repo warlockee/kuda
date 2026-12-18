@@ -5,6 +5,7 @@
   "sources": {
     "attention": "cae86938c5c941d3",
     "bf16": "59d00ec286ab747d",
+    "fa3": "524b26b07dc20020",
     "fusion": "01631fad2041cb37",
     "gguf": "c87f0c6c624c9939",
     "hybrid": "286d4f32a90aed22",
@@ -25,6 +26,10 @@
         "bf16": {
           "entries": 11,
           "sha256": "a7a668f06e3ad61b986a01ddb638ec7d5edff9bb5793561cc54230ec760544b7"
+        },
+        "fa3": {
+          "entries": 13,
+          "sha256": "20ee1994aa955488ef42828b9f13b7405434c47834bed242ac9144ddc090f544"
         },
         "fusion": {
           "entries": 21,
@@ -83,6 +88,10 @@
           "entries": 11,
           "sha256": "1ba315161b4ec5fe2663a0c74ad6b7003386d356a2496b37ae3ee976b807fdd2"
         },
+        "fa3": {
+          "entries": 13,
+          "sha256": "043a43f8cf2718e607eedabaa42a3ab851d7cf486baae67f2b84b08b3fcd4c25"
+        },
         "fusion": {
           "entries": 21,
           "sha256": "5850774c65a719ca8d0bd265dca63e5ef16b4ee2161eb68257e0f4c4a18c6c93"
@@ -136,6 +145,10 @@
         "bf16": {
           "entries": 11,
           "sha256": "b9bcf468c180c117a3203b43ec17bad992f0c52ed03fa418a1a08b8ccf48441d"
+        },
+        "fa3": {
+          "entries": 13,
+          "sha256": "406701770791eea57ffe15d087cf666f56a949a5e7eee413dc9e6caa48d84812"
         },
         "fusion": {
           "entries": 21,
@@ -194,6 +207,10 @@
           "entries": 11,
           "sha256": "3be85ea62ffb4f572c1abedda952de0a8f4d0c49fe700d3d09215ca0978a38fb"
         },
+        "fa3": {
+          "entries": 13,
+          "sha256": "80d03419bcdf3945c6b493fda2933561547643178e7cc31b3bfe20f39da4b4f3"
+        },
         "fusion": {
           "entries": 21,
           "sha256": "3e04af2a6d964065e0f3ad34c99724aa4c0d480628cf37a857e74c14785ca8b6"
@@ -251,6 +268,10 @@
           "entries": 11,
           "sha256": "94ff0ba287b0632bdc0b4a5fff88d8863cb51c98a791bedf65e6cf0423a9863d"
         },
+        "fa3": {
+          "entries": 13,
+          "sha256": "2f58a0bc324f8713c75595683a1a8d90d6b172c8fdaffa275dd32063de85abd8"
+        },
         "fusion": {
           "entries": 21,
           "sha256": "68e47d523eb8447682ba2ce9d5cdc7b8475881f510a40c288794500845f44d2d"
@@ -307,6 +328,10 @@
         "bf16": {
           "entries": 11,
           "sha256": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21"
+        },
+        "fa3": {
+          "entries": 13,
+          "sha256": "ddb479a4972352522577fb4c1369c345f0b3dccffc05094f7881f68036575df0"
         },
         "fusion": {
           "entries": 21,

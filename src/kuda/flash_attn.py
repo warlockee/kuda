@@ -339,10 +339,66 @@ def flash_attn_with_kvcache(
     This checked entry point synchronizes to validate lengths and ownership
     before mutation. For graph replay use cache_write and paged_attention.
     """
+    return _cache_attention(
+        q,
+        k_cache,
+        v_cache,
+        k,
+        v,
+        rotary_cos,
+        rotary_sin,
+        cache_seqlens,
+        cache_batch_idx,
+        cache_leftpad,
+        block_table,
+        softmax_scale,
+        causal,
+        window_size,
+        softcap,
+        rotary_interleaved,
+        alibi_slopes,
+        num_splits,
+        return_softmax_lse,
+        attention_chunk=attention_chunk,
+        cu_seqlens_q=cu_seqlens_q,
+        cu_seqlens_k_new=cu_seqlens_k_new,
+        max_seqlen_q=max_seqlen_q,
+        rotary_seqlens=rotary_seqlens,
+    )
+
+
+def _cache_attention(
+    q,
+    k_cache,
+    v_cache,
+    k=None,
+    v=None,
+    rotary_cos=None,
+    rotary_sin=None,
+    cache_seqlens=None,
+    cache_batch_idx=None,
+    cache_leftpad=None,
+    block_table=None,
+    softmax_scale=None,
+    causal=False,
+    window_size=(-1, -1),
+    softcap=0.0,
+    rotary_interleaved=True,
+    alibi_slopes=None,
+    num_splits=0,
+    return_softmax_lse=False,
+    *,
+    attention_chunk=0,
+    cu_seqlens_q=None,
+    cu_seqlens_k_new=None,
+    max_seqlen_q=None,
+    rotary_seqlens=None,
+    extension=None,
+):
     _check_options(window_size=window_size, softcap=softcap, alibi_slopes=alibi_slopes)
     _score_rule(window_size, attention_chunk, softcap, causal)
     positional = causal or tuple(window_size) != (-1, -1) or attention_chunk > 0
-    if type(num_splits) is not int or not 0 <= num_splits <= 32:
+    if extension is None and (type(num_splits) is not int or not 0 <= num_splits <= 32):
         raise ValueError("num_splits must be an integer between 0 and 32")
     if not isinstance(causal, bool) or (
         softmax_scale is not None
@@ -354,7 +410,9 @@ def flash_attn_with_kvcache(
         for t in (q, k, v, k_cache, v_cache, rotary_cos, rotary_sin)
     ):
         raise RuntimeError("KV cache attention is inference only")
-    blocks, size, g, d = _cache(k_cache, v_cache)
+    layout = _cache if extension is None else extension.layout
+    blocks, size, g, d = layout(k_cache, v_cache)
+    dv = v_cache.size(-1)
     device = q.device
     packed = cu_seqlens_q is not None
     if (
@@ -385,14 +443,15 @@ def flash_attn_with_kvcache(
     if not 0 < b <= 65535 or sum(qlens) >= 2**31:
         raise ValueError("Query grid out of range")
     bound = max(1, max(qlens))
-    if num_splits > 1 and bound > 4:
+    if extension is None and num_splits > 1 and bound > 4:
         raise ValueError("Explicit split scheduling needs at most four queries per request")
     if (k is None) != (v is None) or (k is None and cu_seqlens_k_new is not None):
         raise ValueError("Append requires both k and v")
     if k is not None and (
         k.ndim != (3 if cu_seqlens_k_new is not None else 4)
-        or k.shape != v.shape
+        or k.shape[:-1] != v.shape[:-1]
         or k.shape[-2:] != (g, d)
+        or v.size(-1) != dv
         or any(
             t.device != device or t.dtype != q.dtype or t.layout != torch.strided for t in (k, v)
         )
@@ -455,13 +514,14 @@ def flash_attn_with_kvcache(
     lengths = old + new_starts.diff()
     _validate(starts, lengths, table, sum(qlens), bound, size, blocks, pad)
     flat_q = q.reshape(-1, h, d)
+    flat_k = flat_v = slots = None
     if count:
         if any(
             q.untyped_storage().data_ptr() == t.untyped_storage().data_ptr()
             for t in (k_cache, v_cache)
         ):
             raise ValueError("Appending to the query's own storage is unsupported")
-        flat_k, flat_v = (t.reshape(-1, g, d) for t in (k, v))
+        flat_k, flat_v = k.reshape(-1, g, d), v.reshape(-1, g, dv)
         row, step = _token_positions(new_starts, count)
     if rotary_cos is not None or rotary_sin is not None or rotary_seqlens is not None:
         origin = (
@@ -506,6 +566,33 @@ def flash_attn_with_kvcache(
         if any(owners[p] != 1 for p in pages.tolist()):
             raise ValueError("Copy a shared cache page before appending to it")
         slots = pages * size + positions % size
+    if extension is not None:
+        # Both adapters share offsets, page ownership and rotary checks.
+        # The extension validates its remaining metadata before any mutation.
+        return extension.run(
+            q,
+            flat_q,
+            k_cache,
+            v_cache,
+            table,
+            starts,
+            lengths,
+            pad,
+            bound,
+            flat_k,
+            flat_v,
+            slots,
+            previous,
+            qlens,
+            additions,
+            softmax_scale,
+            return_softmax_lse,
+            packed=packed,
+            paged=block_table is not None,
+            maxq=max_seqlen_q,
+            packed_new=cu_seqlens_k_new is not None,
+        )
+    if count:
         cache_write(flat_k, flat_v, k_cache, v_cache, slots)
     result = paged_attention(
         flat_q,

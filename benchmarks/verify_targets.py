@@ -24,6 +24,7 @@ SRC = ROOT.parent / "src/kuda/csrc"
 ARCHS = (70, 75, 80, 86, 87, 89)
 COUNTS = {
     "bf16": 11,
+    "fa3": 13,
     "fusion": 21,
     "gguf": 8,
     "hybrid": 5,

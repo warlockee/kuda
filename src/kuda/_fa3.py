@@ -1,0 +1,358 @@
+"""Native building blocks for the explicit FA3 adapter."""
+
+import math
+from dataclasses import dataclass
+
+import torch
+from torch.autograd.function import once_differentiable
+from torch.nn import functional as F
+
+from . import flash_attn as fa2
+from ._arch import SUPPORTED
+from ._driver import capability, launch
+from .attention import DIMS, _score_rule
+from .paged import _span
+
+FP8 = torch.float8_e4m3fn
+_TAG = {torch.float16: "f16", torch.bfloat16: "b16", FP8: "e4m3", torch.float32: "f32"}
+_INPUT = (torch.float16, torch.bfloat16, FP8)
+_OUTPUT = (torch.float16, torch.bfloat16, torch.float32)
+
+
+def _tensor(x, device, dtype):
+    return (
+        isinstance(x, torch.Tensor)
+        and x.device == device
+        and x.dtype == dtype
+        and x.layout == torch.strided
+    )
+
+
+def _device(device):
+    if device.type != "cuda" or capability(device) not in SUPPORTED:
+        raise ValueError("Expected a supported KUDA CUDA device")
+
+
+def _grid(b, m, h):
+    if not (0 < b <= 65535 and 0 < h <= 65535 and 0 <= m < 2**30 and b * m * h < 2**31):
+        raise ValueError("FA3 grid out of range")
+
+
+def _geometry(h, g, d, dv):
+    if not (0 < g <= h and h % g == 0 and 0 < d <= 256 and 0 < dv <= 512 and d % 8 == dv % 8 == 0):
+        raise ValueError("Expected grouped heads and multiples of 8 for D (8..256) and Dv (8..512)")
+
+
+def _contiguous(t):
+    return None if t is None else t.resolve_neg().contiguous()
+
+
+def _combine(part, stats, dtype, need_lse, out=None):
+    splits, b, m, h, dv = part.shape
+    dst = part.new_empty((b, m, h, dv), dtype=dtype) if out is None else out
+    lse = stats.new_empty((b, h, m)) if need_lse else None
+    if b and m:
+        launch(
+            "fa3",
+            "fa3_combine_" + _TAG[dtype],
+            b * m * h,
+            128 if dv > 64 else 64 if dv > 32 else 32,
+            (_contiguous(part), _contiguous(stats), dst, lse, splits, m, h, dv),
+        )
+    return dst, lse
+
+
+def flash_attn_combine(out_partial, lse_partial, out=None, out_dtype=None):
+    """Merge FP32 [split,B,S,H,Dv] outputs and [split,B,S,H] log normalizers.
+
+    Returns [B,S,H,Dv] and FP32 [B,S,H]. Empty shards are ignored. Fully
+    masked rows have zero output and -inf LSE, including with a supplied out.
+    """
+    p, s = out_partial, lse_partial
+    dtype = torch.float32 if out_dtype is None else out_dtype
+    if not isinstance(p, torch.Tensor) or p.ndim != 5 or dtype not in _OUTPUT:
+        raise ValueError("Expected [split,B,S,H,Dv] and an FP16, BF16 or FP32 output dtype")
+    _device(p.device)
+    splits, b, m, h, dv = p.shape
+    if not (1 <= splits <= 256 and 1 <= dv <= 512 and h and b * m * h < 2**31):
+        raise ValueError("Expected 1..256 splits, 1..512 value channels and a valid merge grid")
+    if not all(_tensor(t, p.device, torch.float32) for t in (p, s)) or s.shape != p.shape[:-1]:
+        raise ValueError("Expected matching FP32 output and LSE partitions on one device")
+    if out is not None and (
+        not _tensor(out, p.device, dtype)
+        or out.shape != p.shape[1:]
+        or out.stride(-1) != 1
+        or out.is_neg()
+        or any(
+            out.untyped_storage().data_ptr() == t.untyped_storage().data_ptr()
+            for t in (p, s)
+            if t.numel()
+        )
+    ):
+        raise ValueError(
+            "out must match the result shape, device and dtype and have distinct storage"
+        )
+    if out is not None and out.numel() and not out.is_contiguous():
+        width = 1
+        for step, size in sorted(zip(out.stride(), out.shape)):
+            if size > 1:
+                if step < width:
+                    raise ValueError("Overlapping output entries")
+                width += step * (size - 1)
+    if torch.is_grad_enabled() and any(t is not None and t.requires_grad for t in (p, s, out)):
+        raise RuntimeError("The standalone FA3 merge is inference only")
+    use_out = out is not None and out.is_contiguous()
+    y, lse = _combine(p, s, dtype, True, out if use_out else None)
+    if out is not None and not use_out:
+        y = out.copy_(y)
+    return y, lse.transpose(1, 2)
+
+
+@dataclass(frozen=True)
+class Options:
+    causal: bool
+    window: tuple
+    chunk: int
+    cap: float
+    splits: int
+    pack: bool | None
+    margin: int
+
+    @property
+    def mask(self):
+        left, right = self.window
+        return left, 0 if self.causal else right, self.chunk, self.cap
+
+    def plan(self, device, b, m, n, h, g):
+        # The grid limit is a concurrency hint, not an exclusive SM reservation.
+        limit = 2**31 - 1
+        if self.margin:
+            available = torch.cuda.get_device_properties(device).multi_processor_count - self.margin
+            if available < 1:
+                raise ValueError("sm_margin must leave at least one SM available")
+            limit = 4 * available
+        splits = self.splits or 1
+        if not self.splits and m <= 4 and b * m * h <= 64 and n >= 768:
+            splits = min(16, (n + 127) // 128)
+        return splits, (h != g if self.pack is None else self.pack), limit
+
+
+def options(causal, window, chunk, cap, splits, pack, deterministic, margin):
+    _score_rule(window, chunk, cap, causal)
+    if type(splits) is not int or not 0 <= splits <= 256:
+        raise ValueError("num_splits must be an integer in [0, 256]")
+    if type(margin) is not int or margin < 0:
+        raise ValueError("sm_margin must be a nonnegative integer")
+    if type(deterministic) is not bool or (pack is not None and type(pack) is not bool):
+        raise ValueError("Expected boolean deterministic and optional boolean pack_gqa")
+    # Both backward kernels use deterministic per-row reductions without atomics.
+    return Options(causal, tuple(window), chunk, float(cap), splits, pack, margin)
+
+
+def _validate(q, k, v, qv, descales, b, scale):
+    _device(q.device)
+    if (
+        q.dtype not in _INPUT
+        or any(not _tensor(t, q.device, q.dtype) for t in (q, k, v))
+        or k.shape[:-1] != v.shape[:-1]
+        or q.size(-1) != k.size(-1)
+    ):
+        raise ValueError("Expected matching CUDA Q/K/V tensors in FP16, BF16 or FP8 E4M3FN")
+    h, d, g, dv = q.size(-2), q.size(-1), k.size(-2), v.size(-1)
+    _geometry(h, g, d, dv)
+    if qv is not None and (not _tensor(qv, q.device, q.dtype) or qv.shape != (*q.shape[:-1], dv)):
+        raise ValueError("qv must match Q with the value head width")
+    if q.dtype == FP8:
+        if qv is not None:
+            raise NotImplementedError("QV requires FP16 or BF16")
+        for t in descales:
+            if t is not None and (not _tensor(t, q.device, torch.float32) or t.shape != (b, g)):
+                raise ValueError("Each descale must be FP32 [batch, KV heads] on the query device")
+        if torch.is_grad_enabled() and any(
+            t is not None and t.requires_grad for t in (q, k, v, *descales)
+        ):
+            raise RuntimeError("FP8 attention is inference only")
+    elif any(t is not None for t in descales):
+        raise NotImplementedError("Descale tensors apply only to FP8 E4M3FN storage")
+    scale = (d + (dv if qv is not None else 0)) ** -0.5 if scale is None else float(scale)
+    if not math.isfinite(scale) or abs(scale) > 1e10:
+        raise ValueError("Invalid scale")
+    return scale
+
+
+def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None):
+    h, d, g, dv = q.size(-2), q.size(-1), k.size(-2), v.size(-1)
+    splits, pack, limit = plan
+    dtype = torch.bfloat16 if q.dtype == FP8 else q.dtype
+    if cache is None:
+        b, m, n = len(q), q.size(1), k.size(1)
+        params = (None,) * 4 + (0,) * 9
+        batch, length = b, m
+    else:
+        table, starts, lengths, pad, m = cache
+        b, n = len(table), 0
+        batch, length = 1, len(q)
+        params = (
+            table,
+            starts,
+            lengths,
+            pad,
+            table.size(1),
+            k.size(1),
+            len(k),
+            *k.stride()[:3],
+            *v.stride()[:3],
+        )
+        k, v = _span(k), _span(v)
+    total = batch * length
+    p = torch.empty((splits, batch, length, h, dv), device=q.device, dtype=torch.float32)
+    s = p.new_empty(p.shape[:-1]) if splits > 1 or need_lse else None
+    if total:
+        name = "fa3_rows_" + _TAG[q.dtype] + ("_wide" if max(d, dv) > 128 else "")
+        launch(
+            "fa3",
+            name,
+            min(limit, (b * m * h * splits + 3) // 4),
+            128,
+            (
+                q,
+                k,
+                v,
+                qv,
+                *descales,
+                p,
+                s,
+                b,
+                m,
+                n,
+                h,
+                g,
+                d,
+                dv,
+                total,
+                splits,
+                int(pack),
+                scale,
+                *opts.mask,
+                *params,
+            ),
+        )
+    if splits == 1:
+        return p[0].to(dtype), s[0].transpose(1, 2).contiguous() if need_lse else None, None, None
+    y, lse = _combine(p, s, dtype, need_lse)
+    return y, lse, p, s
+
+
+class _Dense(torch.autograd.Function):
+    @staticmethod
+    def forward(ctx, q, k, v, qv, descales, scale, opts, plan, want_lse):
+        grad = any(ctx.needs_input_grad[:4])
+        y, lse, _, _ = _rows(q, k, v, qv, descales, scale, opts, plan, want_lse or grad)
+        if grad:
+            ctx.save_for_backward(q, k, v, qv, y, lse)
+            ctx.args = (scale, *opts.mask)
+        if want_lse:
+            ctx.mark_non_differentiable(lse)
+            return y, lse
+        return y
+
+    @staticmethod
+    @once_differentiable
+    def backward(ctx, dy, *_):
+        q, k, v, qv, y, lse = ctx.saved_tensors
+        b, m, h, d = q.shape
+        _, n, g, _ = k.shape
+        dv = v.size(-1)
+        inputs = (q, k, v, qv, y, lse, _contiguous(dy))
+        args = (m, n, h, g, d, dv, *ctx.args)
+        dq = dk = dv_out = dqv = None
+        if ctx.needs_input_grad[0] or ctx.needs_input_grad[3]:
+            dq = torch.empty_like(q)
+            dqv = torch.empty_like(qv) if qv is not None else None
+            if m:
+                launch(
+                    "fa3",
+                    "fa3_grad_query_" + _TAG[q.dtype],
+                    ((m + 3) // 4, h, b),
+                    128,
+                    (*inputs, dq, dqv, *args),
+                )
+        if ctx.needs_input_grad[1] or ctx.needs_input_grad[2]:
+            dk, dv_out = torch.empty_like(k), torch.empty_like(v)
+            if n:
+                launch(
+                    "fa3",
+                    "fa3_grad_kv_" + _TAG[q.dtype],
+                    ((n + 3) // 4, g, b),
+                    128,
+                    (*inputs, dk, dv_out, *args),
+                )
+        return dq, dk, dv_out, dqv, None, None, None, None, None
+
+
+def _standard(q, k, v, qv, opts):
+    return (
+        qv is None
+        and q.dtype != FP8
+        and q.size(-1) in DIMS
+        and k.shape == v.shape
+        and opts.pack is None
+        and not opts.margin
+    )
+
+
+def dense(q, k, v, qv, descales, scale, opts, lse):
+    if any(t.ndim != 4 for t in (q, k, v)) or len(q) != len(k):
+        raise ValueError("Expected BSHD queries and keys with a common batch")
+    b, m, h, _ = q.shape
+    _, n, g, _ = k.shape
+    _grid(b, m, h)
+    _grid(b, n, g)
+    scale = _validate(q, k, v, qv, descales, b, scale)
+    plan = opts.plan(q.device, b, m, n, h, g)
+    if m and n and plan[0] == 1 and _standard(q, k, v, qv, opts):
+        return fa2._dense(
+            q,
+            k,
+            v,
+            scale,
+            opts.causal,
+            lse,
+            window_size=opts.window,
+            attention_chunk=opts.chunk,
+            softcap=opts.cap,
+        )
+    return _Dense.apply(
+        *map(_contiguous, (q, k, v, qv)), tuple(map(_contiguous, descales)), scale, opts, plan, lse
+    )
+
+
+def varlen(q, k, v, cuq, cuk, maxq, maxk, usedq, usedk, qv, descales, scale, opts, lse):
+    if any(t.ndim != 3 for t in (q, k, v)):
+        raise ValueError("Expected THD variable-length Q/K/V")
+    starts, qlens = fa2._segments(cuq, usedq, len(q), maxq, q.device)
+    ends, klens = fa2._segments(cuk, usedk, len(k), maxk, k.device)
+    if len(starts) != len(ends):
+        raise ValueError("Unequal sequence counts")
+    scale = _validate(q, k, v, qv, descales, len(qlens), scale)
+    results, stats = [], []
+    for i, (m, n) in enumerate(zip(qlens, klens, strict=True)):
+        a, c = starts[i], ends[i]
+        pad = starts[i + 1] - a - m
+        scales = tuple(None if x is None else x[i : i + 1] for x in descales)
+        part = dense(
+            q[None, a : a + m],
+            k[None, c : c + n],
+            v[None, c : c + n],
+            None if qv is None else qv[None, a : a + m],
+            scales,
+            scale,
+            opts,
+            lse,
+        )
+        if lse:
+            part, row = part
+            stats.append(F.pad(row[0], (0, pad), value=-torch.inf) if pad else row[0])
+        results.append(F.pad(part[0], (0, 0, 0, 0, 0, pad)) if pad else part[0])
+    out = torch.cat(results)
+    return (out, torch.cat(stats, dim=1)) if lse else out

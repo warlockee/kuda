@@ -19,6 +19,11 @@ DIMS = (32, 64, 80, 96, 128)
 REQUIRED = {
     "attention": {"cache_write", "attn_delta"},
     "bf16": {"bf_linear", "bf_linear_fp32"},
+    "fa3": {
+        *(f"fa3_rows_{t}{w}" for t in ("f16", "b16", "e4m3") for w in ("", "_wide")),
+        *(f"fa3_grad_{op}_{t}" for op in ("query", "kv") for t in ("f16", "b16")),
+        *(f"fa3_combine_{t}" for t in ("f16", "b16", "f32")),
+    },
     "fusion": {"norm_registers", "qkv_44_44", "qkv_5_5", "qkv_5_8"},
     "gguf": {"gguf_42", "gguf_62", "gguf_5", "gguf_52"},
     "hybrid": {"hybrid_conv", "hybrid_delta", "hybrid_norm", "hybrid_rope", "hybrid_attend"},

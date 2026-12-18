@@ -13,14 +13,14 @@ Kepler 可使用[独立 GGUF 推理路径](kepler.zh-CN.md)或 [vLLM CPU 调度�
 | Ampere `sm_80/86/87` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | NVCC 和 kvcc 已离线编译，检查了机器码。尚无 Ampere 实机数值或吞吐结果。`sm_87` 仅覆盖设备代码，未测试 Jetson 主机环境 |
 | Ada `sm_89` | FP16 与原生 BF16 注意力和 KV，FP32 累加 | [RTX 4090](../benchmarks/ADA.md) 已在 vLLM 0.35.0 验证 BF16 与混合量化 GGUF、分块预填充、共享前缀、普通与流式并发聊天。7B 服务性能数据来自 TITAN V。 |
 
-KUDA 提供常用的 FlashAttention 2 和 3 Python 调用，包括稠密、变长、GQA、缓存追加、RoPE 和部分反向传播。用 `from kuda import flash_attn as fa2, flash_attn_3 as fa3` 显式导入。[上游 FlashAttention-3](https://github.com/Dao-AILab/flash-attention#flashattention-3-beta-release) 依赖 Hopper 硬件。这里使用 KUDA 自己的实现。暂未支持 FP8、dropout、ALiBi、QV、确定性选项和上游专用调度元数据。
+KUDA 提供 FlashAttention 2 和 3 Python 调用。用 `from kuda import flash_attn as fa2, flash_attn_3 as fa3` 显式导入。[FA3 指南](fa3.zh-CN.md)介绍六个公开入口、QV、FP8 存储、确定性反向和 KUDA 专用调度信息。这里不支持 dropout 和 ALiBi。
 
 ## 注意力窗口与缓存
 
 `fa3.flash_attn_func(q, k, v, causal=True, window_size=(127, 0), attention_chunk=512, softcap=30.0)` 让每个查询在当前 512 个 token 的分块内，最多看见含自身在内的 128 个键。窗口与分块、因果掩码取交集。缩放后的分数 `s` 按 `30*tanh(s/30)` 软截断。整行都被遮挡时输出为零，LSE 为负无穷。稠密路径支持一阶梯度。
 
 - FA2 与 FA3 兼容接口均支持 `window_size` 和 `softcap`。FA3 还支持 `attention_chunk`。变长请求可用 `seqused_q`、`seqused_k` 标记各段的实际长度。填充区的输出和梯度为零。
-- 缓存接口用 `cache_leftpad` 指定有效前缀起点，`cache_seqlens` 表示追加前的绝对结束位置。FA3 可用 `cu_seqlens_q` 和 `cu_seqlens_k_new` 分别标记各段查询和追加键的边界。`rotary_seqlens` 可单独指定旋转位置。每个请求最多四个查询时，可手动指定 `num_splits=2..32`。调用者负责更新长度和独占写入页。
+- 缓存接口用 `cache_leftpad` 指定有效前缀起点，`cache_seqlens` 表示追加前的绝对结束位置。FA3 可用 `cu_seqlens_q` 和 `cu_seqlens_k_new` 分别标记各段查询和追加键的边界。`rotary_seqlens` 可单独指定旋转位置。FA2 的 `num_splits=2..32` 要求每个请求最多四个查询。FA3 可显式分为 2 到 256 片，并按需返回归一化后的各个分片。调用者负责更新长度和独占写入页。
 - 在 TITAN V 和 RTX 2080 上，显式注意力接口直接读取 BF16 存储，在寄存器中展开为 FP32 计算，无须复制整份 KV 缓存。vLLM 插件在这两种架构上仍要求 FP16。vLLM 传入的滑动窗口长度包含当前 token，插件还支持 `logits_soft_cap`。
 - [回归测试](../tests/test_local_attention.py)覆盖跨页、已释放的前缀页、变长请求、图重放和超出 FP16 范围的输入。
 

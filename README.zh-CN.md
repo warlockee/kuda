@@ -31,8 +31,9 @@ python benchmarks/pilot.py --recorded --variant 9B --tiled --example challenge -
 | [稠密 Qwen3.5](benchmarks/QWEN35.md) | Gated DeltaNet、部分 RoPE、带门控的全注意力、紧凑 Q5_K、可选前缀快照和计算图回放 | 独立 GGUF 文本解码器，支持 0.8B Q4_0 和 9B Q4_K_M。单序列，输入加输出最多 4096 个 token。 |
 | 本地模型和路由 | 直接读取 GGUF、AWQ GEMM 和 GPTQ INT4，Q4、Q5、Q6、Q8 权重按需解包，FP16 激活，FP32 累加，WMMA 预填充、KV 缓存、CUDA Graph | 稠密 Qwen2、Qwen2.5、Qwen3 和常规 Llama。等长批量 1 到 4，贪心解码。暂不支持 MoE 或缩放 RoPE。 |
 | [vLLM 服务](docs/serving.zh-CN.md) | V1 插件、分页 KV 缓存、连续批处理、混合请求长度、滑动窗口、logit 软截断、解码图和可选的 KUDA 投影 | 单卡因果解码器。TITAN V 实测 vLLM 0.19.1 和 1Cat-vLLM 1.6.1，RTX 4090 实测 vLLM 0.35.0。 |
-| 低显存注意力 | 在线 softmax、分组查询、局部窗口、分块掩码、软截断及一阶反向传播 | 支持 32、64、80、96、128 维。六个 PyTorch 目标均可使用 FP16 和 BF16 存储。提供部分 FlashAttention 2 和 3 的 Python 接口。 |
-| BF16 | Volta 和 Turing 在寄存器中展开 BF16 注意力输入，使用 FP32 计算。Ampere 和 Ada 的普通与分页注意力使用原生 BF16 矩阵指令和 FP32 累加。 | 保持设备能力和自动混合精度策略不变。接口子集不包含 Hopper 专用的 FlashAttention-3 内核和 FP8。 |
+| 低显存注意力 | 在线 softmax、分组查询、局部窗口、分块掩码、软截断及一阶反向传播 | 支持 32、64、80、96、128 维。六个 PyTorch 目标均可使用 FP16 和 BF16 存储。另有 FA2 和 [FA3](docs/fa3.zh-CN.md) 显式接口。 |
+| BF16 | Volta 和 Turing 在寄存器中展开 BF16 注意力输入，使用 FP32 计算。Ampere 和 Ada 的普通与分页注意力使用原生 BF16 矩阵指令和 FP32 累加。 | 保持设备能力和自动混合精度策略不变。FA3 还可用 E4M3FN 存储做推理。 |
+| [FlashAttention 3 调用](docs/fa3.zh-CN.md) | QV 打分、不同的键值头宽、E4M3FN 缩放、分片合并和缓存调度信息校验 | 六个 Python 入口使用 KUDA 内核。缓存和 FP8 仅用于推理。 |
 | 语音和图像 | Whisper 多语种识别、MMS-TTS 英语合成和 ViT 分类 | 每段 ASR 最长 30 秒，无时间戳。合成示例为单说话人。变长输入可能触发重新捕获。 |
 
 ## 安装与验证

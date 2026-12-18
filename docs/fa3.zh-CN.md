@@ -1,0 +1,54 @@
+# 在 KUDA 中调用 FlashAttention 3 接口
+
+[English](fa3.md) · [推理服务](serving.zh-CN.md)
+
+使用 `from kuda import flash_attn_3 as fa`。六个公开函数的参数顺序和默认值对齐[这一版上游接口](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py)。CUDA 内核和缓存调度信息由 KUDA 实现，沿用 PyTorch 当前流。导入不会修改设备能力、全局分发或其他包。[Hopper 的 FA3 设计](https://tridao.me/blog/2024/flash3/)使用 TMA、WGMMA 等指令，旧卡没有这些硬件。KUDA 不提供上游二进制 ABI。
+
+先激活 KUDA 环境。PyTorch 必须包含目标显卡架构。运行前一次性编译，推理过程中不会触发编译或下载。
+
+```sh
+python -m kuda.build --arch native --only attention fa3
+python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_attention.py
+```
+
+## 接口与边界
+
+| 入口 | 用法 |
+| --- | --- |
+| `flash_attn_func` | 张量按 BSHD 排列。FP16 和 BF16 支持一阶梯度，包括 QV。`return_attn_probs=True` 返回输出与 BHS 排列的 FP32 对数归一化常数（LSE）。 |
+| `flash_attn_qkvpacked_func` | 使用 B×S×3×H×D，或按头拼接后指定 `num_heads_q`。K、V 头数相同。 |
+| `flash_attn_varlen_func` | THD 加同设备 int32 累计偏移。`seqused_q/k` 可排除各段尾部填充。填充区的输出和梯度为零。LSE 为 H×T。 |
+| `flash_attn_with_kvcache` | 稠密或分页推理，支持变长请求、追加、旋转位置编码、左填充及只读共享前缀。调用者更新长度。写入页必须独占。 |
+| `flash_attn_combine` | 仅推理。FP32 归一化分片为 分片数×B×S×H×Dv，LSE 为 分片数×B×S×H。默认输出 FP32，可用 `out_dtype` 指定 FP16 或 BF16。返回的 LSE 为 B×S×H。 |
+| `get_scheduler_metadata` | 返回 KUDA 专用的设备端 int32 调度信息。设备、长度、填充、形状、掩码或调度设置变化后要重新生成。混用外部调度信息会在写缓存前报错。 |
+
+- Q 和 K 的头宽相同，范围为 8 到 256。V 的头宽为 8 到 512。两种宽度均须为 8 的倍数。查询头数须为 KV 头数的整数倍。右下对齐的因果掩码、窗口和分块取交集。完全遮挡的行输出零，LSE 为负无穷。
+- 设置 `qv` 后，分数为 `q @ k.T + qv @ v.T`，默认缩放为 `1 / sqrt(D + Dv)`，随后可做软截断。反向计算会累加 V 的两条梯度路径。每行使用固定归约顺序。
+- FP8 推理使用 `torch.float8_e4m3fn` 存储 Q、K、V。可分别传入形状为 `[批量, KV 头数]` 的 FP32 参数 `q_descale`、`k_descale`、`v_descale`。组内查询头共享缩放系数，结果为 BF16。无需硬件 FP8 指令。QV 路径使用 FP16 或 BF16。
+- `num_splits=0` 自动调度，`1` 不分片，`2..256` 显式分片。每个分片需要与查询行数和 V 头宽乘积成正比的 FP32 工作区。`pack_gqa` 控制通用核的行顺序。`sm_margin` 限制并发网格规模，不独占物理 SM。
+- 稠密路径支持预热后的 CUDA Graph 重放。变长和带检查的缓存接口会在主机端读取偏移。需要调度器管理的图捕获时可用[分页注意力](serving.zh-CN.md)。vLLM 插件有独立的接口和精度限制。这里不支持 dropout、ALiBi 或高阶梯度。
+
+## 重新合并缓存分片
+
+```python
+import torch
+from kuda import flash_attn_3 as fa
+
+q = torch.randn(2, 3, 4, 64, device="cuda", dtype=torch.float16)
+k = torch.randn(2, 256, 2, 64, device="cuda", dtype=q.dtype)
+v = torch.randn(2, 256, 2, 256, device="cuda", dtype=q.dtype)
+qv = torch.randn(2, 3, 4, 256, device="cuda", dtype=q.dtype)
+lengths = torch.tensor([127, 239], device="cuda", dtype=torch.int32)
+opts = {"cache_seqlens": lengths, "num_splits": 3, "causal": True}
+plan = fa.get_scheduler_metadata(2, 3, 256, 4, 2, 64, qkv_dtype=q.dtype, headdim_v=256, **opts)
+y, lse, parts, stats = fa.flash_attn_with_kvcache(
+    q, k, v, qv=qv, scheduler_metadata=plan, return_softmax_lse=True, **opts
+)
+out, logz = fa.flash_attn_combine(parts.transpose(2, 3), stats.transpose(2, 3), out_dtype=q.dtype)
+torch.testing.assert_close(y, out, rtol=0, atol=0)
+torch.testing.assert_close(lse, logz.transpose(1, 2), rtol=0, atol=0)
+```
+
+没有分片时后两项为 `None`。打包请求返回的分片形状为 `[分片数,H,T,Dv]` 和 `[分片数,H,T]`，先在头数之前插入大小为 1 的批量维度，再用上例的两次转置。不同实现可能使用不同的分片边界，比较时使用合并后的输出和 LSE。
+
+[测试](../tests/test_fa3.py)使用独立的 CPU FP64 计算作参考，覆盖 E4M3FN 的有限编码、重复反向、图重放和写入失败后的缓存内容。离线编译成功只说明对应架构可以生成内核。

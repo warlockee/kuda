@@ -274,7 +274,9 @@ def test_seqused(device, dtype, causal):
 
 
 @pytest.mark.parametrize("device,dtype", DTYPES)
-@pytest.mark.parametrize("lens,splits", [([1, 3, 0], 7), ([67, 2, 0], 1), ([3, 4, 1], 1)])
+@pytest.mark.parametrize(
+    "lens,splits", [([1, 3, 0], 7), ([67, 2, 0], 1), ([3, 4, 1], 1), ([17, 6, 0], 33)]
+)
 @pytest.mark.parametrize("causal", [True, False])
 def test_packed_cache(device, dtype, lens, splits, causal):
     """Three requests with distinct query/new-key lengths and physical offsets."""
@@ -310,19 +312,26 @@ def test_packed_cache(device, dtype, lens, splits, causal):
     }
     invalid = [
         {"cache_leftpad": vec([96, 30, 21])},
-        {"num_splits": 33},
+        {"num_splits": 257},
         {"cu_seqlens_k_new": vec([0, 1, 3])},
         {"max_seqlen_q": max(lens) - 1},
         {"rotary_seqlens": vec([7, 9, 0])},
     ]
-    if max(lens) > 4:
-        invalid.append({"num_splits": 3})
     for bad in invalid:
         with pytest.raises(ValueError):
             fa3.flash_attn_with_kvcache(q, kc, vc, k, v, **(opts | bad))
         assert torch.equal(kc, before[0]) and torch.equal(vc, before[1])
     y, lse, a, b = fa3.flash_attn_with_kvcache(q, kc, vc, k, v, **opts)
-    assert a is b is None
+    if splits == 1:
+        assert a is b is None
+    else:
+        assert a.shape == (splits, 4, len(q), 80)
+        assert b.shape == (splits, 4, len(q))
+        merged, logsum = fa3.flash_attn_combine(
+            a.transpose(1, 2)[:, None], b.transpose(1, 2)[:, None], out_dtype=dtype
+        )
+        assert torch.equal(merged[0], y)
+        assert torch.equal(logsum[0].T, lse)
     assert y.shape == q.shape and lse.shape == (q.size(1), q.size(0))
     for i, (m, n) in enumerate(zip(lens, adds, strict=True)):
         qa = sum(lens[:i])
