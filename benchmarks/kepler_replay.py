@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 import argparse
-import ctypes as C
 import json
 import os
 import subprocess
@@ -53,15 +52,6 @@ class ReplayDevice(Device):
             "Stale replay image",
         )
         return image
-
-    def identify(self):
-        dev = C.c_int()
-        self._call("cuCtxGetDevice", C.byref(dev))
-        buf = C.create_string_buffer(256)
-        self._call("cuDeviceGetName", buf, len(buf), dev)
-        driver = C.c_int()
-        self._call("cuDriverGetVersion", C.byref(driver))
-        return {"gpu": buf.value.decode(), "cuda_driver_api": driver.value}
 
 
 def prepare(toolkit, compute, sm, folder):

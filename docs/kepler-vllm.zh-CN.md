@@ -48,3 +48,44 @@ curl -fsS http://127.0.0.1:8000/v1/completions \
 ## 验证范围
 
 [测试](../tests/test_kepler_vllm.py)先对照 NumPy 检查不同位置的输出投影。可选集成测试启动真正的 vLLM CPU 引擎，用混合格式 Qwen3 小型测试模型和 CUDA 内核的标量版本执行四条排队请求。第四条重复第一条，测试检查输出 token 及提示词、生成词的对数概率。当前没有 Kepler 真机性能数据。
+
+## HTTP 验证
+
+在 TITAN V 上，vLLM 返回的 420 个 token 与同一套内核直接解码的结果全部一致。每个 GGUF 独立启动一次服务，使用私有 Unix 套接字。先在同一批请求中依次处理 128、27、128 个 token，检查请求之间缓存是否重置。再检查聊天模板和重复短输入的流式回复。每次贪心生成 12 个 token，忽略 EOS。工作进程在首次完成 `kp_attention` 后记录显卡和执行映像哈希。独立进程按服务实际收到的 token 直接解码。
+
+| GGUF | 匹配 token 数 | 聊天输入长度 | 流式数据块数 |
+| --- | ---: | ---: | ---: |
+| [Qwen2.5-0.5B-Instruct-F16](../benchmarks/results/targets/kepler-vllm/Qwen2.5-0.5B-Instruct-F16.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q4_K_M](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q4_K_M.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q6_K](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q6_K.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q8_0](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q8_0.json) | 60/60 | 38 | 12 |
+| [Qwen3-8B-Q4_K_M](../benchmarks/results/targets/kepler-vllm/Qwen3-8B-Q4_K_M.json) | 60/60 | 17 | 12 |
+| [Qwen3-8B-Q6_K](../benchmarks/results/targets/kepler-vllm/Qwen3-8B-Q6_K.json) | 60/60 | 17 | 12 |
+| [TinyLlama-1.1B-Chat-v1.0-Q4_K_M](../benchmarks/results/targets/kepler-vllm/TinyLlama-1.1B-Chat-v1.0-Q4_K_M.json) | 60/60 | 24 | 12 |
+
+本项验证服务链路。两个入口共用 KUDA 内核，跨实现的结果请看 [llama.cpp 固定前缀对照](kepler.zh-CN.md)。测试用 CUDA 10.2 生成 `compute_30` PTX，重新汇编成 `sm_70`。过程可能为降温暂停，不能用来推算 Kepler 的速度或证明 Kepler 驱动兼容性。
+
+在源码仓库运行以下命令即可离线检查七组记录，无需安装 vLLM、加载模型或使用显卡。
+
+```bash
+python benchmarks/kepler_vllm.py
+```
+
+### Kepler 真机
+
+先按[离线编译指南](kepler.zh-CN.md)准备与真机匹配的 cubin，并在上面的 CPU 版 vLLM 环境中运行。使用[清单](../benchmarks/results/titan-v/manifest.json)中的完整文件名和原始权重。`./hf` 中的 `config.json`、`tokenizer.json` 和 `tokenizer_config.json` 必须与表中对应的哈希一致。第一条 Python 命令要求有可用的 Kepler GPU，使用原生加载器且不允许覆盖已有记录。第二条只检查文件内部一致性，不能鉴定记录来源。
+
+```bash
+MODEL=./Qwen2.5-0.5B-Instruct-F16.gguf
+python benchmarks/kepler_native.py native.json --device 0 --model "$MODEL" --config ./hf
+python benchmarks/kepler_native.py native.json
+```
+
+### 在 TITAN V 上复现
+
+`TK` 指向 CUDA 10.2 根目录。沿用上例中的 `MODEL` 和 `./hf`。按机器情况设置可见设备和 `nvidia-smi` 的物理索引。仅此测试会临时注册回放插件。校验针对表中的工具链、执行映像和驱动 API 版本。发布的 KUDA 加载器没有回放选项。
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_vllm.py --model "$MODEL" --config ./hf \
+  --toolkit "$TK" --directory ./local-replay --smi-index 0
+```

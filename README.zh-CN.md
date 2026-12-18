@@ -6,7 +6,7 @@
 
 **0.3.0 开发快照。** 已在 WSL2 的 Ubuntu 24.04 上实测 TITAN V（sm_70）和 RTX 2080（sm_75）。Ampere 的 sm_80、sm_86、sm_87 均通过 NVCC 和 kvcc 交叉编译与[指令检查](benchmarks/results/targets)。Ampere 的数值正确性、性能及 Jetson 主机环境仍待真机验证。源码包不含权重或 GPU 二进制。
 
-**Kepler 请看[独立推理指南](docs/kepler.zh-CN.md)。** 可以独立推理，也可使用 [vLLM CPU 引擎](docs/kepler-vllm.zh-CN.md)调度，显卡缓存由 KUDA 管理。已检查 sm_30、sm_32、sm_35、sm_37 的六份原生二进制，标量实现通过 NumPy 对照。同一批 PTX 在两张较新的卡上重新汇编后通过 [180 次 GPU 检查](benchmarks/results/targets/kepler-replay.json)。尚无 Kepler 真机验证。下文的 CUDA 12.9 安装与功能说明适用于 Volta、Turing 和 Ampere。
+**Kepler 请看[独立推理指南](docs/kepler.zh-CN.md)。** 可以独立推理，也可使用 [vLLM CPU 引擎](docs/kepler-vllm.zh-CN.md)调度，显卡缓存由 KUDA 管理。已检查 sm_30、sm_32、sm_35、sm_37 的六份原生二进制，标量实现通过 NumPy 对照。同一批 PTX 在两张较新的卡上重新汇编后通过 [180 次 GPU 检查](benchmarks/results/targets/kepler-replay.json)。TITAN V 上的 [HTTP 回放](docs/kepler-vllm.zh-CN.md#http-验证)与直接解码的 420 个 token 全部一致。尚无 Kepler 真机验证。下文的 CUDA 12.9 安装与功能说明适用于 Volta、Turing 和 Ampere。
 
 ## 能力和限制
 

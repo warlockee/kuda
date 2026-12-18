@@ -48,3 +48,44 @@ For in-process applications, set both `KUDA_KEPLER_VLLM=1` and `TRITON_DEFAULT_B
 ## What has been tested
 
 The [test suite](../tests/test_kepler_vllm.py) compares selected hidden rows against the NumPy decoder. Its optional integration test starts the real CPU engine with a small mixed-format Qwen3 fixture and executes the scalar versions of the CUDA kernels. It checks four queued prompts, the repeated first prompt and prompt/output log probabilities. There is no timing claim for Kepler.
+
+## HTTP checks
+
+On TITAN V, vLLM returned the same 420 tokens as direct decoding with the same kernels. Each GGUF ran in a fresh server behind a private Unix socket. A batch of 128, 27 and 128 input tokens exercised state reset. A chat request exercised the template. A streamed request repeated the shorter input. Each case used 12 greedy tokens with EOS ignored. The worker recorded the GPU and image digest after the first `kp_attention` completed. A separate process decoded the actual input IDs received by the server.
+
+| GGUF | Matched tokens | Chat prompt tokens | Streaming chunks |
+| --- | ---: | ---: | ---: |
+| [Qwen2.5-0.5B-Instruct-F16](../benchmarks/results/targets/kepler-vllm/Qwen2.5-0.5B-Instruct-F16.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q4_K_M](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q4_K_M.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q6_K](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q6_K.json) | 60/60 | 38 | 12 |
+| [Qwen2.5-7B-Instruct-Q8_0](../benchmarks/results/targets/kepler-vllm/Qwen2.5-7B-Instruct-Q8_0.json) | 60/60 | 38 | 12 |
+| [Qwen3-8B-Q4_K_M](../benchmarks/results/targets/kepler-vllm/Qwen3-8B-Q4_K_M.json) | 60/60 | 17 | 12 |
+| [Qwen3-8B-Q6_K](../benchmarks/results/targets/kepler-vllm/Qwen3-8B-Q6_K.json) | 60/60 | 17 | 12 |
+| [TinyLlama-1.1B-Chat-v1.0-Q4_K_M](../benchmarks/results/targets/kepler-vllm/TinyLlama-1.1B-Chat-v1.0-Q4_K_M.json) | 60/60 | 24 | 12 |
+
+This checks serving integration. See the [fixed-prefix comparison with llama.cpp](kepler.md) for an independent implementation. CUDA 10.2 produced `compute_30` PTX that we reassembled for `sm_70`. Runs can pause for cooling. They give no Kepler timing or driver compatibility evidence.
+
+Verify the seven records offline in a source checkout. This command requires no vLLM installation, weights or GPU.
+
+```bash
+python benchmarks/kepler_vllm.py
+```
+
+### On a Kepler machine
+
+First [build the exact cubin](kepler.md) for the device. Use the CPU vLLM environment above, the original weights and the exact [manifest filename](../benchmarks/results/titan-v/manifest.json). The hashes of `config.json`, `tokenizer.json` and `tokenizer_config.json` in `./hf` must match the linked record. The first Python command uses the native loader, requires a Kepler GPU and refuses to overwrite an existing record. The second checks the file for consistency. An offline check cannot authenticate its origin.
+
+```bash
+MODEL=./Qwen2.5-0.5B-Instruct-F16.gguf
+python benchmarks/kepler_native.py native.json --device 0 --model "$MODEL" --config ./hf
+python benchmarks/kepler_native.py native.json
+```
+
+### Reproduce on TITAN V
+
+Set `TK` to the CUDA 10.2 toolkit root. Use the same `MODEL` and `./hf` as above. Adjust the visible device and the physical `nvidia-smi` index to match. Only this benchmark registers the temporary replay plugin. The verifier expects the recorded toolchain, executable image and driver API version. The installed KUDA loader has no replay switch.
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python benchmarks/kepler_vllm.py --model "$MODEL" --config ./hf \
+  --toolkit "$TK" --directory ./local-replay --smi-index 0
+```

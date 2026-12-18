@@ -105,6 +105,17 @@ class Device:
         self._check()
         self._call("cuCtxSynchronize")
 
+    def identify(self):
+        """Return the active GPU name and CUDA driver API version."""
+        self._check()
+        dev = C.c_int()
+        self._call("cuCtxGetDevice", C.byref(dev))
+        buf = C.create_string_buffer(256)
+        self._call("cuDeviceGetName", buf, len(buf), dev)
+        driver = C.c_int()
+        self._call("cuDriverGetVersion", C.byref(driver))
+        return {"gpu": buf.value.decode(), "cuda_driver_api": driver.value}
+
     def free_memory(self):
         self._check()
         free, total = C.c_size_t(), C.c_size_t()
