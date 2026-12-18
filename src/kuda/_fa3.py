@@ -9,7 +9,7 @@ from torch.nn import functional as F
 
 from . import flash_attn as fa2
 from ._arch import SUPPORTED
-from ._driver import capability, launch
+from ._driver import capability, launch, launch_fa3_cache
 from .attention import DIMS, _score_rule
 from .paged import _span
 
@@ -136,6 +136,14 @@ class Options:
             splits = min(16, (n + 127) // 128)
         return splits, (h != g if self.pack is None else self.pack), limit
 
+    def cache_plan(self, device, b, m, n, h, g, d, dv):
+        splits, pack, limit = self.plan(device, b, m, n, h, g)
+        if not self.splits and not self.margin and 0 < m <= 4 and d == dv and d in (64, 128):
+            # Give short contexts enough CTAs without scaling the FP32 scratch
+            # with the entire allocation. At most 16 partitions per query.
+            splits = min(16, max(1, (n + 31) // 32), max(1, 512 // (b * m * h)))
+        return splits, pack, limit
+
 
 def options(causal, window, chunk, cap, splits, pack, deterministic, margin):
     _score_rule(window, chunk, cap, causal)
@@ -180,7 +188,29 @@ def _validate(q, k, v, qv, descales, b, scale):
     return scale
 
 
-def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None):
+def _cache_group(q, k, v, qv, b, m, plan):
+    splits, pack, limit = plan
+    h, g, d = q.size(-2), k.size(-2), q.size(-1)
+    jobs = b * m * h * splits
+    if qv is not None or m > 4 or d not in (64, 128) or d != v.size(-1) or jobs > limit:
+        return 0
+    if q.dtype == FP8:
+        # Each lane reads D/32 bytes. Preserve arbitrary valid cache strides
+        # and storage offsets by keeping misaligned inputs on the scalar path.
+        unit = d // 32
+        if any(t.data_ptr() % unit for t in (q, k, v)) or any(
+            s % unit for t in (k, v) for s in t.stride()[:3]
+        ):
+            return 0
+    ratio = h // g
+    if pack and jobs >= 256 and ratio % 4 == 0:
+        return 4
+    if pack and jobs >= 64 and ratio % 2 == 0:
+        return 2
+    return 1
+
+
+def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, group=0):
     h, d, g, dv = q.size(-2), q.size(-1), k.size(-2), v.size(-1)
     splits, pack, limit = plan
     dtype = torch.bfloat16 if q.dtype == FP8 else q.dtype
@@ -190,24 +220,55 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None):
         batch, length = b, m
     else:
         table, starts, lengths, pad, m = cache
-        b, n = len(table), 0
+        if table is None:
+            if not group:
+                raise ValueError("Implicit dense pages require a grouped cache kernel")
+            b, width, size = len(q) // m, 1, k.size(1)
+            if type(lengths) is int:
+                size, lengths = lengths, None
+        else:
+            b, width, size = len(table), table.size(1), k.size(1)
+        n = 0
         batch, length = 1, len(q)
         params = (
             table,
             starts,
             lengths,
             pad,
-            table.size(1),
-            k.size(1),
+            width,
+            size,
             len(k),
             *k.stride()[:3],
             *v.stride()[:3],
         )
-        k, v = _span(k), _span(v)
+        if not group or splits == 1:
+            k, v = _span(k), _span(v)
     total = batch * length
     p = torch.empty((splits, batch, length, h, dv), device=q.device, dtype=torch.float32)
     s = p.new_empty(p.shape[:-1]) if splits > 1 or need_lse else None
-    if total:
+    if total and group and splits > 1:
+        # Each split keeps an FP32 numerator and LSE. The bridge reuses
+        # the same checked strides and launches the normal merge in order.
+        y = q.new_empty((1, total, h, dv), dtype=dtype)
+        lse = p.new_empty((1, h, total)) if need_lse else None
+        launch_fa3_cache(
+            f"fa3_cache_{_TAG[q.dtype]}_{d}_{group}",
+            _TAG[dtype],
+            (q, k, v, *descales, p, s, *params[:4], y, lse),
+            (b, m, h, g, total, splits, d, group, *opts.mask[:3], *params[4:]),
+            scale,
+            opts.cap,
+        )
+        return y, lse, p, s
+    if total and group:
+        launch(
+            "fa3",
+            f"fa3_cache_{_TAG[q.dtype]}_{d}_{group}",
+            b * m * h * splits // group,
+            256,
+            (q, k, v, *descales, p, s, b, m, h, g, total, splits, scale, *opts.mask, *params),
+        )
+    elif total:
         name = "fa3_rows_" + _TAG[q.dtype] + ("_wide" if max(d, dv) > 128 else "")
         launch(
             "fa3",

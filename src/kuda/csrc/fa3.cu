@@ -746,3 +746,147 @@ ENTRY void fa3_qv_##V(const H* q,const H* k,const H* v,const H* qv, \
 }
 FA3_QV(256)
 FA3_QV(512)
+
+// Short cached queries. A CTA handles one partition for R neighboring
+// query heads of the same KV group. Each warp reads every eighth token,
+// converts K/V once for all R queries and keeps unnormalized FP32 sums.
+// Merge the eight stripes locally before reducing across partitions.
+namespace {
+template<int C,class T>
+KD void unpack_cache(const T* ptr,float (&values)[C]) {
+    if constexpr(sizeof(T)>1) {
+        #pragma unroll
+        for(int j=0;j<C;j++)values[j]=real(ptr[j]);
+    } else {
+        // Two or four aligned E4M3FN bytes per lane.
+        unsigned bits=C==2 ? *reinterpret_cast<const unsigned short*>(ptr)
+                           : *reinterpret_cast<const unsigned*>(ptr);
+        #pragma unroll
+        for(int j=0;j<C;j+=2) {
+            unsigned pair=Vector<Byte>::pair(bits>>(8*j));
+            values[j]=__half2float(__ushort_as_half(pair));
+            values[j+1]=__half2float(__ushort_as_half(pair>>16));
+        }
+    }
+}
+
+template<int D,int R,int W,class T>
+KD void cache_step(const T* q,const T* k,const T* v,
+             const float* qs,const float* ks,const float* vs,
+             float* out,float* lse,int b,int m,int h,int g,int total,int splits,
+             float scale,Mask mask,Cache pages,float (&state)[W][R][D+4]) {
+    constexpr int C=D/32;
+    const int lane=threadIdx.x%32,warp=threadIdx.x/32;
+    const int head=(blockIdx.x%(h/R))*R,group=head/(h/g);
+    const int job=blockIdx.x/(h/R),i=job%m,batch=job/m%b,split=job/m/b;
+    const int pad=pages.leftpad ? pages.leftpad[batch] : 0;
+    // A dense read without indirection needs no identity table, offsets
+    // or per-request lengths when every row has the same active prefix.
+    const int first=pages.starts ? pages.starts[batch] : batch*m;
+    const int nq=pages.starts ? pages.starts[batch+1]-first : m;
+    const int nk=(pages.lengths ? pages.lengths[batch] : pages.size)-pad;
+    if(i>=nq || first<0 || I64(first)+nq>total || nk<0 || pad<0 ||
+       I64(pad)+nk>I64(pages.width)*pages.size)return;
+    const Size row=Size(first+i)*h+head;
+    const Size target=Size(split)*total*h+row;
+    int lo,hi;
+    mask.range(i,nq,nk,lo,hi);
+    int extent=max(0,hi-lo);
+    hi=lo+int(I64(extent)*(split+1)/splits);
+    lo+=int(I64(extent)*split/splits);
+    Size index=Size(batch)*g+group;
+    float multiplier=scale,value_factor=1.f;
+    if constexpr(sizeof(T)==1) {
+        multiplier*=(qs ? qs[index] : 1.f);
+        multiplier*=(ks ? ks[index] : 1.f);
+        value_factor=vs ? vs[index] : 1.f;
+    }
+    float query[R][C],sum[R][C]={},peak[R],den[R]={};
+    #pragma unroll
+    for(int r=0;r<R;r++) {
+        unpack_cache(q+(row+r)*D+lane*C,query[r]);
+        peak[r]=-CUDART_INF_F;
+    }
+    // NVCC overlaps the loads of adjacent stripes with this hint. Clang
+    // chooses its own loop form for the page bounds check.
+#if defined(__NVCC__)
+    #pragma unroll 2
+#endif
+    for(unsigned t=unsigned(lo)+warp;t<unsigned(hi);t+=W) {
+        const int slot=int(t)+pad;
+        const int page=pages.width==1 ? 0 : slot/pages.size;
+        const int block=pages.table ? pages.table[Size(batch)*pages.width+page] : batch;
+        if(unsigned(block)>=unsigned(pages.blocks))continue;
+        const int token=slot-page*pages.size;
+        const Size ki=Size(block)*pages.kb+Size(token)*pages.kt+Size(group)*pages.kh;
+        const Size vi=Size(block)*pages.vb+Size(token)*pages.vt+Size(group)*pages.vh;
+        float key[C],val[C];
+        unpack_cache(k+ki+lane*C,key);
+        unpack_cache(v+vi+lane*C,val);
+        #pragma unroll
+        for(int r=0;r<R;r++) {
+            float dot=0.f;
+            #pragma unroll
+            for(int x=0;x<C;x++)dot=fmaf(query[r][x],key[x],dot);
+            float score=mask.score(warp_add(dot)*multiplier);
+            float next=fmaxf(peak[r],score);
+            float old=__expf(peak[r]-next),weight=__expf(score-next);
+            #pragma unroll
+            for(int x=0;x<C;x++)sum[r][x]=fmaf(val[x],weight,old*sum[r][x]);
+            den[r]=fmaf(den[r],old,weight);
+            peak[r]=next;
+        }
+    }
+    #pragma unroll
+    for(int r=0;r<R;r++) {
+        float* dst=&state[warp][r][lane*C];
+        if constexpr(C==4) {
+            *reinterpret_cast<float4*>(dst)=make_float4(sum[r][0],sum[r][1],sum[r][2],sum[r][3]);
+        } else {
+            *reinterpret_cast<float2*>(dst)=make_float2(sum[r][0],sum[r][1]);
+        }
+        if(!lane) {
+            state[warp][r][D]=peak[r];
+            state[warp][r][D+1]=den[r];
+        }
+    }
+    __syncthreads();
+    for(int dest=threadIdx.x;dest<D*R;dest+=W*32) {
+        int r=dest/D,x=dest%D;
+        float p=-CUDART_INF_F,s=0.f,acc=0.f;
+        #pragma unroll
+        for(int w=0;w<W;w++)p=fmaxf(p,state[w][r][D]);
+        float pivot=p==-CUDART_INF_F ? 0.f : p;
+        #pragma unroll
+        for(int w=0;w<W;w++) {
+            float alpha=__expf(state[w][r][D]-pivot);
+            acc=fmaf(alpha,state[w][r][x],acc);
+            s=fmaf(alpha,state[w][r][D+1],s);
+        }
+        out[(target+r)*D+x]=s>0.f ? acc*(value_factor/s) : 0.f;
+        if(lse && !x)lse[target+r]=s>0.f ? p+logf(s) : -CUDART_INF_F;
+    }
+}
+}
+
+#define FA3_CACHE(TAG,T,D,R) \
+ENTRY void fa3_cache_##TAG##_##D##_##R(const T* q,const T* k,const T* v, \
+                         const float* qs,const float* ks,const float* vs,float* out,float* lse, \
+                         int b,int m,int h,int g,int total,int splits,float scale,MASK_ARGS, \
+                         const int* table,const int* starts,const int* lengths,const int* pad, \
+                         int width,int size,int blocks,int kb,int kt,int kh,int vb,int vt,int vh) { \
+    __shared__ __align__(16) float state[8][R][D+4]; \
+    cache_step<D,R,8>(q,k,v,qs,ks,vs,out,lse,b,m,h,g,total,splits,scale,MASK, \
+                      Cache{table,starts,lengths,pad,width,size,blocks,kb,kt,kh,vb,vt,vh},state); \
+}
+
+#define CACHE_GROUPS(TAG,T,D) \
+FA3_CACHE(TAG,T,D,1) \
+FA3_CACHE(TAG,T,D,2) \
+FA3_CACHE(TAG,T,D,4)
+CACHE_GROUPS(f16,H,64)
+CACHE_GROUPS(f16,H,128)
+CACHE_GROUPS(b16,BF,64)
+CACHE_GROUPS(b16,BF,128)
+CACHE_GROUPS(e4m3,Byte,64)
+CACHE_GROUPS(e4m3,Byte,128)

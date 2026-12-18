@@ -37,6 +37,7 @@ def main():
     )
     parser.add_argument("--no-graph", action="store_true")
     parser.add_argument("--unfused", action="store_true")
+    parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
     parser.add_argument(
         "--raw", action="store_true", help="Use a plain prompt without Qwen's chat template"
     )
@@ -57,7 +58,10 @@ def main():
         split = (int(args.split[0]), args.split[1]) if args.split else None
         model = Decoder.load(args.model, device=args.device, bits=args.bits, split=split)
         ctx = model.session(
-            capacity=len(ids) + args.max_new_tokens, graph=not args.no_graph, fused=not args.unfused
+            capacity=len(ids) + args.max_new_tokens,
+            graph=not args.no_graph,
+            fused=not args.unfused,
+            fa3=args.fa3,
         )
         out = ctx.generate(torch.tensor([ids], device=args.device), args.max_new_tokens, stop=stop)
         print(tok.decode(out[0].tolist(), skip_special_tokens=True))

@@ -35,9 +35,12 @@ if __name__ == "__main__":
         action="store_true",
         help="Qwen3.5-9B only. Use additional memory for 32/48/64-token graphs.",
     )
+    parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for Qwen2/3 prefill")
     args = parser.parse_intermixed_args()
     if args.tiled and not args.qwen35:
         parser.error("--tiled requires --qwen35")
+    if args.fa3 and args.qwen35:
+        parser.error("Qwen3.5 uses a separate hybrid attention backend")
     tokenizer = Tokenizer.from_file(str(args.tokenizer))
     if args.qwen35:
         from kuda.qwen35 import Qwen35
@@ -49,7 +52,7 @@ if __name__ == "__main__":
             tiled=args.tiled,
         )
     else:
-        session = Decoder.load(args.model, device=args.device).session(512)
+        session = Decoder.load(args.model, device=args.device).session(512, fa3=args.fa3)
     for request in args.requests:
         if args.qwen35:
             label, scores = router(request)

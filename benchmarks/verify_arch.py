@@ -31,6 +31,12 @@ REQUIRED = {
     "attention": {"cache_write", "attn_delta"},
     "bf16": {"bf_linear", "bf_linear_fp32"},
     "fa3": {
+        *(
+            f"fa3_cache_{t}_{d}_{r}"
+            for t in ("f16", "b16", "e4m3")
+            for d in (64, 128)
+            for r in (1, 2, 4)
+        ),
         *FA3_TILES,
         *(f"fa3_rows_{t}{w}" for t in ("f16", "b16", "e4m3") for w in ("", "_wide")),
         *(f"fa3_grad_{op}_{t}" for op in ("query", "kv") for t in ("f16", "b16")),

@@ -38,13 +38,50 @@ SHAPES = (
     ("qv", "float16", 1024, 8, 2, 64, 256),
     ("qv", "float16", 1024, 8, 2, 64, 512),
     ("cache", "float16", 2048, 32, 8, 128, 128),
+    ("cache-static", "float16", 512, 32, 8, 128, 128),
     ("cache-static", "float16", 2048, 32, 8, 128, 128),
+    ("cache-static", "bfloat16", 2048, 32, 8, 128, 128),
+    ("cache-static", "float8_e4m3fn", 512, 32, 8, 128, 128),
+    ("cache-static", "float8_e4m3fn", 2048, 32, 8, 128, 128),
+    ("cache-verify", "float16", 2048, 32, 8, 128, 128),
+    ("cache-verify", "float8_e4m3fn", 2048, 32, 8, 128, 128),
 )
+
+
+def cache_functions(op, q, k, v, upstream):
+    _, m, h, d = q.shape
+    n, g = k.shape[1:3]
+    lengths = torch.tensor([n], device="cuda", dtype=torch.int32) if op == "cache" else n
+    kwargs = {"cache_seqlens": lengths, "causal": True}
+    opts = _fa3.options(True, (-1, -1), 0, 0.0, 0, None, False, 0)
+    plan = opts.cache_plan(q.device, 1, m, n, h, g, d, d)
+    group = _fa3._cache_group(q, k, v, None, 1, m, plan)
+    kernel = f"fa3_cache_{_fa3._TAG[q.dtype]}_{d}_{group}"
+    funcs = {"kuda": lambda: flash_attn_3.flash_attn_with_kvcache(q, k, v, **kwargs)}
+    if q.dtype == _fa3.FP8:
+        # Original scalar FP8 path and scheduler. Give the control prebuilt
+        # page metadata to isolate the cost of attention and the final merge.
+        prev = opts.plan(q.device, 1, m, n, h, g)
+        table, starts, ends = (
+            torch.tensor(x, device="cuda", dtype=torch.int32) for x in ([[0]], [0, m], [n])
+        )
+        pages = (table, starts, ends, None, m)
+        x = q.view(m, h, d)
+        funcs["rows"] = lambda: _fa3._rows(
+            x, k, v, None, (None,) * 3, d**-0.5, opts, prev, False, pages
+        )[0]
+        half = tuple(t.half() for t in (q, k, v))
+        funcs["fp16"] = lambda: flash_attn_3.flash_attn_with_kvcache(*half, **kwargs)
+    else:
+        funcs["previous"] = lambda: flash_attn._cache_attention(q, k, v, **kwargs)
+        if upstream is not None:
+            funcs["upstream"] = lambda: upstream.flash_attn_with_kvcache(q, k, v, **kwargs)
+    return funcs, kernel
 
 
 def functions(shape, upstream):
     op, tag, n, h, g, d, dv = shape
-    m = 1 if op.startswith("cache") else n
+    m = (4 if op == "cache-verify" else 1) if op.startswith("cache") else n
     dtype = getattr(torch, tag)
     seed = f"kuda-attn-v1/{op.removesuffix('-static')}/{n}/{h}/{g}/{d}/{dv}"
     args = [(1, m, h, d), (1, n, g, d), (1, n, g, dv)]
@@ -57,15 +94,8 @@ def functions(shape, upstream):
     qv = x[3] if op == "qv" else None
     causal = op != "full"
     if op.startswith("cache"):
-        lengths = n if op == "cache-static" else torch.tensor([n], device="cuda", dtype=torch.int32)
-
-        def decode(api):
-            return api.flash_attn_with_kvcache(q, k, v, cache_seqlens=lengths, causal=True)
-
-        funcs = {"kuda": lambda: decode(flash_attn_3)}
-        if upstream is not None:
-            funcs["upstream"] = lambda: decode(upstream)
-        return funcs, digest, sum(t.nbytes for t in x), "paged-auto", "kuda"
+        funcs, kernel = cache_functions(op, q, k, v, upstream)
+        return funcs, digest, sum(t.nbytes for t in x), kernel, "kuda"
 
     funcs = {"kuda": lambda: flash_attn_3.flash_attn_func(q, k, v, qv=qv, causal=causal)}
     opts = _fa3.options(causal, (-1, -1), 0, 0.0, 1, None, False, 0)

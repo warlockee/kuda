@@ -72,6 +72,21 @@ def test_verification_matches_progressive_steps(device, bits):
 
 
 @pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("graph", [False, True])
+def test_fa3_session(device, graph):
+    model = tiny(device)
+    a = model.session(96, batch=2, graph=graph, prefill_graph=graph)
+    b = model.session(96, batch=2, graph=graph, prefill_graph=graph, fa3=True)
+    for _ in range(2):
+        prompt = torch.randint(0, 256, (2, 69), device=device)
+        block = torch.randint(0, 256, (2, 3), device=device)
+        torch.testing.assert_close(a.prefill(prompt), b.prefill(prompt), atol=0.004, rtol=0.007)
+        torch.testing.assert_close(a.extend(block), b.extend(block), atol=0.004, rtol=0.007)
+        torch.testing.assert_close(a.step(block[:, 0]), b.step(block[:, 0]), atol=0.004, rtol=0.007)
+    assert b.prefill_graph.captures == int(graph)
+
+
+@pytest.mark.parametrize("device", devices)
 def test_speculative(device):
     target = tiny(device, seed=7)
     prompt = torch.tensor([[13, 9, 5, 7]], device=device)

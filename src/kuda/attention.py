@@ -109,6 +109,20 @@ class _Attn(torch.autograd.Function):
         return dq, dk, dv, None, None, None, None
 
 
+def _fa3_prefill(q, k, v, *, causal, scale=None):
+    """Bridge BHSD to the KUDA FA3 adapter. Causal calls need matching lengths."""
+    from .flash_attn_3 import flash_attn_func
+
+    y = flash_attn_func(
+        q.transpose(1, 2),
+        k.transpose(1, 2),
+        v.transpose(1, 2),
+        softmax_scale=scale,
+        causal=causal,
+    )
+    return y.transpose(1, 2)
+
+
 def flash_attention(
     q,
     k,

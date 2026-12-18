@@ -68,6 +68,13 @@ def _counts(cu, b, bound, device):
     return [z - a for a, z in pairwise(offsets)]
 
 
+def _active_plan(opts, device, h, g, d, dv, previous, qlens, additions, pad):
+    # Base splits on the longest active prefix. Validate the same choice on
+    # reuse so a modified plan cannot silently bypass a requested SM margin.
+    active = max(i + a - p for i, a, p in zip(previous, additions, pad, strict=True))
+    return opts.cache_plan(device, len(qlens), max(qlens), active, h, g, d, dv)
+
+
 def schedule(b, m, n, h, g, d, lengths, dtype, dv, cuq, cuk, leftpad, page, new, opts):
     if not isinstance(lengths, torch.Tensor) or dtype not in core._INPUT:
         raise ValueError("Expected CUDA cache lengths and a supported storage dtype")
@@ -104,9 +111,7 @@ def schedule(b, m, n, h, g, d, lengths, dtype, dv, cuq, cuk, leftpad, page, new,
         cuq is not None,
         cuk is not None,
     )
-    # Plan against the actual longest *active* prefix, not the physical pool.
-    active = max(i + a - p for i, a, p in zip(previous, additions, pad, strict=True))
-    splits, pack, limit = opts.plan(device, b, max(qlens), active, h, g)
+    splits, pack, limit = _active_plan(opts, device, h, g, d, dv, previous, qlens, additions, pad)
     return torch.tensor([*signature, m, splits, int(pack), limit], device=device, dtype=torch.int32)
 
 
@@ -120,6 +125,8 @@ def _layout(t):
         or any(not 0 < s < 2**31 for s in t.stride())
     ):
         raise ValueError("Expected strided pages with a contiguous channel dimension")
+    if t.is_contiguous():
+        return t.numel()
     span = 1
     for step, count in sorted(zip(t.stride(), t.shape)):
         if count > 1:
@@ -166,6 +173,50 @@ class Cache:
                         span += step * (count - 1)
         return k.shape
 
+    def read_dense(self, q, k, v, lengths, scale):
+        """Use the checked identity mapping without launching metadata operations."""
+        b, m, h, d = q.shape
+        if (
+            self.metadata is not None
+            or self.qv is not None
+            or m > 4
+            or d not in (64, 128)
+            or d != v.size(-1)
+        ):
+            return None
+        core._grid(b, m, h)
+        scale = core._validate(q, k, v, None, self.descales, b, scale)
+        n, g = k.shape[1:3]
+        lengths = n if lengths is None else lengths
+        if type(lengths) is int:
+            shortest = longest = lengths
+        else:
+            lengths = fa2._vector(lengths, b, q.device, "cache_seqlens").resolve_neg()
+            active = lengths.tolist()
+            shortest, longest = min(active), max(active)
+        if shortest < 0 or longest > n:
+            raise ValueError("Invalid cache length")
+        plan = self.opts.cache_plan(q.device, b, m, longest, h, g, d, d)
+        query = core._contiguous(q.reshape(b * m, h, d))
+        group = core._cache_group(query, k, v, None, b, m, plan)
+        if not group:
+            return None
+        extra = tuple(map(core._contiguous, self.descales))
+        y, *_ = core._rows(
+            query,
+            k,
+            v,
+            None,
+            extra,
+            scale,
+            self.opts,
+            plan,
+            False,
+            (None, None, lengths, None, m),
+            group=group,
+        )
+        return y.view_as(q)
+
     def run(
         self,
         q,
@@ -198,7 +249,8 @@ class Cache:
             raise RuntimeError("KV cache attention is inference only")
         capacity = table.size(1) * k.size(1)
         if self.metadata is None:
-            plan = self.opts.plan(q.device, b, bound, capacity, h, g)
+            length = max(i + a for i, a in zip(previous, additions, strict=True))
+            plan = self.opts.cache_plan(q.device, b, bound, length, h, g, d, dv)
         else:
             pads = [0] * b if pad is None else pad.tolist()
             expected = _signature(
@@ -222,18 +274,16 @@ class Cache:
             if not core._tensor(meta, q.device, torch.int32) or meta.shape != (len(expected) + 4,):
                 raise ValueError("Expected KUDA scheduler metadata for this batch and device")
             values = meta.tolist()
-            m, splits, pack, limit = values[-4:]
+            m = values[-4]
+            plan = _active_plan(self.opts, q.device, h, g, d, dv, previous, qlens, additions, pads)
             if (
                 values[:-4] != expected
                 or not max(qlens) <= m < 2**30
                 or (maxq is not None and maxq != m)
-                or not 1 <= splits <= (self.opts.splits or 16)
-                or (self.opts.splits and splits != self.opts.splits)
-                or pack != int(h != g if self.opts.pack is None else self.opts.pack)
-                or not 1 <= limit <= 2**31 - 1
+                or (not packed and m != bound)
+                or tuple(values[-3:]) != plan
             ):
                 raise ValueError("Stale or incompatible KUDA scheduler metadata")
-            plan = splits, bool(pack), limit
         if slots is not None:
             for source in (new_k, new_v, self.qv, *self.descales, table, starts, lengths, pad):
                 if (
@@ -246,6 +296,7 @@ class Cache:
         extra = tuple(map(core._contiguous, self.descales))
         query = core._contiguous(flat_q)
         qv = core._contiguous(qv)
+        group = core._cache_group(query, k, v, qv, b, bound, plan)
         pages = (
             core._contiguous(table),
             core._contiguous(starts),
@@ -263,7 +314,9 @@ class Cache:
                 if dst.dtype == core.FP8:
                     dst, src = dst.view(torch.uint8), src.view(torch.uint8)
                 dst[block, index] = src
-        y, stats, p, s = core._rows(query, k, v, qv, extra, scale, self.opts, plan, lse, pages)
+        y, stats, p, s = core._rows(
+            query, k, v, qv, extra, scale, self.opts, plan, lse, pages, group=group
+        )
         y = y.view(*q.shape[:-1], dv)
         if not lse:
             return y

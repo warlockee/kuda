@@ -31,7 +31,7 @@ def read_audio(path, target_rate=16000):
 
 
 class SpeechToText:
-    def __init__(self, folder, *, language="en", device="cuda:0", graph=True):
+    def __init__(self, folder, *, language="en", device="cuda:0", graph=True, fa3=False):
         from transformers import WhisperForConditionalGeneration, WhisperProcessor
 
         self.language = language
@@ -47,7 +47,7 @@ class SpeechToText:
             .to(device)
             .eval()
         )
-        self.session = WhisperSession(self.model, language, graph=graph)
+        self.session = WhisperSession(self.model, language, graph=graph, fa3=fa3)
 
     def prepare(self, audio):
         if audio.ndim != 1 or not 0 < len(audio) <= 480000:
@@ -131,10 +131,13 @@ def main():
     parser.add_argument("--output", type=Path, help="WAV path for TTS")
     parser.add_argument("--graph", action=argparse.BooleanOptionalAction, default=None)
     parser.add_argument("--seed", type=int, default=99)
+    parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 in the Whisper encoder")
     args = parser.parse_args()
+    if args.fa3 and args.task != "asr":
+        parser.error("--fa3 is available for asr only")
     kw = {"device": args.device, "graph": args.task != "tts" if args.graph is None else args.graph}
     if args.task == "asr":
-        pipe = SpeechToText(args.folder, language=args.language, **kw)
+        pipe = SpeechToText(args.folder, language=args.language, fa3=args.fa3, **kw)
         print(pipe(read_audio(args.input)))
     elif args.task == "vision":
         from PIL import Image

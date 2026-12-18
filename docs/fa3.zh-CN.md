@@ -28,6 +28,21 @@ y = fa.flash_attn_func(q, k, v, causal=True)
 
 完整构建后，`python -m kuda.doctor --full` 会检查 QV、FP8 和分片重组。[回放工具](../benchmarks/fa3_replay.py)可与 CPU FP64 对照，也能回放另一台设备生成的参考张量。
 
+## 用本地模型试跑
+
+模型命令需要编译完整内核集。准备本地权重和配套分词器，去掉 `--fa3` 即可对照原有 KUDA 路径。
+
+```sh
+python -m kuda.build --arch native
+model=models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --fa3
+python examples/router.py "$model" --tokenizer models/Qwen3-8B/tokenizer.json --semantic --fa3
+python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
+```
+
+`Decoder.session(fa3=True)` 在单卡和分层双卡时切换预填充注意力，量化方式、单词元解码和推测解码验证保持原样。`WhisperSession(..., fa3=True)` 和 `SpeechToText(..., fa3=True)` 切换编码器。也可在 `kuda.sdpa_kernel(fa3=True)` 作用域内调用 PyTorch SDPA，符合条件的 FP16 推理会在 `mode.counts` 中记录为 `kuda_fa3`。非方形因果 SDPA 保留 PyTorch 的左上对齐语义。Qwen3.5 仍使用独立的混合注意力实现。
+
 ## 接口与边界
 
 | 入口 | 用法 |
@@ -44,6 +59,10 @@ y = fa.flash_attn_func(q, k, v, causal=True)
 - FP8 推理使用 `torch.float8_e4m3fn` 存储 Q、K、V。可分别传入形状为 `[批量, KV 头数]` 的 FP32 参数 `q_descale`、`k_descale`、`v_descale`。组内查询头共享缩放系数，结果为 BF16。无需硬件 FP8 指令。QV 路径使用 FP16 或 BF16。
 - `num_splits=0` 自动调度，`1` 不分片，`2..256` 显式分片。每个分片需要与查询行数和 V 头宽乘积成正比的 FP32 工作区。`pack_gqa` 控制通用核的行顺序。`sm_margin` 限制并发网格规模，不独占物理 SM。
 - 稠密路径和使用固定整数 `cache_seqlens` 的普通只读稠密 KV 查询，预热后可用 CUDA Graph 重放。图捕获时使用默认行映射，不传调度信息或填充。长度变化后重新捕获。变长、追加和需要检查映射的路径会在主机端读取偏移。需要调度器管理的图捕获时可用[分页注意力](serving.zh-CN.md)。vLLM 插件有独立的接口和精度限制。这里不支持 dropout、ALiBi 或高阶梯度。
+
+## 缓存读取性能
+
+当查询长度不超过 4，且 K、V 头宽同为 64 或 128 时，分组内核允许最多 4 个查询头共用一次 K/V 读取。8 个 warp 各自维护在线 softmax 状态，在共享内存中合并。主机端可在一次调用里按顺序发出读取和分片合并。对于默认索引和固定前缀的稠密只读请求，内核直接计算偏移，省去临时元数据张量。快速路径支持 FP16、BF16 和对齐的 E4M3FN。未对齐的 FP8、QV、显式调度限制或其他头宽可以走通用内核。手动指定的分片数优先。
 
 ## 重新合并缓存分片
 

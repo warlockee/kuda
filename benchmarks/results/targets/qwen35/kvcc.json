@@ -5,7 +5,7 @@
   "sources": {
     "attention": "cae86938c5c941d3",
     "bf16": "59d00ec286ab747d",
-    "fa3": "3d8464b3dc63d782",
+    "fa3": "3071727f268d18e7",
     "fusion": "01631fad2041cb37",
     "gguf": "c87f0c6c624c9939",
     "hybrid": "286d4f32a90aed22",
@@ -28,8 +28,8 @@
           "sha256": "a7a668f06e3ad61b986a01ddb638ec7d5edff9bb5793561cc54230ec760544b7"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "baeecc1b0fad5e132cd9298890af5aa46f3c2160bb9e2408bacf7f0e45a7e0a7"
+          "entries": 55,
+          "sha256": "9c98799ae0bc0d4c80d80cbab5b6e80e5d9ce26aa41a1e67e1466e7d2767155e"
         },
         "fusion": {
           "entries": 21,
@@ -100,8 +100,8 @@
           "sha256": "1ba315161b4ec5fe2663a0c74ad6b7003386d356a2496b37ae3ee976b807fdd2"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "8cf1c9f0392d80c09de5a6b3064b4345608653b2d5074525dec8b871576cf04c"
+          "entries": 55,
+          "sha256": "f5bc984b2af88231954d0f83ebb834518640d0699b7e4f463a040cd1c2de1931"
         },
         "fusion": {
           "entries": 21,
@@ -166,8 +166,8 @@
           "sha256": "b9bcf468c180c117a3203b43ec17bad992f0c52ed03fa418a1a08b8ccf48441d"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "cf8ccd40a4fd4a5d57acf2141686f651e7fd67a4301207ae52f0175243755f3f"
+          "entries": 55,
+          "sha256": "95b99172e9f65a35fd87085fff7058d98bbccdd264390d9c0185a3d111a1c7d1"
         },
         "fusion": {
           "entries": 21,
@@ -235,8 +235,8 @@
           "sha256": "3be85ea62ffb4f572c1abedda952de0a8f4d0c49fe700d3d09215ca0978a38fb"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "16b5b9de931ba9fbc622e0d26443af9f2b87a62648bc65b57046acfee5bd3ab3"
+          "entries": 55,
+          "sha256": "500558d4c8a94230cf8b1073cd330f18c325ea00f82a91f79f51f35f7ad0e347"
         },
         "fusion": {
           "entries": 21,
@@ -304,8 +304,8 @@
           "sha256": "94ff0ba287b0632bdc0b4a5fff88d8863cb51c98a791bedf65e6cf0423a9863d"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "037fb837f909c218b79cab3e1970626ae9215e1180a66cda2a39157f92208e48"
+          "entries": 55,
+          "sha256": "d5f8715d8de43150e567caf30fd7b17f29fcc921b129ef1c9facde565216748c"
         },
         "fusion": {
           "entries": 21,
@@ -373,8 +373,8 @@
           "sha256": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21"
         },
         "fa3": {
-          "entries": 37,
-          "sha256": "2457e15161a74dc7471c6e67013897482e6bf9e0cb1fc350bd30c8e8238dda98"
+          "entries": 55,
+          "sha256": "3cdb3c57e294d1447fbc766c16642d1220ade6f82db6ce611ee2e3b7d204811f"
         },
         "fusion": {
           "entries": 21,

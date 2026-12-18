@@ -51,6 +51,7 @@ def main():
     p.add_argument("--capacity", type=int, default=2048)
     p.add_argument("--max-new-tokens", type=int, default=192)
     p.add_argument("--no-graph", action="store_true")
+    p.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
     args = p.parse_args()
     path = args.tokenizer or args.model
     path = path / "tokenizer.json" if path.is_dir() else path
@@ -61,7 +62,7 @@ def main():
     model = Decoder.load(args.model, device=args.device)
     if model.cfg.family not in ("qwen2", "qwen3"):
         p.error("This console uses Qwen chat prompts")
-    session = model.session(capacity=args.capacity, graph=not args.no_graph)
+    session = model.session(capacity=args.capacity, graph=not args.no_graph, fa3=args.fa3)
     print(
         "Each line starts fresh. /route TEXT · /semantic TEXT · /quit", file=sys.stderr, flush=True
     )

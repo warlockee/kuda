@@ -26,14 +26,14 @@ class SplitSession(Session):
     """
 
     @torch.inference_mode()
-    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph):
+    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph, fa3=False):
         cut, other = model.split
         front = _part(model, 0, cut, model.device)
         back = _part(model, cut, model.cfg.layers, other)
         # The outer step and prefill are eager. Capturing a graph across
         # the two devices would also capture the potentially staged copy.
-        super().__init__(front, capacity, batch, graph=False, fused=fused)
-        self.back = Session(back, capacity, batch, graph=False, fused=fused)
+        super().__init__(front, capacity, batch, graph=False, fused=fused, fa3=fa3)
+        self.back = Session(back, capacity, batch, graph=False, fused=fused, fa3=fa3)
         self.stages = {
             "prompt": (Replay(prefill_graph), Replay(prefill_graph)),
             "decode": (Replay(graph), Replay(graph)),

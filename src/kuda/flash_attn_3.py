@@ -192,6 +192,13 @@ def flash_attn_with_kvcache(
         or any(t is not None for t in descales)
         or q.ndim < 2
         or not _fa3._standard(q, k_cache, v_cache, qv, opts)
+        or (
+            k is None
+            and cu_seqlens_q is None
+            and q.ndim == 4
+            and q.size(1) <= 4
+            and q.size(-1) in (64, 128)
+        )
         or num_splits > 32
         or (num_splits > 1 and (return_softmax_lse or cu_seqlens_q is not None or q.size(1) > 4))
         or (

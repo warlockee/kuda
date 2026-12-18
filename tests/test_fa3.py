@@ -325,6 +325,9 @@ def test_checked_plan_and_append(device, dtype, dv, paged, packed):
     ]
     if dtype == FP8:
         invalid.append({"q_descale": scales[0][:1]})
+    changed_limit = plan.clone()
+    changed_limit[-1] -= 1
+    invalid.append({"scheduler_metadata": changed_limit})
     for bad in invalid:
         with pytest.raises((ValueError, NotImplementedError)):
             fa.flash_attn_with_kvcache(q, kc, vc, key, value, **(args | bad))
@@ -367,6 +370,125 @@ def test_checked_plan_and_append(device, dtype, dv, paged, packed):
         _close(stats[:, sum(qlens[:i]) : sum(qlens[:i]) + m] if packed else stats[i], lse[0])
 
 
+@pytest.mark.parametrize("dtype", [F16, BF16, FP8])
+@pytest.mark.parametrize("d", [64, 128])
+@pytest.mark.parametrize("group", [1, 2, 4])
+def test_grouped_cache_pages(device, dtype, d, group, monkeypatch):
+    from kuda import _fa3 as core
+
+    torch.manual_seed(8877)
+    b, m, h, g = 2, 3, 8, 8 // group
+    # Non-power-of-two pages, swapped mappings and K/V interleaved by token.
+    table = _ints(device, [[3, 0, 4], [2, 5, 1]])
+    pool = _data((6, 19, 2, g, d), dtype, device)
+    kc, vc = pool.unbind(2)
+    lengths, pad = _ints(device, [36, 6]), _ints(device, [2, 6])
+    q = _data((b, m, h, d), dtype, device)
+    key, value = [_data((b, 2, g, d), dtype, device) for _ in range(2)]
+    scales = (
+        [torch.rand(b, g, device=device) * 1.3 for _ in range(3)] if dtype == FP8 else [None] * 3
+    )
+    options = {
+        "cache_seqlens": lengths,
+        "cache_leftpad": pad,
+        "causal": True,
+        "window_size": (15, 0),
+        "attention_chunk": 13,
+        "num_splits": 8,
+        "pack_gqa": True,
+    }
+    plan = fa.get_scheduler_metadata(
+        b,
+        m,
+        57,
+        h,
+        g,
+        d,
+        qkv_dtype=dtype,
+        page_size=19,
+        max_seqlen_k_new=2,
+        has_softcap=True,
+        **options,
+    )
+    seen = []
+    launch = core.launch_fa3_cache
+
+    def record(name, *args):
+        seen.append(name)
+        return launch(name, *args)
+
+    monkeypatch.setattr(core, "launch_fa3_cache", record)
+    expected_pool = pool.view(torch.uint8).clone()
+    for i, old in enumerate(lengths.tolist()):
+        for j in range(2):
+            page, pos = divmod(old + j, 19)
+            for t, src in enumerate((key, value)):
+                expected_pool[table[i, page], pos, t].copy_(src[i, j].view(torch.uint8))
+    out, lse, p, s = fa.flash_attn_with_kvcache(
+        q,
+        kc,
+        vc,
+        key,
+        value,
+        page_table=table,
+        scheduler_metadata=plan,
+        return_softmax_lse=True,
+        softcap=1.7,
+        q_descale=scales[0],
+        k_descale=scales[1],
+        v_descale=scales[2],
+        **options,
+    )
+    assert seen[0] == f"fa3_cache_{core._TAG[dtype]}_{d}_{group}"
+    assert torch.equal(pool.view(torch.uint8), expected_pool)
+    merged, z = fa.flash_attn_combine(p.transpose(2, 3), s.transpose(2, 3), out_dtype=out.dtype)
+    assert torch.equal(merged, out) and torch.equal(z.transpose(1, 2), lse)
+    for i, (start, old) in enumerate(zip(pad.tolist(), lengths.tolist(), strict=True)):
+        dense = expected_pool[table[i].long()].view(dtype).view(1, 57, 2, g, d)
+        k, v = dense[:, start : old + 2].unbind(2)
+        y, stats, _ = _reference(
+            q[i : i + 1],
+            k,
+            v,
+            causal=True,
+            window=(15, 0),
+            chunk=13,
+            cap=1.7,
+            scales=[x[i : i + 1] if x is not None else None for x in scales],
+        )
+        _close(out[i], y[0])
+        _close(lse[i], stats[0])
+    assert out[1, 0].count_nonzero() == 0 and lse[1, :, 0].isneginf().all()
+
+
+@pytest.mark.parametrize("d", [64, 128])
+def test_cache_e4m3_offsets(device, d, monkeypatch):
+    from kuda import _fa3 as core
+
+    # Offset valid but misaligned to a packed lane load. No vectorized copy
+    # of the whole KV cache should be needed.
+    torch.manual_seed(8849)
+    q = _data((1, 1, 8, d), FP8, device)
+    keys = _data((1, 85, 2, d + 1), FP8, device)[:, :, :, 1:]
+    values = _data((1, 85, 2, d), FP8, device)
+    assert keys.data_ptr() % (d // 32)
+    seen = []
+    launch = core.launch
+
+    def record(module, name, *args):
+        seen.append(name)
+        return launch(module, name, *args)
+
+    monkeypatch.setattr(core, "launch", record)
+    y, lse, _, _ = fa.flash_attn_with_kvcache(
+        q, keys, values, cache_seqlens=83, return_softmax_lse=True
+    )
+    ref, z, _ = _reference(q, keys[:, :83], values[:, :83])
+    assert seen[0] == "fa3_rows_e4m3"
+    _close(y, ref)
+    _close(lse, z)
+
+
 def test_plan_uses_active_lengths(device):
     # The short batch fits one partition despite the large allocation.
     q = torch.ones(2, 1, 4, 64, device=device, dtype=F16)
@@ -378,6 +500,11 @@ def test_plan_uses_active_lengths(device):
             q, k, v, cache_seqlens=live, return_softmax_lse=True, scheduler_metadata=plan
         )
         assert (p is not None) == multiple and (s is not None) == multiple
+        for index, value in [(-3, 2), (-2, 0), (-1, 1), (-4, 9)]:
+            changed = plan.clone()
+            changed[index] = value
+            with pytest.raises(ValueError, match="Stale"):
+                fa.flash_attn_with_kvcache(q, k, v, cache_seqlens=live, scheduler_metadata=changed)
         for i, n in enumerate(lengths):
             y, z, _ = _reference(q[i : i + 1], k[i : i + 1, :n], v[i : i + 1, :n])
             _close(out[i], y[0])
@@ -605,6 +732,51 @@ def test_auto_never_retries_a_cuda_error(device, monkeypatch):
     monkeypatch.setattr(auto, "_installed", lambda: (Broken, flags))
     with pytest.raises(RuntimeError, match="upstream execution failed"):
         auto.flash_attn_func(q, k, v)
+
+
+@pytest.mark.parametrize("dtype", [F16, BF16, FP8])
+@pytest.mark.parametrize("d", [64, 128])
+@pytest.mark.parametrize("fixed", [True, False])
+def test_dense_cache_implicit_mapping(device, dtype, d, fixed):
+    torch.manual_seed(1728)
+    b, m, h, g = 3, 4, 8, 2
+    q = _data((b, m, h, d), dtype, device)
+    pool = _data((b + 1, g, 105, 2, d), dtype, device)
+    k, v = [t.transpose(1, 2) for t in pool.unbind(3)]
+    scales = [torch.rand(b, g, device=device) for _ in range(3)] if dtype == FP8 else [None] * 3
+    for n in (0, 2, 103):
+        active = [n] * b if fixed else [0, n, 105]
+        lengths = n if fixed else _ints(device, active)
+        opts = {
+            "cache_seqlens": lengths,
+            "causal": True,
+            "softcap": 1.4,
+            "window_size": (9, 0),
+            "q_descale": scales[0],
+            "k_descale": scales[1],
+            "v_descale": scales[2],
+        }
+        y = fa.flash_attn_with_kvcache(q, k, v, **opts)
+        slow = fa.flash_attn_with_kvcache(q, k, v, return_softmax_lse=True, **opts)[0]
+        assert torch.equal(y, slow)
+        for i, length in enumerate(active):
+            if not length:
+                assert not y[i].count_nonzero()
+                continue
+            ref, _, _ = _reference(
+                q[i : i + 1],
+                k[i : i + 1, :length],
+                v[i : i + 1, :length],
+                causal=True,
+                cap=1.4,
+                window=(9, 0),
+                scales=[a[i : i + 1] if a is not None else None for a in scales],
+            )
+            _close(y[i], ref[0])
+    with pytest.raises(ValueError):
+        fa.flash_attn_with_kvcache(
+            q, k, v, cache_seqlens=-1 if fixed else _ints(device, [0, 106, 77])
+        )
 
 
 @pytest.mark.parametrize("dtype", [F16, BF16, FP8])

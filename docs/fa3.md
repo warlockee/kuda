@@ -28,6 +28,21 @@ The automatic route checks the Python interface hash and build flags of an insta
 
 After a full build, `python -m kuda.doctor --full` checks QV, FP8 and split recomposition. The [replay tool](../benchmarks/fa3_replay.py) also checks against CPU FP64 and can replay reference tensors from another device.
 
+## Try it in a model
+
+Build the full kernel set for the model commands. Use local weights and a matching tokenizer. Remove `--fa3` for the previous KUDA path with the same model.
+
+```sh
+python -m kuda.build --arch native
+model=models/Qwen3-8B-GGUF/Qwen3-8B-Q4_K_M.gguf
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --fa3
+python examples/router.py "$model" --tokenizer models/Qwen3-8B/tokenizer.json --semantic --fa3
+python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
+```
+
+`Decoder.session(fa3=True)` selects FA3 for prompt attention on both single and split devices. It preserves quantization, single-token decode and speculative verification. `WhisperSession(..., fa3=True)` and `SpeechToText(..., fa3=True)` change the encoder. A scoped `kuda.sdpa_kernel(fa3=True)` reports `kuda_fa3` in `mode.counts` for eligible FP16 inference. Rectangular causal SDPA keeps PyTorch's upper-left mask. Qwen3.5 retains its separate hybrid attention implementation.
+
 ## Interface and limits
 
 | Entry | Contract |
@@ -44,6 +59,10 @@ After a full build, `python -m kuda.doctor --full` checks QV, FP8 and split reco
 - FP8 inference accepts `torch.float8_e4m3fn` Q/K/V with optional FP32 `q_descale`, `k_descale` and `v_descale` tensors of shape `[batch, KV heads]`. The adapter shares each scale across its query group and returns BF16. FP8 storage does not require native FP8 instructions. QV uses FP16 or BF16.
 - `num_splits=0` requests a heuristic, `1` a single pass and `2..256` explicit partitions. Each extra partition needs FP32 scratch proportional to query rows times value width. `pack_gqa` selects the row order in the general kernel. `sm_margin` limits grid concurrency without reserving physical SMs.
 - Dense calls and ordinary read-only dense KV queries with a fixed integer `cache_seqlens` can replay in a CUDA graph after warmup. Capture with the default row mapping and no metadata or padding. A changed length needs recapture. Variable lengths, appends and checked mappings read offsets on the host. For scheduler-owned graph capture see [paged attention](serving.md). The vLLM plugin has a separate contract. Dropout, ALiBi and higher-order derivatives are outside this adapter.
+
+## Cache performance
+
+For up to four query positions and equal 64- or 128-channel heads, the grouped kernel reads each K/V stripe once for up to four query heads. Eight warps reduce their online softmax states in shared memory. The host bridge issues the read and split merge on the current stream together. On a dense read with a fixed prefix and default indexing, the kernel derives offsets without allocating metadata tensors. The fast path supports FP16, BF16 and aligned E4M3FN storage. Misaligned FP8, QV, explicit scheduling constraints or other widths can use the general kernel. An explicit split count still takes priority.
 
 ## Recompose a split cache result
 

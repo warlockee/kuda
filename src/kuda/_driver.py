@@ -39,6 +39,8 @@ def _lib():
         fn.argtypes, fn.restype = args, Int32
     lib.kudaLaunchPaged.argtypes = [P] * 5 + [Int32] + [P] * 10 + [Int32] * 15 + [C.c_float]
     lib.kudaLaunchPaged.restype = Int32
+    lib.kudaLaunchFA3Cache.argtypes = [P] * 17 + [Int32] * 20 + [C.c_float] * 2
+    lib.kudaLaunchFA3Cache.restype = Int32
     _check(lib.kuInit(0), lib)
     return lib
 
@@ -137,6 +139,31 @@ def launch_paged(kernel, tensors, scalars, scale, tag, parts):
                 *(t.data_ptr() for t in tensors),
                 *scalars,
                 scale,
+            ),
+            lib,
+        )
+
+
+def launch_fa3_cache(kernel, tag, tensors, scalars, scale, cap):
+    """Launch a prevalidated grouped KV read and its FP32 partition merge."""
+    dev = tensors[0].device
+    with torch.cuda.device(dev):
+        sm = capability(dev)
+        lib = _lib()
+        with _lock:
+            mod, fns = _module(lib, sm, "fa3")
+            attend = _function(lib, sm, mod, fns, kernel)
+            combine = _function(lib, sm, mod, fns, "fa3_combine_" + tag)
+        stream = torch.cuda.current_stream(dev).cuda_stream
+        _check(
+            lib.kudaLaunchFA3Cache(
+                stream,
+                attend,
+                combine,
+                *(None if t is None else t.data_ptr() for t in tensors),
+                *scalars,
+                scale,
+                cap,
             ),
             lib,
         )

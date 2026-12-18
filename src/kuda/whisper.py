@@ -19,7 +19,7 @@ class WhisperSession:
     """
 
     @torch.inference_mode()
-    def __init__(self, model, language="en", *, graph=True):
+    def __init__(self, model, language="en", *, graph=True, fa3=False):
         c = model.config
         g = model.generation_config
         if (
@@ -36,6 +36,7 @@ class WhisperSession:
         if not g.is_multilingual or f"<|{language}|>" not in g.lang_to_id or c.scale_embedding:
             raise ValueError("Expected multilingual Whisper and a supported language code")
         self.model = model
+        self.fa3 = fa3
         self.device = model.device
         self.heads = c.decoder_attention_heads
         self.dim = c.d_model // self.heads
@@ -75,11 +76,12 @@ class WhisperSession:
         self.decoder_graph = Replay(graph)
 
     def _encode(self, mel):
-        with sdpa_kernel(strict=True) as mode:
+        with sdpa_kernel(strict=True, fa3=self.fa3) as mode:
             states = self.model.model.encoder(mel, return_dict=False)[0]
-        if mode.counts["kuda_flash"] != self.model.config.encoder_layers:
+        backend = "kuda_fa3" if self.fa3 else "kuda_flash"
+        if mode.counts[backend] != self.model.config.encoder_layers:
             raise RuntimeError("Whisper encoder bypassed KUDA attention")
-        self.encoder_calls = mode.counts["kuda_flash"]
+        self.encoder_calls = mode.counts[backend]
         for layer, (k, v) in zip(self.model.model.decoder.layers, self.audio):
             a = layer.encoder_attn
             for cache, proj in ((k, a.k_proj), (v, a.v_proj)):

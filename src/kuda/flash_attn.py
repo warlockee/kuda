@@ -438,6 +438,28 @@ def _cache_attention(
             raise ValueError("max_seqlen_q must bound the dense query length")
         if not 0 < b <= 65535 or not m or b * m >= 2**31:
             raise ValueError("Invalid query batch or length")
+        if (
+            extension is not None
+            and b <= blocks
+            and not return_softmax_lse
+            and all(
+                x is None
+                for x in (
+                    k,
+                    v,
+                    cu_seqlens_k_new,
+                    block_table,
+                    cache_batch_idx,
+                    cache_leftpad,
+                    rotary_cos,
+                    rotary_sin,
+                    rotary_seqlens,
+                )
+            )
+        ):
+            direct = extension.read_dense(q, k_cache, v_cache, cache_seqlens, softmax_scale)
+            if direct is not None:
+                return direct
         qlens = [m] * b
         starts = torch.arange(b + 1, device=device, dtype=torch.int32) * m
     if not 0 < b <= 65535 or sum(qlens) >= 2**31:

@@ -12,7 +12,7 @@ import torch
 import torch.nn.functional as F
 
 from ._replay import Replay
-from .attention import DIMS, decode_attention, decode_block, flash_attention
+from .attention import DIMS, _fa3_prefill, decode_attention, decode_block, flash_attention
 from .fusion import fused_qkv, rms_norm, rope_cache, rotary_table, swiglu
 from .gguf import Weights
 from .int4 import checkpoint_format, repack_int4
@@ -414,14 +414,18 @@ class Decoder:
                 raise ValueError(f"Incompatible layer {i} weights")
             self.blocks.append(block)
 
-    def session(self, capacity=512, batch=1, *, graph=True, fused=True, prefill_graph=False):
+    def session(
+        self, capacity=512, batch=1, *, graph=True, fused=True, prefill_graph=False, fa3=False
+    ):
+        """Set fa3=True for KUDA FA3 prompt attention. Decode and verification are unchanged."""
+        cls = Session
         if self.split is not None:
             from .split import SplitSession
 
-            return SplitSession(
-                self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph
-            )
-        return Session(self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph)
+            cls = SplitSession
+        return cls(
+            self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph, fa3=fa3
+        )
 
     def embed(self, tokens):
         if isinstance(self.embedding, PackedWeight):
@@ -434,7 +438,7 @@ class Session:
     """Fixed-capacity cache for equal-length prompts. A session is not thread-safe."""
 
     @torch.inference_mode()
-    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph=False):
+    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph=False, fa3=False):
         self.model = model
         cfg = model.cfg
         if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
@@ -451,6 +455,7 @@ class Session:
         self.position = torch.zeros((batch,), device=self.device, dtype=torch.int32)
         self.token = torch.zeros((batch,), device=self.device, dtype=torch.int32)
         self.fused = fused
+        self._attention = _fa3_prefill if fa3 else flash_attention
         self.use_graph = graph
         self.graph = None
         self.prefill_graph = Replay(prefill_graph)
@@ -475,7 +480,7 @@ class Session:
                 if verify:
                     a = decode_block(q, k, v, self.position)
                 else:
-                    a = flash_attention(q, k[:, :, :m], v[:, :, :m], causal=True)
+                    a = self._attention(q, k[:, :, :m], v[:, :, :m], causal=True)
                 a = a.transpose(1, 2).reshape(self.batch, m, cfg.attn_width)
             else:
                 if self.fused and layer.can_fuse:
