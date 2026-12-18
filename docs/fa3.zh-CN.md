@@ -11,6 +11,23 @@ python -m kuda.build --arch native --only attention fa3
 python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_attention.py
 ```
 
+## 选择后端
+
+`kuda.flash_attn_3` 固定使用 KUDA。常规 FP16 预填充分块处理序列，计算当前块时预取后续 K/V 到寄存器。矩阵乘使用 FP16 输入、FP32 累加。头宽 64 和 128 的无分片常见场景有专用内核。E4M3FN 在设备上按块展开为 FP16。另有两种 FP16 内核覆盖 64+256 和 64+512，四个 warp 共享分数，支持 QV。这些路径使用在线 softmax，无需分配完整的注意力分数矩阵。BF16 和常规训练在适用时仍使用原有注意力内核。
+
+如需在 Ampere 或 Ada 上自动选择已安装的上游实现，可以显式使用以下模块。在图捕获前先预热，进程运行期间保持环境不变。
+
+```python
+from kuda import flash_attn_auto as fa
+
+print(fa.backend_for(q, k, v, causal=True))
+y = fa.flash_attn_func(q, k, v, causal=True)
+```
+
+分发器核对上游的 Python 接口哈希和[构建选项](../benchmarks/build_fa3_reference.py)。仅连续且对齐的常规 FP16/BF16 稠密推理可选上游路径，要求头宽为 64、96 或 128，查询长度至少 64，键长度不小于查询长度，分片数为 1。复杂掩码、KV 缓存、QV、FP8、训练和另外五个入口仍走 KUDA。分发依据是功能条件，实际速度需要按输入实测。扩展损坏或内核启动失败会直接报错。
+
+完整构建后，`python -m kuda.doctor --full` 会检查 QV、FP8 和分片重组。[回放工具](../benchmarks/fa3_replay.py)可与 CPU FP64 对照，也能回放另一台设备生成的参考张量。
+
 ## 接口与边界
 
 | 入口 | 用法 |
@@ -26,7 +43,7 @@ python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_
 - 设置 `qv` 后，分数为 `q @ k.T + qv @ v.T`，默认缩放为 `1 / sqrt(D + Dv)`，随后可做软截断。反向计算会累加 V 的两条梯度路径。每行使用固定归约顺序。
 - FP8 推理使用 `torch.float8_e4m3fn` 存储 Q、K、V。可分别传入形状为 `[批量, KV 头数]` 的 FP32 参数 `q_descale`、`k_descale`、`v_descale`。组内查询头共享缩放系数，结果为 BF16。无需硬件 FP8 指令。QV 路径使用 FP16 或 BF16。
 - `num_splits=0` 自动调度，`1` 不分片，`2..256` 显式分片。每个分片需要与查询行数和 V 头宽乘积成正比的 FP32 工作区。`pack_gqa` 控制通用核的行顺序。`sm_margin` 限制并发网格规模，不独占物理 SM。
-- 稠密路径支持预热后的 CUDA Graph 重放。变长和带检查的缓存接口会在主机端读取偏移。需要调度器管理的图捕获时可用[分页注意力](serving.zh-CN.md)。vLLM 插件有独立的接口和精度限制。这里不支持 dropout、ALiBi 或高阶梯度。
+- 稠密路径和使用固定整数 `cache_seqlens` 的普通只读稠密 KV 查询，预热后可用 CUDA Graph 重放。图捕获时使用默认行映射，不传调度信息或填充。长度变化后重新捕获。变长、追加和需要检查映射的路径会在主机端读取偏移。需要调度器管理的图捕获时可用[分页注意力](serving.zh-CN.md)。vLLM 插件有独立的接口和精度限制。这里不支持 dropout、ALiBi 或高阶梯度。
 
 ## 重新合并缓存分片
 

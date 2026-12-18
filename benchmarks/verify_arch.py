@@ -16,10 +16,22 @@ from kuda._arch import NATIVE_BF16, parse_archs
 from kuda._paths import SRC, fingerprint, target
 
 DIMS = (32, 64, 80, 96, 128)
+FA3_TILES = {
+    *(f"fa3_prefetch_{t}_{d}" for t in ("f16", "e4m3") for d in DIMS),
+    *(
+        f"fa3_{path}_{t}_{d}"
+        for path in ("plain", "double", "fast")
+        for t in ("f16", "e4m3")
+        for d in (64, 128)
+    ),
+    "fa3_qv_256",
+    "fa3_qv_512",
+}
 REQUIRED = {
     "attention": {"cache_write", "attn_delta"},
     "bf16": {"bf_linear", "bf_linear_fp32"},
     "fa3": {
+        *FA3_TILES,
         *(f"fa3_rows_{t}{w}" for t in ("f16", "b16", "e4m3") for w in ("", "_wide")),
         *(f"fa3_grad_{op}_{t}" for op in ("query", "kv") for t in ("f16", "b16")),
         *(f"fa3_combine_{t}" for t in ("f16", "b16", "f32")),
@@ -114,6 +126,10 @@ def attention_check(sm, entries):
     missing = (expected | forward.keys()) - entries
     if missing:
         raise ValueError(f"Missing {sorted(missing)} in {cubin}")
+    return tensor_check(cubin, forward)
+
+
+def tensor_check(cubin, forward):
     sass = subprocess.check_output(
         ["cuobjdump", "--dump-sass", "--function", ",".join(forward), cubin], text=True
     )
@@ -145,6 +161,10 @@ def inspect_archs(sms):
             record["modules"][name] = {"entries": len(entries), "sha256": meta["sha256"]}
             if name == "attention":
                 record.update(attention_check(sm, entries))
+            if name == "fa3":
+                record["fa3"] = tensor_check(
+                    target(name, sm), dict.fromkeys(sorted(FA3_TILES), "f16")
+                )
     if len(compilers) != 1:
         raise ValueError("Rebuild all targets with one compiler version per cache")
     compiler, version = compilers.pop()
@@ -172,5 +192,7 @@ if __name__ == "__main__":
             "cubins,",
             row["checked_forward_kernels"],
             "WMMA kernels",
+            row["fa3"]["checked_forward_kernels"],
+            "FA3 WMMA kernels",
             row["opcodes"],
         )

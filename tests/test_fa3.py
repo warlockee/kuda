@@ -447,3 +447,198 @@ def test_graph_replay(device, dtype):
             graph.replay()
             y, stats = run()
             assert torch.equal(out, y) and torch.equal(lse, stats)
+
+
+@pytest.mark.parametrize(
+    "d,dv,dtype,qv",
+    [
+        (64, 256, F16, True),
+        (64, 512, F16, True),
+        (64, 512, F16, False),
+        (32, 32, FP8, False),
+        (64, 64, F16, False),
+        (80, 80, F16, False),
+        (96, 96, FP8, False),
+        (128, 128, F16, False),
+        (128, 128, FP8, False),
+    ],
+)
+@pytest.mark.parametrize(
+    "splits,pack,local", [(1, None, False), (3, True, True), (5, False, False)]
+)
+def test_tile_edges(device, d, dv, dtype, qv, splits, pack, local):
+    # Deliberately misalign the storage while keeping BSHD strides contiguous.
+    torch.manual_seed(dv + splits)
+
+    def tensor(shape):
+        count = 1
+        for size in shape:
+            count *= size
+        return _data((count + 1,), dtype, device)[1:].view(shape)
+
+    q = tensor((2, 77, 4, d))
+    k = tensor((2, 35, 2, d))
+    v = tensor((2, 35, 2, dv))
+    extra = tensor((2, 77, 4, dv)) if qv else None
+    window = (7, 3) if local else (-1, -1)
+    chunk = 17 if local else 0
+    cap = 1.8 if local else 0.0
+    out, stats = fa.flash_attn_func(
+        q,
+        k,
+        v,
+        qv=extra,
+        causal=True,
+        num_splits=splits,
+        pack_gqa=pack,
+        window_size=window,
+        attention_chunk=chunk,
+        softcap=cap,
+        return_attn_probs=True,
+    )
+    ref, lse, _ = _reference(q, k, v, extra, causal=True, window=window, chunk=chunk, cap=cap)
+    _close(out, ref)
+    _close(stats, lse)
+    assert not out[:, :42].count_nonzero() and stats[:, :, :42].isneginf().all()
+
+
+@pytest.mark.parametrize("dv", [256, 512])
+@pytest.mark.parametrize("splits", [1, 3])
+def test_qv_tensor_core_backward(device, dv, splits):
+    torch.manual_seed(dv + splits + 884)
+    q, k, v, extra = [
+        _data(shape, F16, device, grad=True)
+        for shape in ((1, 19, 4, 64), (1, 59, 2, 64), (1, 59, 2, dv), (1, 19, 4, dv))
+    ]
+    y = fa.flash_attn_func(q, k, v, qv=extra, num_splits=splits, softcap=2.5, deterministic=True)
+    ref, _, inputs = _reference(q, k, v, extra, cap=2.5)
+    dy = torch.randn_like(y)
+    expected = torch.autograd.grad(ref, inputs, dy.cpu().double())
+    grads = torch.autograd.grad(y, (q, k, v, extra), dy)
+    _close(y, ref)
+    for actual, target in zip(grads, expected, strict=True):
+        torch.testing.assert_close(actual.cpu().double(), target, atol=0.003, rtol=0.003)
+
+
+@pytest.mark.parametrize("d", [32, 64, 80, 96, 128])
+def test_e4m3_tile_encoding(device, d):
+    # Include signed zero, both signs of each subnormal and the largest exponent.
+    bits = torch.arange(256, dtype=torch.uint8)
+    bits[127] = bits[255] = 0
+    v = bits.repeat(d).view(1, 256, 1, d).view(FP8).to(device)
+    q = torch.zeros_like(v)
+    for splits in (1, 3):
+        y = fa.flash_attn_func(q, q, v, window_size=(0, 0), num_splits=splits)
+        assert torch.equal(y.cpu(), v.cpu().to(BF16))
+
+
+@pytest.mark.parametrize("m,n", [(0, 0), (0, 7), (3, 0)])
+def test_zero_tokens(device, m, n):
+    q, k, v = [
+        _data(shape, F16, device, grad=True)
+        for shape in ((2, m, 4, 64), (2, n, 2, 64), (2, n, 2, 256))
+    ]
+    y, lse = fa.flash_attn_func(q, k, v, causal=True, num_splits=2, return_attn_probs=True)
+    assert y.shape == (2, m, 4, 256) and lse.shape == (2, 4, m)
+    assert y.count_nonzero() == 0 and lse.isneginf().all()
+    for grad in torch.autograd.grad(y.sum(), (q, k, v)):
+        assert grad.count_nonzero() == 0
+
+
+def test_auto_routing(device, monkeypatch):
+    from kuda import flash_attn_auto as auto
+
+    q, k, v = torch.randn(3, 1, 65, 2, 64, dtype=F16, device=device)
+    calls = []
+
+    class Upstream:
+        @staticmethod
+        def flash_attn_func(*args, **kwargs):
+            calls.append((args, kwargs))
+            return q
+
+    flags = {"FLASHATTENTION_DISABLE_HDIM64": False, "FLASHATTENTION_DISABLE_FP16": False}
+
+    def unexpected():
+        raise AssertionError("Unexpected upstream discovery")
+
+    monkeypatch.setattr(auto, "_installed", unexpected)
+    for sm in (70, 75):
+        monkeypatch.setattr(auto, "capability", lambda device, sm=sm: sm)
+        assert auto.backend_for(q, k, v) == "kuda"
+        assert torch.equal(auto.flash_attn_func(q, k, v), fa.flash_attn_func(q, k, v))
+    for sm in (80, 86, 87, 89):
+        monkeypatch.setattr(auto, "capability", lambda device, sm=sm: sm)
+        monkeypatch.setattr(auto, "_installed", lambda: (Upstream, flags))
+        assert auto.backend_for(q, k, v, causal=True) == "upstream"
+        assert auto.flash_attn_func(q, k, v, causal=True) is q
+        assert auto.backend_for(q, k, v, qv=q) == "kuda"
+        assert auto.backend_for(q, k, v, softcap=2.0) == "kuda"
+        assert auto.backend_for(q, k, v, num_splits=0) == "kuda"
+        assert auto.backend_for(q, k, v, pack_gqa=True) == "kuda"
+        assert auto.backend_for(q, k, v, window_size=(0, 1)) == "kuda"
+        assert auto.backend_for(q[:, :8], k, v) == "kuda"
+        assert auto.backend_for(q, k.requires_grad_(True), v) == "kuda"
+        k.requires_grad_(False)
+        flags["FLASHATTENTION_DISABLE_HDIM64"] = True
+        assert auto.backend_for(q, k, v) == "kuda"
+        flags["FLASHATTENTION_DISABLE_HDIM64"] = False
+        monkeypatch.setattr(auto, "_installed", lambda: None)
+        assert auto.backend_for(q, k, v) == "kuda"
+    assert len(calls) == 4
+    for name in fa.__all__:
+        if name != "flash_attn_func":
+            assert getattr(auto, name) is getattr(fa, name)
+
+
+def test_auto_never_retries_a_cuda_error(device, monkeypatch):
+    from kuda import flash_attn_auto as auto
+
+    class Broken:
+        @staticmethod
+        def flash_attn_func(*args, **kwargs):
+            raise RuntimeError("upstream execution failed")
+
+    q, k, v = torch.zeros(3, 1, 128, 4, 64, dtype=F16, device=device)
+    monkeypatch.setattr(auto, "capability", lambda _: 89)
+    flags = {"FLASHATTENTION_DISABLE_HDIM64": False, "FLASHATTENTION_DISABLE_FP16": False}
+    monkeypatch.setattr(auto, "_installed", lambda: (Broken, flags))
+    with pytest.raises(RuntimeError, match="upstream execution failed"):
+        auto.flash_attn_func(q, k, v)
+
+
+@pytest.mark.parametrize("dtype", [F16, BF16, FP8])
+@pytest.mark.parametrize("splits", [1, 3])
+def test_static_cache_graph_and_range_guard(device, dtype, splits):
+    # Integer lengths with the identity page map require no metadata readback.
+    torch.manual_seed(17184)
+    q = _data((2, 2, 4, 64), dtype, device)
+    k = _data((2, 257, 2, 64), dtype, device)
+    v = _data((2, 257, 2, 64), dtype, device)
+
+    def call():
+        return fa.flash_attn_with_kvcache(
+            q, k, v, cache_seqlens=251, num_splits=splits, causal=True
+        )
+
+    with pytest.raises(ValueError):
+        fa.flash_attn_with_kvcache(q, k[:1], v[:1], cache_seqlens=120, num_splits=splits)
+    with pytest.raises(ValueError):
+        fa.flash_attn_with_kvcache(q, k, v, cache_seqlens=258, num_splits=splits)
+    with pytest.raises(ValueError):
+        fa.flash_attn_with_kvcache(q, k, v, cache_seqlens=11, cache_batch_idx=_ints(device, [0, 2]))
+    with torch.cuda.device(device):
+        side = torch.cuda.Stream()
+        side.wait_stream(torch.cuda.current_stream())
+        with torch.cuda.stream(side):
+            call()
+        torch.cuda.current_stream().wait_stream(side)
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=side):
+            out = call()
+        for _ in range(2):
+            v.copy_(_data(v.shape, dtype, device))
+            graph.replay()
+            y, _, _ = _reference(q, k[:, :251], v[:, :251], causal=True)
+            _close(out, y)
+            assert torch.equal(out, call())

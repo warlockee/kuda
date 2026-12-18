@@ -243,11 +243,70 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None):
     return y, lse, p, s
 
 
+def _tile_name(q, k, v, qv, opts, plan):
+    """Choose a vectorized BSHD pipeline or leave the call to the general path."""
+    m, n, d, dv = q.size(1), k.size(1), q.size(-1), v.size(-1)
+    if (
+        not m
+        or not n
+        or opts.margin
+        or q.dtype == torch.bfloat16
+        or ((m + 15) // 16) * plan[0] >= 2**31
+    ):
+        return None
+    if q.dtype == torch.float16 and d == 64 and dv in (256, 512):
+        return f"fa3_qv_{dv}"
+    if qv is not None or d != dv or d not in DIMS:
+        return None
+    simple = (
+        d in (64, 128)
+        and plan[0] == 1
+        and not opts.chunk
+        and not opts.cap
+        and opts.window == (-1, -1)
+    )
+    mode = "fast" if simple else "prefetch"
+    return f"fa3_{mode}_{_TAG[q.dtype]}_{d}"
+
+
+def _vector(t):
+    x = _contiguous(t)
+    return x.clone() if x is not None and x.data_ptr() % 16 else x
+
+
+def _tiles(name, q, k, v, qv, descales, scale, opts, plan, need_lse):
+    b, m, h, _ = q.shape
+    _, n, g, dv = v.shape
+    splits, pack, _ = plan
+    wide = name.startswith("fa3_qv_")
+    size = 16 if wide else 64
+    cols = ((m + size - 1) // size) * splits
+    group = h // g if pack and cols * (h // g) < 2**31 else 1
+    dtype = torch.bfloat16 if q.dtype == FP8 else q.dtype
+    p = q.new_empty((splits, b, m, h, dv), dtype=torch.float32) if splits > 1 else None
+    s = q.new_empty((splits, b, m, h), dtype=torch.float32) if splits > 1 or need_lse else None
+    y = q.new_empty((b, m, h, dv), dtype=dtype) if splits == 1 else None
+    extra = (qv,) if wide else descales
+    launch(
+        "fa3",
+        name,
+        (cols * group, h // group, b),
+        128,
+        (q, k, v, *extra, y, p, s, m, n, h, g, splits, scale, *opts.mask),
+    )
+    if splits > 1:
+        return _combine(p, s, dtype, need_lse)
+    return y, s[0].transpose(1, 2).contiguous() if need_lse else None
+
+
 class _Dense(torch.autograd.Function):
     @staticmethod
-    def forward(ctx, q, k, v, qv, descales, scale, opts, plan, want_lse):
+    def forward(ctx, q, k, v, qv, descales, scale, opts, plan, want_lse, kernel):
         grad = any(ctx.needs_input_grad[:4])
-        y, lse, _, _ = _rows(q, k, v, qv, descales, scale, opts, plan, want_lse or grad)
+        if kernel:
+            y, lse = _tiles(kernel, q, k, v, qv, descales, scale, opts, plan, want_lse or grad)
+        else:
+            y, lse, _, _ = _rows(q, k, v, qv, descales, scale, opts, plan, want_lse or grad)
         if grad:
             ctx.save_for_backward(q, k, v, qv, y, lse)
             ctx.args = (scale, *opts.mask)
@@ -287,7 +346,7 @@ class _Dense(torch.autograd.Function):
                     128,
                     (*inputs, dk, dv_out, *args),
                 )
-        return dq, dk, dv_out, dqv, None, None, None, None, None
+        return dq, dk, dv_out, dqv, None, None, None, None, None, None
 
 
 def _standard(q, k, v, qv, opts):
@@ -310,7 +369,9 @@ def dense(q, k, v, qv, descales, scale, opts, lse):
     _grid(b, n, g)
     scale = _validate(q, k, v, qv, descales, b, scale)
     plan = opts.plan(q.device, b, m, n, h, g)
-    if m and n and plan[0] == 1 and _standard(q, k, v, qv, opts):
+    kernel = _tile_name(q, k, v, qv, opts, plan)
+    training = torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v))
+    if m and n and plan[0] == 1 and _standard(q, k, v, qv, opts) and (training or not kernel):
         return fa2._dense(
             q,
             k,
@@ -323,7 +384,13 @@ def dense(q, k, v, qv, descales, scale, opts, lse):
             softcap=opts.cap,
         )
     return _Dense.apply(
-        *map(_contiguous, (q, k, v, qv)), tuple(map(_contiguous, descales)), scale, opts, plan, lse
+        *map(_vector if kernel else _contiguous, (q, k, v, qv)),
+        tuple(map(_contiguous, descales)),
+        scale,
+        opts,
+        plan,
+        lse,
+        kernel,
     )
 
 

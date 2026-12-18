@@ -5,7 +5,7 @@
   "sources": {
     "attention": "cae86938c5c941d3",
     "bf16": "59d00ec286ab747d",
-    "fa3": "524b26b07dc20020",
+    "fa3": "3d8464b3dc63d782",
     "fusion": "01631fad2041cb37",
     "gguf": "c87f0c6c624c9939",
     "hybrid": "286d4f32a90aed22",
@@ -28,8 +28,8 @@
           "sha256": "a7a668f06e3ad61b986a01ddb638ec7d5edff9bb5793561cc54230ec760544b7"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "20ee1994aa955488ef42828b9f13b7405434c47834bed242ac9144ddc090f544"
+          "entries": 37,
+          "sha256": "baeecc1b0fad5e132cd9298890af5aa46f3c2160bb9e2408bacf7f0e45a7e0a7"
         },
         "fusion": {
           "entries": 21,
@@ -76,6 +76,17 @@
           "HMMA.884.F32.F32.STEP2",
           "HMMA.884.F32.F32.STEP3"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.884.F32.F32.STEP0",
+            "HMMA.884.F32.F32.STEP1",
+            "HMMA.884.F32.F32.STEP2",
+            "HMMA.884.F32.F32.STEP3"
+          ]
+        }
       }
     },
     "sm_75": {
@@ -89,8 +100,8 @@
           "sha256": "1ba315161b4ec5fe2663a0c74ad6b7003386d356a2496b37ae3ee976b807fdd2"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "043a43f8cf2718e607eedabaa42a3ab851d7cf486baae67f2b84b08b3fcd4c25"
+          "entries": 37,
+          "sha256": "8cf1c9f0392d80c09de5a6b3064b4345608653b2d5074525dec8b871576cf04c"
         },
         "fusion": {
           "entries": 21,
@@ -134,6 +145,14 @@
         "f16": [
           "HMMA.1688.F32"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.1688.F32"
+          ]
+        }
       }
     },
     "sm_80": {
@@ -147,8 +166,8 @@
           "sha256": "b9bcf468c180c117a3203b43ec17bad992f0c52ed03fa418a1a08b8ccf48441d"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "406701770791eea57ffe15d087cf666f56a949a5e7eee413dc9e6caa48d84812"
+          "entries": 37,
+          "sha256": "cf8ccd40a4fd4a5d57acf2141686f651e7fd67a4301207ae52f0175243755f3f"
         },
         "fusion": {
           "entries": 21,
@@ -195,6 +214,14 @@
         "bf16": [
           "HMMA.16816.F32.BF16"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.16816.F32"
+          ]
+        }
       }
     },
     "sm_86": {
@@ -208,8 +235,8 @@
           "sha256": "3be85ea62ffb4f572c1abedda952de0a8f4d0c49fe700d3d09215ca0978a38fb"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "80d03419bcdf3945c6b493fda2933561547643178e7cc31b3bfe20f39da4b4f3"
+          "entries": 37,
+          "sha256": "16b5b9de931ba9fbc622e0d26443af9f2b87a62648bc65b57046acfee5bd3ab3"
         },
         "fusion": {
           "entries": 21,
@@ -256,6 +283,14 @@
         "bf16": [
           "HMMA.16816.F32.BF16"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.16816.F32"
+          ]
+        }
       }
     },
     "sm_87": {
@@ -269,8 +304,8 @@
           "sha256": "94ff0ba287b0632bdc0b4a5fff88d8863cb51c98a791bedf65e6cf0423a9863d"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "2f58a0bc324f8713c75595683a1a8d90d6b172c8fdaffa275dd32063de85abd8"
+          "entries": 37,
+          "sha256": "037fb837f909c218b79cab3e1970626ae9215e1180a66cda2a39157f92208e48"
         },
         "fusion": {
           "entries": 21,
@@ -317,6 +352,14 @@
         "bf16": [
           "HMMA.16816.F32.BF16"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.16816.F32"
+          ]
+        }
       }
     },
     "sm_89": {
@@ -330,8 +373,8 @@
           "sha256": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21"
         },
         "fa3": {
-          "entries": 13,
-          "sha256": "ddb479a4972352522577fb4c1369c345f0b3dccffc05094f7881f68036575df0"
+          "entries": 37,
+          "sha256": "2457e15161a74dc7471c6e67013897482e6bf9e0cb1fc350bd30c8e8238dda98"
         },
         "fusion": {
           "entries": 21,
@@ -378,6 +421,14 @@
         "bf16": [
           "HMMA.16816.F32.BF16"
         ]
+      },
+      "fa3": {
+        "checked_forward_kernels": 24,
+        "opcodes": {
+          "f16": [
+            "HMMA.16816.F32"
+          ]
+        }
       }
     }
   }

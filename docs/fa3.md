@@ -11,6 +11,23 @@ python -m kuda.build --arch native --only attention fa3
 python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_attention.py
 ```
 
+## Selecting an implementation
+
+`kuda.flash_attn_3` always uses KUDA. For ordinary FP16 prefill, KUDA tiles the sequence and prefetches K/V in registers while processing the current tile. FP16 matrix products accumulate in FP32. The width 64 and 128 kernels specialize the single-pass case. E4M3FN tiles expand to FP16 on the device. The separate 64+256 and 64+512 FP16 kernels share scores across four warps and support QV. These paths maintain online softmax state without allocating the full score matrix. BF16 and ordinary training still use the existing attention kernels where applicable.
+
+To allow an installed upstream implementation on Ampere or Ada, use the opt-in module below. Warm up first and keep the environment fixed for the life of the process.
+
+```python
+from kuda import flash_attn_auto as fa
+
+print(fa.backend_for(q, k, v, causal=True))
+y = fa.flash_attn_func(q, k, v, causal=True)
+```
+
+The automatic route checks the Python interface hash and build flags of an installed [reference build](../benchmarks/build_fa3_reference.py). Upstream is eligible only for contiguous, aligned, ordinary FP16/BF16 dense inference with D=64, 96 or 128, at least 64 query tokens, at least as many keys as queries and one split. Advanced masks, KV state, QV, FP8, training and the other five entry points stay with KUDA. This is a capability policy. Measure on your shapes before choosing a backend. A broken extension or a failed launch surfaces its error without retrying.
+
+After a full build, `python -m kuda.doctor --full` checks QV, FP8 and split recomposition. The [replay tool](../benchmarks/fa3_replay.py) also checks against CPU FP64 and can replay reference tensors from another device.
+
 ## Interface and limits
 
 | Entry | Contract |
@@ -26,7 +43,7 @@ python -m pytest -q tests/test_fa3.py tests/test_flash_apis.py tests/test_local_
 - QV adds `qv @ v.T` to `q @ k.T` before scaling. The default scale becomes `1 / sqrt(D + Dv)`. Soft-capping follows scaling. V receives gradients from both terms. Deterministic first derivatives use fixed per-row reductions.
 - FP8 inference accepts `torch.float8_e4m3fn` Q/K/V with optional FP32 `q_descale`, `k_descale` and `v_descale` tensors of shape `[batch, KV heads]`. The adapter shares each scale across its query group and returns BF16. FP8 storage does not require native FP8 instructions. QV uses FP16 or BF16.
 - `num_splits=0` requests a heuristic, `1` a single pass and `2..256` explicit partitions. Each extra partition needs FP32 scratch proportional to query rows times value width. `pack_gqa` selects the row order in the general kernel. `sm_margin` limits grid concurrency without reserving physical SMs.
-- Dense calls can replay after warmup in a CUDA graph. Variable-length and checked cache calls read offsets on the host. For scheduler-owned graph capture see [paged attention](serving.md). The vLLM plugin has a separate contract. Dropout, ALiBi and higher-order derivatives are outside this adapter.
+- Dense calls and ordinary read-only dense KV queries with a fixed integer `cache_seqlens` can replay in a CUDA graph after warmup. Capture with the default row mapping and no metadata or padding. A changed length needs recapture. Variable lengths, appends and checked mappings read offsets on the host. For scheduler-owned graph capture see [paged attention](serving.md). The vLLM plugin has a separate contract. Dropout, ALiBi and higher-order derivatives are outside this adapter.
 
 ## Recompose a split cache result
 

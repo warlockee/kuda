@@ -24,7 +24,7 @@ SRC = ROOT.parent / "src/kuda/csrc"
 ARCHS = (70, 75, 80, 86, 87, 89)
 COUNTS = {
     "bf16": 11,
-    "fa3": 13,
+    "fa3": 37,
     "fusion": 21,
     "gguf": 8,
     "hybrid": 5,
@@ -92,6 +92,11 @@ def verify_images(directory):
             else:
                 expected = {"f16": [f"HMMA.884.F32.F32.STEP{i}" for i in range(4)]}
             require(record["opcodes"] == expected, f"Tensor instructions {sm}")
+            require(
+                record["fa3"]
+                == {"checked_forward_kernels": 24, "opcodes": {"f16": expected["f16"]}},
+                f"FA3 tensor instructions {sm}",
+            )
     print(
         f"Both compilers match the current CUDA sources, {len(sources)} modules on each of {len(ARCHS)} targets"
     )

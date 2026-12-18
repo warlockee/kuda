@@ -468,7 +468,7 @@ def _cache_attention(
             raise ValueError("Different query and append request counts")
         add = 0 if k is None else k.size(1)
         additions = [add] * b
-        new_starts = torch.arange(b + 1, device=device, dtype=torch.int32) * add
+        new_starts = torch.arange(b + 1, device=device, dtype=torch.int32) * add if add else None
     count = sum(additions)
     if count >= 2**31:
         raise ValueError("Too many new keys")
@@ -498,9 +498,11 @@ def _cache_attention(
     if type(cache_seqlens) is int:
         if not 0 <= cache_seqlens <= capacity:
             raise ValueError("Invalid cache length")
-        cache_seqlens = torch.full((b,), cache_seqlens, dtype=torch.int32, device=device)
-    old = _vector(cache_seqlens, b, device, "cache_seqlens")
-    previous = old.tolist()
+        previous = [cache_seqlens] * b
+        old = torch.full((b,), cache_seqlens, dtype=torch.int32, device=device)
+    else:
+        old = _vector(cache_seqlens, b, device, "cache_seqlens")
+        previous = old.tolist()
     if any(i < 0 or i + n > capacity for i, n in zip(previous, additions, strict=True)):
         raise ValueError("Cache append exceeds capacity")
     pad = None
@@ -511,8 +513,12 @@ def _cache_attention(
     elif any(m > i + n for m, i, n in zip(qlens, previous, additions, strict=True)):
         # Use the general mask kernel when any leading queries have no keys.
         pad = torch.zeros_like(old)
-    lengths = old + new_starts.diff()
-    _validate(starts, lengths, table, sum(qlens), bound, size, blocks, pad)
+    lengths = old + new_starts.diff() if count else old
+    # The identity page map is valid by construction when it fits the pool.
+    # Query offsets, lengths and padding have already been checked above.
+    # Only user page maps or a smaller pool require a physical page check.
+    if block_table is not None or cache_batch_idx is not None or b > blocks:
+        _validate(starts, lengths, table, sum(qlens), bound, size, blocks, pad)
     flat_q = q.reshape(-1, h, d)
     flat_k = flat_v = slots = None
     if count:
