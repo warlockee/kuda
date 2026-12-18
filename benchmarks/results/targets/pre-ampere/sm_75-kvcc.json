@@ -1,0 +1,358 @@
+{
+  "evidence": "Native KUDA GPU execution",
+  "compiler": "kvcc",
+  "version": "KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | device CUDA 13.5.1\nheaders, CCCL 3.5, libdevice | PTX 8.8 | ptxas, host headers, cudart 12.9.2 |\nsm_70 / sm_75 / sm_80 / sm_86 / sm_87 / sm_89",
+  "cubin_sha256": {
+    "attention": "0d3da74e17233464061260b6b936b22b2bc5bbc1a5f8b8460111b0f390bd2693",
+    "bf16": "1ba315161b4ec5fe2663a0c74ad6b7003386d356a2496b37ae3ee976b807fdd2",
+    "fusion": "3185b0c790ee94c19356ac31f7d7baf02c7857b4f423479b32ceac049ef1a368",
+    "gguf": "29a4fced5859d0aa2e1c42946565851034d04f8cc5cb2c811d452a872ceb5190",
+    "prefill": "0e47ba0080c0c43c8ddc34610159a587809b76980e35a1da3ea51e27ea750139",
+    "quant": "21914e5cc58314511cbdaddeb2453ab7ef169f7a8eb1857ae3ac3c17c9c22d34",
+    "speech": "8dae0199dacfb3692790fa8fba239b340e5f844105b7065c54cb9cf9461b2aac"
+  },
+  "driver_api": 12060,
+  "torch": "2.15.0+ku129.volta.kv135",
+  "cuda": "12.9",
+  "device": {
+    "index": 1,
+    "name": "NVIDIA GeForce RTX 2080",
+    "sm": 75,
+    "attention": {
+      "torch.float16": [
+        {
+          "width": 32,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0006449222564697266,
+            "dq": 0.0009765625,
+            "dk": 0.0009765625,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 0.0006449222564697266,
+            "paged_decode": 0.0003572702407836914
+          }
+        },
+        {
+          "width": 32,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 6.496906280517578e-05,
+            "dq": 6.103515625e-05,
+            "dk": 0.000244140625,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 6.496906280517578e-05,
+            "paged_decode": 2.7395784854888916e-05
+          }
+        },
+        {
+          "width": 64,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.00060272216796875,
+            "dq": 0.00048828125,
+            "dk": 0.0009765625,
+            "dv": 0.00048828125,
+            "paged_prefill": 0.00060272216796875,
+            "paged_decode": 0.0002428293228149414
+          }
+        },
+        {
+          "width": 64,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 7.095932960510254e-05,
+            "dq": 6.103515625e-05,
+            "dk": 6.103515625e-05,
+            "dv": 1.52587890625e-05,
+            "paged_prefill": 7.095932960510254e-05,
+            "paged_decode": 4.240870475769043e-05
+          }
+        },
+        {
+          "width": 80,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0005565881729125977,
+            "dq": 0.0009765625,
+            "dk": 0.001953125,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 0.0005565881729125977,
+            "paged_decode": 0.0002397298812866211
+          }
+        },
+        {
+          "width": 80,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 7.031857967376709e-05,
+            "dq": 6.103515625e-05,
+            "dk": 3.0517578125e-05,
+            "dv": 1.52587890625e-05,
+            "paged_prefill": 7.031857967376709e-05,
+            "paged_decode": 3.166496753692627e-05
+          }
+        },
+        {
+          "width": 96,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0008041858673095703,
+            "dq": 0.0009765625,
+            "dk": 0.0009765625,
+            "dv": 3.814697265625e-06,
+            "paged_prefill": 0.0008041858673095703,
+            "paged_decode": 0.0002422928810119629
+          }
+        },
+        {
+          "width": 96,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 7.703900337219238e-05,
+            "dq": 0.0001220703125,
+            "dk": 6.103515625e-05,
+            "dv": 3.0517578125e-05,
+            "paged_prefill": 7.703900337219238e-05,
+            "paged_decode": 3.743171691894531e-05
+          }
+        },
+        {
+          "width": 128,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0005832910537719727,
+            "dq": 0.0009765625,
+            "dk": 0.001953125,
+            "dv": 0.000244140625,
+            "paged_prefill": 0.0005832910537719727,
+            "paged_decode": 0.00024265050888061523
+          }
+        },
+        {
+          "width": 128,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 8.164346218109131e-05,
+            "dq": 0.0001220703125,
+            "dk": 6.103515625e-05,
+            "dv": 3.0517578125e-05,
+            "paged_prefill": 8.164346218109131e-05,
+            "paged_decode": 4.042685031890869e-05
+          }
+        }
+      ],
+      "torch.bfloat16": [
+        {
+          "width": 32,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0037156343460083008,
+            "dq": 0.0078125,
+            "dk": 0.0078125,
+            "dv": 0.0,
+            "paged_prefill": 0.0037156343460083008,
+            "paged_decode": 0.0019159913063049316
+          }
+        },
+        {
+          "width": 32,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 0.00048592686653137207,
+            "dq": 0.00048828125,
+            "dk": 0.000244140625,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 0.00048592686653137207,
+            "paged_decode": 0.00024372339248657227
+          }
+        },
+        {
+          "width": 64,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0038973093032836914,
+            "dq": 0.0078125,
+            "dk": 0.015625,
+            "dv": 0.0,
+            "paged_prefill": 0.0038973093032836914,
+            "paged_decode": 0.0019480586051940918
+          }
+        },
+        {
+          "width": 64,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 0.0004790574312210083,
+            "dq": 0.00048828125,
+            "dk": 0.000244140625,
+            "dv": 0.0001220703125,
+            "paged_prefill": 0.0004790574312210083,
+            "paged_decode": 0.00043474137783050537
+          }
+        },
+        {
+          "width": 80,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.0074956417083740234,
+            "dq": 0.0078125,
+            "dk": 0.0078125,
+            "dv": 0.0,
+            "paged_prefill": 0.0074956417083740234,
+            "paged_decode": 0.00311279296875
+          }
+        },
+        {
+          "width": 80,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 0.00048117339611053467,
+            "dq": 0.00048828125,
+            "dk": 0.000244140625,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 0.00048117339611053467,
+            "paged_decode": 0.0004627108573913574
+          }
+        },
+        {
+          "width": 96,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.005282402038574219,
+            "dq": 0.0078125,
+            "dk": 0.0078125,
+            "dv": 9.5367431640625e-07,
+            "paged_prefill": 0.005282402038574219,
+            "paged_decode": 0.003331899642944336
+          }
+        },
+        {
+          "width": 96,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 0.0004857182502746582,
+            "dq": 0.0009765625,
+            "dk": 0.00048828125,
+            "dv": 6.103515625e-05,
+            "paged_prefill": 0.0004857182502746582,
+            "paged_decode": 0.00044752657413482666
+          }
+        },
+        {
+          "width": 128,
+          "kv_tokens": 21,
+          "max_abs_error": {
+            "dense": 0.004935026168823242,
+            "dq": 0.0078125,
+            "dk": 0.0078125,
+            "dv": 3.814697265625e-06,
+            "paged_prefill": 0.004935026168823242,
+            "paged_decode": 0.0038155317306518555
+          }
+        },
+        {
+          "width": 128,
+          "kv_tokens": 1027,
+          "max_abs_error": {
+            "dense": 0.0004783719778060913,
+            "dq": 0.0009765625,
+            "dk": 0.00048828125,
+            "dv": 0.0001220703125,
+            "paged_prefill": 0.0004783719778060913,
+            "paged_decode": 0.0004614144563674927
+          }
+        }
+      ]
+    },
+    "linear": {
+      "W4A16": "decode and prefill passed",
+      "W6A16": "decode and prefill passed",
+      "W8A16": "decode and prefill passed"
+    }
+  },
+  "functions": {
+    "attention": [
+      "attn_128",
+      "attn_32",
+      "attn_64",
+      "attn_80",
+      "attn_96",
+      "attn_delta",
+      "attn_dkv_128",
+      "attn_dkv_32",
+      "attn_dkv_64",
+      "attn_dkv_80",
+      "attn_dkv_96",
+      "attn_dq_128",
+      "attn_dq_32",
+      "attn_dq_64",
+      "attn_dq_80",
+      "attn_dq_96",
+      "attn_wide_delta",
+      "attn_wide_local_128",
+      "attn_wide_local_32",
+      "attn_wide_local_64",
+      "attn_wide_local_80",
+      "attn_wide_local_96",
+      "attn_wide_local_dkv_128",
+      "attn_wide_local_dkv_32",
+      "attn_wide_local_dkv_64",
+      "attn_wide_local_dkv_80",
+      "attn_wide_local_dkv_96",
+      "attn_wide_local_dq_128",
+      "attn_wide_local_dq_32",
+      "attn_wide_local_dq_64",
+      "attn_wide_local_dq_80",
+      "attn_wide_local_dq_96",
+      "cache_write",
+      "paged_decode_f16_128",
+      "paged_decode_f16_32",
+      "paged_decode_f16_64",
+      "paged_decode_f16_80",
+      "paged_decode_f16_96",
+      "paged_local_decode_wide_128",
+      "paged_local_decode_wide_32",
+      "paged_local_decode_wide_64",
+      "paged_local_decode_wide_80",
+      "paged_local_decode_wide_96",
+      "paged_local_split_wide_128",
+      "paged_local_split_wide_32",
+      "paged_local_split_wide_64",
+      "paged_local_split_wide_80",
+      "paged_local_split_wide_96",
+      "paged_merge_f16",
+      "paged_merge_wide",
+      "paged_prefill_f16_128",
+      "paged_prefill_f16_32",
+      "paged_prefill_f16_64",
+      "paged_prefill_f16_80",
+      "paged_prefill_f16_96",
+      "paged_split_f16_128",
+      "paged_split_f16_32",
+      "paged_split_f16_64",
+      "paged_split_f16_80",
+      "paged_split_f16_96"
+    ],
+    "bf16": [],
+    "fusion": [],
+    "gguf": [],
+    "prefill": [
+      "mm_4_32_64",
+      "mm_6_32_64",
+      "mm_8_32_64"
+    ],
+    "quant": [
+      "mv_4_1",
+      "mv_6_1",
+      "mv_8_1",
+      "pack_4",
+      "pack_6",
+      "pack_8",
+      "unpack_4",
+      "unpack_6",
+      "unpack_8"
+    ],
+    "speech": []
+  },
+  "model": null
+}

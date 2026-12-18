@@ -3,7 +3,7 @@
   "compiler": "kvcc",
   "version": "KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | device CUDA 13.5.1\nheaders, CCCL 3.5, libdevice | PTX 8.8 | ptxas, host headers, cudart 12.9.2 |\nsm_70 / sm_75 / sm_80 / sm_86 / sm_87 / sm_89",
   "cubin_sha256": {
-    "attention": "e1ea43160b5a921d98f48c15061a9fc48195f8409a1f255437b4909f81e028b0",
+    "attention": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66",
     "bf16": "382710d1ba219fe889c07221449ee0e73e0eec80e9b4dd59eda42b0d8929af21",
     "fusion": "85a8d39b14f6548512021d977e0704d73e01689f3bb7488c0f1492a16112803c",
     "gguf": "4dfa176e22835c22802209280efb83d8b378084a5741dbc3110340b4b04c4c57",
@@ -134,7 +134,7 @@
           "max_abs_error": {
             "dense": 7.37309455871582e-05,
             "dq": 6.103515625e-05,
-            "dk": 6.103515625e-05,
+            "dk": 0.0001220703125,
             "dv": 3.0517578125e-05,
             "paged_prefill": 7.37309455871582e-05,
             "paged_decode": 5.6996941566467285e-05
@@ -233,7 +233,7 @@
             "dense": 0.0005971193313598633,
             "dq": 0.0009765625,
             "dk": 0.00048828125,
-            "dv": 0.0001220703125,
+            "dv": 6.103515625e-05,
             "paged_prefill": 0.0005971193313598633,
             "paged_decode": 0.00039064884185791016
           }
@@ -257,7 +257,7 @@
             "dense": 0.0005866438150405884,
             "dq": 0.0009765625,
             "dk": 0.001953125,
-            "dv": 0.0001220703125,
+            "dv": 6.103515625e-05,
             "paged_prefill": 0.0005866438150405884,
             "paged_decode": 0.00045706331729888916
           }

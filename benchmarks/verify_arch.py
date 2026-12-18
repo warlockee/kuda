@@ -62,8 +62,23 @@ def attention_check(sm, entries):
             expected.update(
                 (f"{prefix}_dq_{width}", f"{prefix}_dkv_{width}", f"paged_decode_{tag}_{width}")
             )
-            forward[f"{prefix}_{width}"] = tag
-            forward[f"paged_prefill_{tag}_{width}"] = tag
+            expected.update(
+                (
+                    f"{prefix}_local_dq_{width}",
+                    f"{prefix}_local_dkv_{width}",
+                    f"paged_local_decode_{tag}_{width}",
+                    f"paged_local_split_{tag}_{width}",
+                )
+            )
+            for local in ("", "local_"):
+                forward[f"{prefix}_{local}{width}"] = tag
+                forward[f"paged_{local}prefill_{tag}_{width}"] = tag
+    if sm not in NATIVE_BF16:
+        expected.update(("attn_wide_delta", "paged_merge_wide"))
+        for width in DIMS:
+            for part in ("", "dq_", "dkv_"):
+                expected.add(f"attn_wide_local_{part}{width}")
+            expected.update((f"paged_local_decode_wide_{width}", f"paged_local_split_wide_{width}"))
     missing = (expected | forward.keys()) - entries
     if missing:
         raise ValueError(f"Missing {sorted(missing)} in {cubin}")

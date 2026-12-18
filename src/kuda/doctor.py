@@ -3,7 +3,7 @@
 import argparse
 import json
 
-from ._arch import NATIVE_BF16, SUPPORTED, parse_archs
+from ._arch import SUPPORTED, parse_archs
 
 
 def attention_check(device, dtype, width, context, rand):
@@ -91,7 +91,7 @@ def check_device(index, full=False):
         if not -100 < probe < 100:
             raise RuntimeError("Invalid result from PyTorch CUDA")
         preload(device)
-        for dtype in [torch.float16] + ([torch.bfloat16] if sm in NATIVE_BF16 else []):
+        for dtype in (torch.float16, torch.bfloat16):
             report["attention"][str(dtype)] = [
                 attention_check(device, dtype, width, context, rand)
                 for width in (DIMS if full else [64])

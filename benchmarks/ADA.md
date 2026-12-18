@@ -15,6 +15,12 @@ The [device script](native_device.py) checks FP16 and BF16 Q/K/V against FP32 Py
 
 The table rounds upper bounds up to six decimal places. Both compilers passed W4A16, W6A16 and W8A16 decode and prefill against FP32 multiplication with dequantized weights. The separate [driver test](../toolchain/tests/parity.py) compared 86 production operators with NVCC on fixed inputs. All outputs agreed byte for byte. It exercised 36 operators in the sequence runner and another 50 with memory guards. Six auxiliary probes are counted separately.
 
+## Cross-check on earlier GPUs
+
+The [TITAN V and RTX 2080 records](results/targets/pre-ampere) use a locally built PyTorch 2.15.0+ku129.volta.kv135 with CUDA 12.9. Each compiler ran the same operator sweep on each card, with separate BF16 storage kernels. Dense queries, backward, paged prefill and split decode all use FP32 arithmetic on these two cards. The 72 resolved symbols in each record include the BF16 software paths. The largest absolute errors across the recorded attention outputs and gradients were 0.001953125 for FP16 and 0.015625 for BF16. The earlier cards have no native BF16 Tensor Core instructions.
+
+[Additional tests](../tests/test_local_attention.py) cover windows, attention chunks, soft-capping, empty rows, packed requests, left-padded KV pages and replay of short cache updates with retired pages. The operator records contain the basic sweep. To exercise the additional cases use `python -m pytest -q tests/test_local_attention.py`. The [vLLM tests](../integration/test_vllm.py) separately exercise the two KV layouts, window sizes including one, logit soft-capping and split decoding. Use FP16 with the vLLM plugin on Volta and Turing.
+
 ## Qwen3-8B
 
 The same [128 prompt IDs and 64 fixed continuation IDs](results/titan-v/fixtures/qwen-128.ids) yield 65 next-token predictions and 64 negative log likelihood values per run. The reference columns count matches with stored TITAN V runs. The Q4 differences from llama.cpp are at positions 56 and 57, counting from zero. Confidence scores can differ while the most likely token stays the same.

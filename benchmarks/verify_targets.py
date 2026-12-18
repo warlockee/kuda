@@ -54,12 +54,12 @@ def verify_images(directory):
         require(set(raw["targets"]) == {f"sm_{sm}" for sm in ARCHS}, "Missing target")
         for sm in ARCHS:
             record = raw["targets"][f"sm_{sm}"]
-            counts = {"attention": 81 if sm >= 80 else 49, **COUNTS}
+            counts = {"attention": 141 if sm >= 80 else 106, **COUNTS}
             modules = record["modules"]
             require({k: v["entries"] for k, v in modules.items()} == counts, f"Entry counts {sm}")
             for cell in modules.values():
                 sha(cell["sha256"])
-            require(record["checked_forward_kernels"] == (20 if sm >= 80 else 10), f"WMMA {sm}")
+            require(record["checked_forward_kernels"] == (40 if sm >= 80 else 20), f"WMMA {sm}")
             if sm >= 80:
                 expected = {"f16": ["HMMA.16816.F32"], "bf16": ["HMMA.16816.F32.BF16"]}
             elif sm == 75:
@@ -72,9 +72,7 @@ def verify_images(directory):
 
 def verify_torch(path):
     data = read(path)
-    require(
-        data["pytorch_git"] == PIN and data["sm"] == list(ARCHS), "PyTorch version or targets"
-    )
+    require(data["pytorch_git"] == PIN and data["sm"] == list(ARCHS), "PyTorch version or targets")
     objects = data["kernels"]
     require(len(objects) == len({o["source"] for o in objects}) == 15, "ATen inputs")
     for row in objects:
@@ -102,9 +100,7 @@ def verify_torch(path):
         require(len(set(counts.values())) == 1 and min(counts.values()) >= len(objects), name)
         require(wheel["matched_kvcc_fatbins"] == (15 if name == "hybrid" else 0), name)
     run = data["activation_suite"]
-    require(
-        run["devices"] and all(d["sm"] in ARCHS for d in run["devices"]), "Runtime devices"
-    )
+    require(run["devices"] and all(d["sm"] in ARCHS for d in run["devices"]), "Runtime devices")
     require(
         run["variants"] == 16 and run["forward_gradient_pairs"] == len(run["devices"]) * 192,
         "Activation coverage",

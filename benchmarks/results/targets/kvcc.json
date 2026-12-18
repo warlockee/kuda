@@ -3,20 +3,20 @@
   "compiler": "kvcc",
   "version": "KUDA-Volta 1.0 (experimental) | LLVM Clang 23.1.8 | device CUDA 13.5.1\nheaders, CCCL 3.5, libdevice | PTX 8.8 | ptxas, host headers, cudart 12.9.2 |\nsm_70 / sm_75 / sm_80 / sm_86 / sm_87 / sm_89",
   "sources": {
-    "attention": "8c72e5ff999f7d06",
-    "bf16": "c7926953240ab558",
-    "fusion": "fc8923107e73f99b",
-    "gguf": "fddc920fe1be34ab",
-    "prefill": "9676966904bedfa8",
-    "quant": "49d7283caf38c888",
-    "speech": "baa437224e082cc0"
+    "attention": "8afcfda3473aefaf",
+    "bf16": "fe2364fc9151a4fa",
+    "fusion": "c29cb499194b6ebc",
+    "gguf": "d67e89b494f27944",
+    "prefill": "a6300c0ef2e187b1",
+    "quant": "93c414d53be665a6",
+    "speech": "87915a40ecf8fd3a"
   },
   "targets": {
     "sm_70": {
       "modules": {
         "attention": {
-          "entries": 49,
-          "sha256": "ebf0a4a6504b0f227ca9d18026a912a4cfc25855d371f56ca55cef9fca5e125b"
+          "entries": 106,
+          "sha256": "8e7e2d67fbafe7a1e79c6358e3b850fe6003fc950b8996f9ca436c8ab75f84f7"
         },
         "bf16": {
           "entries": 11,
@@ -43,7 +43,7 @@
           "sha256": "e2f4da91bfb56adef75670ebe15c7a713519e8d2f48d310c4990aab3c15e1082"
         }
       },
-      "checked_forward_kernels": 10,
+      "checked_forward_kernels": 20,
       "opcodes": {
         "f16": [
           "HMMA.884.F32.F32.STEP0",
@@ -56,8 +56,8 @@
     "sm_75": {
       "modules": {
         "attention": {
-          "entries": 49,
-          "sha256": "eaa5ff1065002ac27647702d43c90f0d6bf1df311b89acd16faac8e712dcabf4"
+          "entries": 106,
+          "sha256": "0d3da74e17233464061260b6b936b22b2bc5bbc1a5f8b8460111b0f390bd2693"
         },
         "bf16": {
           "entries": 11,
@@ -84,7 +84,7 @@
           "sha256": "8dae0199dacfb3692790fa8fba239b340e5f844105b7065c54cb9cf9461b2aac"
         }
       },
-      "checked_forward_kernels": 10,
+      "checked_forward_kernels": 20,
       "opcodes": {
         "f16": [
           "HMMA.1688.F32"
@@ -94,8 +94,8 @@
     "sm_80": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "e289a156d4a35e21d4015b5f8c0e13c5c9ad8811a934a356cb692e81050f2930"
+          "entries": 141,
+          "sha256": "e494aa5eac6ccbc93faacdd1b0645891624420839cceee6c76cdef5e15f2a172"
         },
         "bf16": {
           "entries": 11,
@@ -122,7 +122,7 @@
           "sha256": "7e13e3770d18329953aba735bb7b91c8f9e72ac9c3ed9440bb7ce1823763e2d8"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -135,8 +135,8 @@
     "sm_86": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "738ecc3a472bdab5e903f4ce91a646127656d45d5cd4f8d35ab6ceffa2d49c46"
+          "entries": 141,
+          "sha256": "ba2440c8b85b0e500ae2edd15b8e72ce0a366afedb9f657e5e98b853dfe9496b"
         },
         "bf16": {
           "entries": 11,
@@ -163,7 +163,7 @@
           "sha256": "178215503000c057020768094043d913008d1e628921555dfa6ec9e98b11386a"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -176,8 +176,8 @@
     "sm_87": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "8af95a0223db01cba599e2fd4e86b24352a2a056c835918d4fa9a745233c1b19"
+          "entries": 141,
+          "sha256": "41eb8f74db3403e028fc1c0db477710986c0f3d707b3308c315df2082005403a"
         },
         "bf16": {
           "entries": 11,
@@ -204,7 +204,7 @@
           "sha256": "78e4526afa660d7179054cf140a8466319fba01ce7294de255ca335ac86898d8"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -217,8 +217,8 @@
     "sm_89": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "e1ea43160b5a921d98f48c15061a9fc48195f8409a1f255437b4909f81e028b0"
+          "entries": 141,
+          "sha256": "3de283c7f3859d7142bdd2ece73605c42afa8af6ac08d1b1c3ecf7d5bdb40c66"
         },
         "bf16": {
           "entries": 11,
@@ -245,7 +245,7 @@
           "sha256": "e7b5dc7a1915d5db6dd2ce586f10ad66360fb19cdfaf951c6a1ade28b85efcac"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"

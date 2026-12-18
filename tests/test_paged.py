@@ -100,12 +100,10 @@ def test_paged(device, d, lens, context, layout):
 def test_noncausal(device):
     _case(device, 80, [3, 18], [24, 38], causal=False)
     _case(device, 96, [2, 1], [18, 24], causal=False)
-    major, minor = torch.cuda.get_device_capability(device)
-    if 10 * major + minor in NATIVE_BF16:
-        for d in DIMS:
-            _case(device, d, [3, 18], [24, 38], "interleaved", torch.bfloat16)
-            _case(device, d, [1, 1], [18, 24], "hnd", torch.bfloat16)
-            _case(device, d, [2, 1], [1025, 3], "hnd", torch.bfloat16)
+    for d in DIMS:
+        _case(device, d, [3, 18], [24, 38], "interleaved", torch.bfloat16)
+        _case(device, d, [1, 1], [18, 24], "hnd", torch.bfloat16)
+        _case(device, d, [2, 1], [1025, 3], "hnd", torch.bfloat16)
 
 
 @pytest.mark.parametrize("device", devices)
@@ -144,12 +142,7 @@ def test_page_bounds_and_sharing(device):
 
 @pytest.mark.parametrize(
     "device,dtype",
-    [
-        (dev, dtype)
-        for dev in devices
-        for dtype in [torch.half, torch.bfloat16]
-        if dtype == torch.half or torch.cuda.get_device_capability(dev)[0] == 8
-    ],
+    [(dev, dtype) for dev in devices for dtype in [torch.half, torch.bfloat16]],
 )
 @pytest.mark.parametrize("splits", [1, 5, 32])
 def test_paged_graph(device, dtype, splits):

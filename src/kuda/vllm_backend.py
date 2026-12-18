@@ -13,7 +13,7 @@ from vllm.v1.attention.backend import (
 )
 
 from ._arch import NATIVE_BF16, SUPPORTED
-from .attention import DIMS
+from .attention import DIMS, _score_rule
 from .paged import _scheduled_attention
 
 
@@ -55,7 +55,7 @@ class KudaBackend(AttentionBackend):
 
     @classmethod
     def supports_sliding_window(cls):
-        return False
+        return True
 
     @classmethod
     def supports_combination(cls, head_size, dtype, kv_cache_dtype, *options, **kwargs):
@@ -108,8 +108,6 @@ class KudaImpl(AttentionImpl):
             attn_type != AttentionType.DECODER
             or head_size not in DIMS
             or alibi_slopes is not None
-            or sliding_window is not None
-            or logits_soft_cap
             or kv_sharing_target_layer_name is not None
             or kv_cache_dtype not in ("auto", "float16", "bfloat16")
             or kwargs
@@ -121,6 +119,12 @@ class KudaImpl(AttentionImpl):
             raise NotImplementedError(
                 "Context parallelism requires distributed attention reduction"
             )
+        # vLLM includes the current token in the causal window length.
+        if sliding_window is not None and (type(sliding_window) is not int or sliding_window <= 0):
+            raise ValueError("sliding_window must be a positive token count")
+        self.sliding_window = (-1, -1) if sliding_window is None else (sliding_window - 1, 0)
+        self.logits_soft_cap = 0.0 if logits_soft_cap is None else logits_soft_cap
+        _score_rule(self.sliding_window, 0, self.logits_soft_cap, True)
         self.num_heads = num_heads
         self.head_size = head_size
         self.scale = scale
@@ -173,6 +177,8 @@ class KudaImpl(AttentionImpl):
             meta.seq_lens[:b],
             meta.max_query_len,
             self.scale,
+            window_size=self.sliding_window,
+            softcap=self.logits_soft_cap,
         )
         if self.trace:
             tag = "decode" if meta.max_query_len <= 4 else "prefill"

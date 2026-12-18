@@ -9,7 +9,7 @@ from vllm.platforms.interface import DeviceCapability
 from vllm.v1.attention.backend import AttentionType, CommonAttentionMetadata
 from vllm.v1.attention.backends.registry import AttentionBackendEnum, register_backend
 
-from kuda._arch import AMPERE, SUPPORTED
+from kuda._arch import NATIVE_BF16, SUPPORTED
 from kuda.vllm_backend import KudaBackend, KudaBuilder, KudaImpl
 from kuda.vllm_plugin import register
 
@@ -57,10 +57,10 @@ def config_errors(sm, dtype, *, kv_dtype="auto", width=64, block=16):
     )
 
 
-@pytest.mark.parametrize("sm", [61, *SUPPORTED, 89, 90])
+@pytest.mark.parametrize("sm", [61, *SUPPORTED, 90])
 def test_capabilities(sm):
     assert bool(config_errors(sm, torch.float16)) == (sm not in SUPPORTED)
-    assert bool(config_errors(sm, torch.bfloat16)) == (sm not in AMPERE)
+    assert bool(config_errors(sm, torch.bfloat16)) == (sm not in NATIVE_BF16)
     assert config_errors(sm, torch.float16, width=40)
     assert config_errors(sm, torch.float16, block=15)
     assert config_errors(sm, torch.float16, kv_dtype="fp8")
@@ -75,8 +75,19 @@ def test_decoder_contract():
     out = torch.empty_like(q)
     assert impl.forward(None, q, None, None, None, None, out) is out
     assert not out.any()
+    assert KudaBackend.supports_sliding_window()
+    assert impl.sliding_window == (-1, -1) and impl.logits_soft_cap == 0.0
+    assert KudaImpl(4, 64, 0.125, 2, sliding_window=256).sliding_window == (255, 0)
     for args in (
-        {"sliding_window": 256},
+        {"sliding_window": 0},
+        {"sliding_window": True},
+        {"sliding_window": 2**31},
+        {"logits_soft_cap": float("nan")},
+        {"logits_soft_cap": -0.5},
+    ):
+        with pytest.raises(ValueError):
+            KudaImpl(4, 64, 0.125, 2, **args)
+    for args in (
         {"kv_cache_dtype": "fp8"},
         {"alibi_slopes": [1.0]},
     ):
@@ -87,13 +98,14 @@ def test_decoder_contract():
 @pytest.mark.skipif(os.environ.get("KUDA_TEST_CUDA") != "1", reason="set KUDA_TEST_CUDA=1")
 @pytest.mark.parametrize("mode", ["interleaved", "hnd"])
 @pytest.mark.parametrize("width", [64, 128])
-def test_cache_and_attention(mode, width):
+@pytest.mark.parametrize("window,cap", [(None, None), (9, 0.75), (1, None), (None, 2.0)])
+def test_cache_and_attention(mode, width, window, cap):
     device = torch.device("cuda")
     assert torch.cuda.is_available()
     sm = torch.cuda.get_device_capability(device)
     torch.manual_seed(41)
-    for dtype in [torch.half] + ([torch.bfloat16] if sm[0] * 10 + sm[1] in AMPERE else []):
-        impl = KudaImpl(6, width, 0.125, 2)
+    for dtype in [torch.half] + ([torch.bfloat16] if sm[0] * 10 + sm[1] in NATIVE_BF16 else []):
+        impl = KudaImpl(6, width, 0.125, 2, sliding_window=window, logits_soft_cap=cap)
         shape = (5, 2, 16, 2, width) if mode == "interleaved" else (5, 2, 16, 2 * width)
         cache = torch.zeros(shape, device=device, dtype=dtype)
         table = torch.tensor([[3, 1], [4, 0]], dtype=torch.int32, device=device)
@@ -117,6 +129,11 @@ def test_cache_and_attention(mode, width):
                 mask = torch.ones((n, context), dtype=torch.bool, device=device).triu(
                     context - n + 1
                 )
+                if window:
+                    columns = torch.arange(context, device=device)
+                    mask |= columns[None, :] <= pos[:, None] - window
+                if cap:
+                    scores = cap * (scores / cap).tanh()
                 ys.append(
                     (scores.masked_fill(mask, -torch.inf).softmax(-1) @ value).transpose(0, 1)
                 )

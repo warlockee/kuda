@@ -8,7 +8,7 @@ Kepler users can try the [standalone GGUF decoder](kepler.md) or the [vLLM CPU h
 
 The serving path uses a vLLM V1 general plugin. vLLM schedules requests, owns the block tables and decides which pages are shared. KUDA writes K/V into those pages, runs attention and optionally handles linear projections. The standalone `kuda.generate` path has its own decoder.
 
-| Target | Attention and KV | Status in this checkout |
+| Target | vLLM attention and KV | Status in this checkout |
 | --- | --- | --- |
 | TITAN V, sm_70 | FP16 | GPU execution, Qwen2.5-7B, vLLM 0.19.1 and 1Cat-vLLM 1.6.1 |
 | RTX 2080, sm_75 | FP16 | GPU execution, concurrent chat, streaming and shared prompt tests |
@@ -77,7 +77,8 @@ The entry point is dormant by default. Install the package, set `KUDA_VLLM=1` **
 - One GPU, causal decoder self-attention, head widths 32/64/80/96/128, page size a multiple of 16 and matching Q/K/V and KV cache dtype.
 - The engine supplies independent per-request lengths, cumulative query offsets, physical slots and block tables. A skipped slot is -1. Every updated slot must be exclusively writable. Shared prefix pages are read-only until the scheduler makes a private copy.
 - For sparse, short decode batches and long contexts, multiple blocks can process disjoint parts of the history. A second kernel merges FP32 softmax statistics and value sums. The decision uses capacity so the captured graph can replay as valid lengths change.
-- Sliding windows, ALiBi, logit soft-capping, cascade attention, FP8 cache, context parallelism and non-causal encoder/cross attention are outside the plugin's supported set. Check [the backend](../src/kuda/vllm_backend.py) before trying additional models.
+- The decoder window includes the current token. The plugin converts a window of `N` tokens to `(N - 1, 0)`. It accepts `logits_soft_cap`. The scheduler can release pages before the earliest needed key, retaining logical indices in the table.
+- ALiBi, cascade attention, FP8 cache, context parallelism and non-causal encoder/cross attention are outside the plugin's supported set. Check [the backend](../src/kuda/vllm_backend.py) before trying additional models.
 
 ## Validate on the intended machine
 
@@ -120,8 +121,15 @@ print(b.shape, lse.shape, q.grad.norm())
 | --- | --- |
 | Dense, GQA and MQA | KV heads divide query heads. Causal alignment is bottom-right. Leading fully masked rows produce zeros. Supports first derivatives. |
 | Packed | Both modules have `flash_attn_qkvpacked_func`. FA2 also has KV-packed and packed variable-length forms. |
+| Score options | Both adapters accept `window_size` and `softcap`. FA3 also accepts `attention_chunk`. The mask is the intersection of the requested limits. |
 | Variable length | `flash_attn_varlen_func` uses int32 cumulative offsets. The compatibility path can read metadata on the host and iterate over sequences. Use the paged scheduler for continuous batching. |
 | Cache | `flash_attn_with_kvcache` reads or appends K/V, optionally with rotary embeddings. Pass `block_table` to FA2 or `page_table` to FA3 for paged layouts. The caller updates lengths and must provide private write pages. Inference only. |
 | Diagnostics | With `return_attn_probs=True`, dense FA2 returns `(out, lse, None)` and FA3 returns `(out, lse)`. Cache `return_softmax_lse=True` yields `(out, lse)` and `(out, lse, None, None)` respectively. No dense probability matrix is produced. |
 
-FP16 uses FP32 accumulation. Dense BF16 on Volta/Turing uses FP32 PyTorch math and rounds the output to BF16. Ampere and Ada have native BF16 attention images including paged kernels. Volta and Turing require FP16 pages. Dropout, windows, ALiBi, soft-capping, FP8, QV, deterministic overrides and specialized FA3 scheduling arguments are unsupported. See [the API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.
+To attend to the most recent 128 keys in the same 512-token chunk, use `fa3.flash_attn_func(q, k, v, causal=True, window_size=(127, 0), attention_chunk=512, softcap=30.0)`. The cap maps each scaled score `s` to `30*tanh(s/30)`. An empty row has zero output and negative infinity LSE.
+
+- In FA3 variable-length calls, `seqused_q` and `seqused_k` give the active prefix of each segment. KUDA fills padded outputs and gradients with zeros and padded LSE with negative infinity. Metadata uses int32 on the input device.
+- In cache calls, `cache_leftpad` specifies the start of each prefix. `cache_seqlens` is its absolute end before appending. FA3 accepts packed requests via `cu_seqlens_q` and `cu_seqlens_k_new`. Optional `rotary_seqlens` changes the rotary index independently of the write position.
+- For cache calls `num_splits=0` chooses a schedule and `1` disables splits. Explicit counts from 2 to 32 require at most four queries per request. Split workspaces stay internal.
+- Volta and Turing support BF16 storage with [FP32 arithmetic in registers](operators.md#bf16-compatibility) through the explicit adapters. The vLLM plugin requires FP16 on those GPUs. Ampere and Ada have native BF16 dense and paged attention.
+- Dropout, ALiBi, FP8, QV, deterministic overrides, unequal key and value widths and upstream FA3 scheduler metadata are unsupported. See the [window, cache and gradient tests](../tests/test_local_attention.py) and [API tests](../tests/test_flash_apis.py) for the exact supported calls and error cases.

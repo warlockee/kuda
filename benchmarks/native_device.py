@@ -192,7 +192,7 @@ def verify(row, images=None):
         "Invalid symbol list",
     )
     require(all(calls[k] for k in ("attention", "quant", "prefill")), "Missing native launches")
-    dtypes = ["torch.float16"] + (["torch.bfloat16"] if sm >= 80 else [])
+    dtypes = ["torch.float16", "torch.bfloat16"]
     require(set(device["attention"]) == set(dtypes), "Missing precision")
     for dtype in dtypes:
         cases = device["attention"][dtype]
@@ -203,11 +203,21 @@ def verify(row, images=None):
         )
         prefix = "attn" if dtype == "torch.float16" else "attn_bf16"
         tag = "f16" if dtype == "torch.float16" else "bf16"
+        wide = dtype == "torch.bfloat16" and sm < 80
+        if wide:
+            prefix, tag = "attn_wide", "wide"
         expected_calls = {"cache_write", f"{prefix}_delta", f"paged_merge_{tag}"}
+        if wide:
+            prefix += "_local"
         for w in WIDTHS:
             expected_calls.update([f"{prefix}_{w}", f"{prefix}_dq_{w}", f"{prefix}_dkv_{w}"])
-            for kind in ("decode", "prefill", "split"):
-                expected_calls.add(f"paged_{kind}_{tag}_{w}")
+            if wide:
+                expected_calls.update(
+                    (f"paged_local_decode_wide_{w}", f"paged_local_split_wide_{w}")
+                )
+            else:
+                for kind in ("decode", "prefill", "split"):
+                    expected_calls.add(f"paged_{kind}_{tag}_{w}")
         require(expected_calls.issubset(calls["attention"]), "Missing attention kernels")
         for case in cases:
             values = case["max_abs_error"]

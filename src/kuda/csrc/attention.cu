@@ -2,7 +2,7 @@
 // Volta-compatible attention. Four warps share 32 K/V rows. Each warp owns 16 queries.
 // There is no sequence by sequence storage, cp.async, TMA, or private WMMA
 // fragment-lane mapping. A replicated row factor is loaded through WMMA.
-#include "base.cuh"
+#include "bf_storage.cuh"
 #include <mma.h>
 #include <cuda_bf16.h>
 #include <math_constants.h>
@@ -25,12 +25,12 @@ template<int D, class T=H> struct AttentionTile {
 // engines. All table lookups stay on device, including during graph replay.
 struct PageMap {
     const int *table;
-    int width, size, count, stride, token, head;
+    int width, size, count, stride, token, head, pad=0;
     KD int physical(int b, int idx) const {
-        return table[Size(b)*width+idx/size];
+        return table[Size(b)*width+(idx+pad)/size];
     }
     KD Size address(int block, int idx, int h) const {
-        return Size(block)*stride+Size(idx%size)*token+Size(h)*head;
+        return Size(block)*stride+Size((idx+pad)%size)*token+Size(h)*head;
     }
 };
 template<class T> KD T round16(float);
@@ -39,10 +39,44 @@ template<> KD H round16<H>(float x) { return __float2half_rn(x); }
 template<> KD __nv_bfloat16 round16<__nv_bfloat16>(float x) { return __float2bfloat16_rn(x); }
 #endif
 
-template<int D, bool Paged=false, class T=H>
+// A half-open key interval per query. The inverse interval gives the
+// queries that contribute to a key gradient. Both axes use key coordinates,
+// including the lower-right shift for unequal sequence lengths.
+struct Span {
+    int begin, end;
+};
+struct ScoreRule {
+    int left, right, chunk;
+    float cap;
+    KD static int clip(long long x, int n) {
+        return x<=0 ? 0 : (x>=n ? n : int(x));
+    }
+    template<bool Inverse=false>
+    KD Span span(int row, int shift, int n) const {
+        const long long pos=Inverse ? row : static_cast<long long>(row)+shift;
+        const long long origin=Inverse ? shift : 0;
+        const int before=Inverse ? right : left, after=Inverse ? left : right;
+        long long lo=before<0 ? origin : pos-before;
+        long long hi=after<0 ? origin+n : pos+after+1;
+        if(chunk>0) {
+            // A negative aligned query is in a chunk before the first key.
+            if(pos<0)return {0,0};
+            const long long first=pos-pos%chunk;
+            if(lo<first)lo=first;
+            if(hi>first+chunk)hi=first+chunk;
+        }
+        return {clip(lo-origin,n),clip(hi-origin,n)};
+    }
+    KD float score(float z) const { return cap>0.f ? cap*tanhf(z/cap) : z; }
+};
+#define RULE_ARGS int left,int right,int chunk,float cap
+#define LOCAL_RULE ScoreRule{left,right,chunk,cap}
+
+template<int D, bool Paged=false, class T=H, bool Local=false>
 KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
                        int nq, int nk, int heads, int kvheads, int causal_offset,
-                       float scale, AttentionTile<D,T>& s, PageMap pages={}, int first=0) {
+                       float scale, AttentionTile<D,T>& s, PageMap pages={}, int first=0,
+                       ScoreRule rule={}) {
     constexpr int stride=D+8;
     const int tid=threadIdx.x, lane=tid%32, warp=tid/32;
     const int q0=64*blockIdx.x, h=blockIdx.y, b=blockIdx.z;
@@ -58,10 +92,23 @@ KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
         if(q0+r<nq) value=*reinterpret_cast<const uint4*>(q+(qbase+Size(q0+r)*qstep)*D+c);
         *reinterpret_cast<uint4*>(&s.q[r][c])=value;
     }
+    int begin=0, bound=nk;
+    Span visible={0,nk};
+    if constexpr(Local) {
+        const int shift=causal_offset>=0 ? causal_offset : nk-nq;
+        visible=rule.span(qi,shift,nk);
+        // Endpoints move monotonically across the query tile. Skip entire
+        // K/V tiles on either side before reading global memory.
+        begin=rule.span(q0,shift,nk).begin;
+        bound=rule.span(q0+min(nq-q0-1,63),shift,nk).end;
+    } else if(causal_offset>=0) bound=int(min(unsigned(nk),unsigned(q0)+64+causal_offset));
     // Never dereference an invalid block, even for unchecked engine metadata.
     if constexpr(Paged) {
         bool bad=false;
-        for(int col=tid;col<=(nk-1)/pages.size;col+=128) {
+        if constexpr(Local) if(bound<=begin)return; // output and LSE are preinitialized
+        const int first_col=(pages.pad+begin)/pages.size;
+        const int last_col=(pages.pad+(Local ? bound : nk)-1)/pages.size;
+        for(unsigned col=unsigned(tid)+first_col;col<=unsigned(last_col);col+=128) {
             int page=pages.table[Size(b)*pages.width+col];
             bad |= unsigned(page)>=unsigned(pages.count);
         }
@@ -71,13 +118,11 @@ KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
     #pragma unroll
     for(int col=0;col<D/16;col++) wmma::fill_fragment(acc[col],0.f);
     float maximum=-CUDART_INF_F,den=0.f;
-    int bound=nk;
-    if(causal_offset>=0) bound=min(nk,q0+64+causal_offset);
-    for (int kb=0;kb<bound;kb+=32) {
+    for (unsigned kb=begin;kb<unsigned(bound);kb+=32) {
         for(int i=tid;i<32*(D/8);i+=128) {
             int r=i/(D/8),c=(i%(D/8))*8;
             uint4 key=make_uint4(0,0,0,0),value=key;
-            if(kb+r<nk) {
+            if(kb+r<unsigned(Local ? bound : nk)) {
                 Size pos;
                 if constexpr(Paged) {
                     int page=pages.physical(b,kb+r);
@@ -111,17 +156,24 @@ KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
         float local=-CUDART_INF_F;
         #pragma unroll
         for(int i=0;i<16;i++){
-            int col=2*i+halfwarp, key=kb+col;
+            int col=2*i+halfwarp;
+            unsigned key=kb+col;
             float z=temp.scores[col*16+row]*scale;
-            p[i]=(key<nk && (causal_offset<0 || key<=qi+causal_offset)) ? z : -CUDART_INF_F;
+            if constexpr(Local)
+                p[i]=key>=unsigned(visible.begin) && key<unsigned(visible.end) ? rule.score(z) : -CUDART_INF_F;
+            else
+                p[i]=(key<unsigned(nk) && (causal_offset<0 || key<=unsigned(qi)+causal_offset)) ? z : -CUDART_INF_F;
             local=fmaxf(local,p[i]);
         }
         float next=fmaxf(maximum,fmaxf(local,__shfl_xor_sync(0xffffffff,local,16)));
-        float alpha=__expf(maximum-next);
+        // A later query can have no visible key in early tiles, or at all.
+        // Keep zero mass until a finite score enters the running reduction.
+        const float pivot=Local && next==-CUDART_INF_F ? 0.f : next;
+        float alpha=__expf(maximum-pivot);
         float mass=0.f;
         #pragma unroll
         for(int i=0;i<16;i++){
-            p[i]=__expf(p[i]-next);
+            p[i]=__expf(p[i]-pivot);
             mass+=p[i];
         }
         mass+=__shfl_xor_sync(0xffffffff,mass,16);
@@ -155,7 +207,7 @@ KD void attention(const T* q, const T* k, const T* v, T* out, float* lse,
         __syncthreads();
     }
     if(lse && qi<nq && !halfwarp) lse[qbase+Size(qi)*qstep]=maximum+logf(den);
-    float inv=1.f/den;
+    float inv=Local && den==0.f ? 0.f : 1.f/den;
     #pragma unroll
     for(int j=0;j<D/16;j++) {
         wmma::store_matrix_sync(temp.scores,acc[j],16,wmma::mem_col_major);
@@ -267,10 +319,10 @@ ATTENTION(128)
 // Backward recomputes probabilities from saved logsumexp values in FP32.
 // One warp owns a complete output-gradient row. Separate dQ and dK/dV
 // ownership avoids both atomics across query heads and a quadratic buffer.
-template<int D,bool Query,class T>
+template<int D,bool Query,class T,bool Local=false>
 KD void backward_core(const T *q,const T *k,const T *v,const T *dout,
                       const float *lse,const float *delta,T *dq,T *dk,T *dv,
-                      int nq,int nk,int heads,int kvheads,int off,float scale){
+                      int nq,int nk,int heads,int kvheads,int off,float scale,ScoreRule rule={}){
     const int b=blockIdx.z, h=blockIdx.y;
     const int row=blockIdx.x*(blockDim.x/32)+threadIdx.x/32;
     const int lane=threadIdx.x%32, groups=heads/kvheads;
@@ -281,8 +333,13 @@ KD void backward_core(const T *q,const T *k,const T *v,const T *dout,
     float a[R]={},z[R]={};
     const int head0=Query ? h : kh*groups;
     const int head1=Query ? h+1 : (kh+1)*groups;
-    const int start=(Query || off<0) ? 0 : max(0,row-off);
-    const int end=Query ? (off<0 ? nk : min(nk,row+off+1)) : nq;
+    int start=(Query || off<0) ? 0 : max(0,row-off);
+    int end=Query ? (off<0 ? nk : min(nk,row+off+1)) : nq;
+    if constexpr(Local) {
+        const Span bounds=rule.span<!Query>(row,off>=0 ? off : nk-nq,Query ? nk : nq);
+        start=bounds.begin;
+        end=bounds.end;
+    }
     for(int gh=head0;gh<head1;gh++) {
         const Size q0=Size(b*heads+gh)*nq;
         for(int i=start;i<end;i++){
@@ -300,8 +357,16 @@ KD void backward_core(const T *q,const T *k,const T *v,const T *dout,
                     dp=fmaf(g[j],float(v[ki*D+col]),dp);
                 }
             }
-            float p=__expf(warp_add(qk)*scale-lse[qi]);
-            float ds=p*(warp_add(dp)-delta[qi])*scale;
+            float score=warp_add(qk)*scale, slope=scale;
+            if constexpr(Local) {
+                if(rule.cap>0.f) {
+                    float u=tanhf(score/rule.cap);
+                    score=rule.cap*u;
+                    slope*=fmaf(-u,u,1.f);
+                }
+            }
+            float p=__expf(score-lse[qi]);
+            float ds=p*(warp_add(dp)-delta[qi])*slope;
             #pragma unroll
             for(int j=0;j<R;j++) if(lane+32*j<D){
                 a[j]=fmaf(ds,Query?y[j]:x[j],a[j]);
@@ -369,10 +434,10 @@ ENTRY void cache_write(const H* k, const H* v, H* keys, H* values, const long lo
     }
 }
 
-template<int D, bool Split=false, class T>
+template<int D, bool Split=false, class T,bool Local=false>
 KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageMap map,
                    int row, int end, int heads, int groups, float scale, float (&state)[8][D+2],
-                   float *parts=nullptr, int splits=1) {
+                   float *parts=nullptr, int splits=1, int begin=0, ScoreRule rule={}) {
     const int tid=threadIdx.x, lane=tid&31, warp=tid/32;
     const int h=blockIdx.y, b=blockIdx.z, g=h/(heads/groups);
     const Size dest=Size(row)*heads+h;
@@ -380,7 +445,7 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
     const Size slot=(dest*splits+partition)*(D+2);
     if constexpr(Split) {
         // Scratch starts at zero. A zero denominator marks an empty shard.
-        if(8*partition>=end)return;
+        if(8*partition>=end-begin)return;
     }
     constexpr int R=(D+31)/32;
     float qr[R], sums[R]={};
@@ -391,7 +456,7 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
     }
     float maximum=-CUDART_INF_F,den=0.f;
     bool bad=false;
-    for(int idx=8*partition+warp;idx<end;idx+=8*splits) {
+    for(unsigned idx=unsigned(begin)+8*partition+warp;idx<unsigned(end);idx+=8*splits) {
         int block=map.physical(b,idx);
         if(unsigned(block)>=unsigned(map.count)){bad=true;break;}
         Size off=map.address(block,idx,g);
@@ -402,6 +467,7 @@ KD void paged_step(const T* q, const T* k, const T* v, T* out, float* lse, PageM
             if(j<D)dot=fmaf(qr[i],float(k[off+j]),dot);
         }
         dot=warp_add(dot)*scale;
+        if constexpr(Local)dot=rule.score(dot);
         float next=fmaxf(dot,maximum), alpha=__expf(maximum-next), p=__expf(dot-next);
         #pragma unroll
         for(int i=0;i<R;i++) {
@@ -472,11 +538,23 @@ KD void paged_merge(const float* parts,T* out,float* lse,int splits,int d) {
 #define PAGE_ARGS(T) const T* q, const T* k, const T* v, T* out, float* lse, \
     const int* table, const int* starts, const int* lengths, int tokens, int heads, \
     int groups, int width, int size, int count, int stride, int token, int head, int causal, float scale
-#define PAGE_ROW \
+#define PAGE_METADATA \
     int b=blockIdx.z, first=starts[b], last=starts[b+1], nk=lengths[b]; \
-    if(first<0 || last<=first || last>tokens || nk<last-first || nk>width*size)return; \
+    if(first<0 || last<=first || last>tokens || nk<=0 || nk>width*size)return; \
     int nq=last-first; \
     PageMap map={table,width,size,count,stride,token,head};
+#define PAGE_ROW \
+    PAGE_METADATA \
+    if(nk<nq)return;
+// With left padding only [pad, lengths[b]) holds live keys. Absolute
+// positions drive physical addressing. Visibility uses logical positions.
+#define LOCAL_ROW \
+    PAGE_METADATA \
+    if(leftpad){ \
+        map.pad=leftpad[b]; \
+        if(map.pad<0 || map.pad>=nk)return; \
+        nk-=map.pad; \
+    }
 #define PAGE_KERNELS(D,T,TAG) \
 ENTRY void paged_prefill_##TAG##_##D(PAGE_ARGS(T)) { \
     PAGE_ROW \
@@ -506,4 +584,119 @@ ENTRY void paged_split_##TAG##_##D(PAGE_ARGS(T),float* parts,int splits) { \
 PAGE_DIMS(H,f16)
 #if __CUDA_ARCH__ >= 800
 PAGE_DIMS(__nv_bfloat16,bf16)
+#endif
+
+// Keep the original dense and scheduler entry points independent of the
+// policy arguments. Only a non-default request pays for span or cap logic.
+#define LOCAL_BACK(D,T,NAME,N,Q) \
+ENTRY void NAME##_local_##N##_##D(const T *q,const T *k,const T *v,const T *g,const float *l,const float *t, \
+    T *a,T *b,T *c,int nq,int nk,int h,int kv,int off,float scale,RULE_ARGS){ \
+    backward_core<D,Q,T,true>(q,k,v,g,l,t,a,b,c,nq,nk,h,kv,off,scale,LOCAL_RULE); \
+}
+#define LOCAL_KERNELS(D,T,NAME,TAG) \
+ENTRY void NAME##_local_##D(const T* q,const T* k,const T* v,T* out,float* lse, \
+    int nq,int nk,int h,int kv,int off,float scale,RULE_ARGS){ \
+    __shared__ __align__(32) AttentionTile<D,T> tile; \
+    attention<D,false,T,true>(q,k,v,out,lse,nq,nk,h,kv,off,scale,tile,{},0,LOCAL_RULE); \
+} \
+LOCAL_BACK(D,T,NAME,dq,true) LOCAL_BACK(D,T,NAME,dkv,false) \
+ENTRY void paged_local_prefill_##TAG##_##D(PAGE_ARGS(T),RULE_ARGS,const int* leftpad) { \
+    LOCAL_ROW \
+    if(blockIdx.x*64>=unsigned(nq))return; \
+    __shared__ __align__(32) AttentionTile<D,T> tile; \
+    attention<D,true,T,true>(q,k,v,out,lse,nq,nk,heads,groups,causal?nk-nq:-1,scale,tile,map,first,LOCAL_RULE); \
+} \
+LOCAL_PAGED(D,T,TAG)
+#define LOCAL_PAGED(D,T,TAG) \
+ENTRY void paged_local_decode_##TAG##_##D(PAGE_ARGS(T),RULE_ARGS,const int* leftpad) { \
+    LOCAL_ROW \
+    if(blockIdx.x>=unsigned(nq))return; \
+    const Span keys=LOCAL_RULE.span(blockIdx.x,nk-nq,nk); \
+    if(keys.begin>=keys.end)return; \
+    __shared__ float state[8][D+2]; \
+    paged_step<D,false,T,true>(q,k,v,out,lse,map,first+blockIdx.x,keys.end,heads,groups,scale,state, \
+                              nullptr,1,keys.begin,LOCAL_RULE); \
+} \
+ENTRY void paged_local_split_##TAG##_##D(PAGE_ARGS(T),float* parts,int splits,RULE_ARGS,const int* leftpad) { \
+    LOCAL_ROW \
+    int j=blockIdx.x/splits; \
+    if(j>=nq)return; \
+    const Span keys=LOCAL_RULE.span(j,nk-nq,nk); \
+    if(keys.begin>=keys.end)return; \
+    __shared__ float state[8][D+2]; \
+    paged_step<D,true,T,true>(q,k,v,out,lse,map,first+j,keys.end,heads,groups,scale,state, \
+                             parts,splits,keys.begin,LOCAL_RULE); \
+}
+#define LOCAL_DIMS(T,NAME,TAG) \
+    LOCAL_KERNELS(32,T,NAME,TAG) LOCAL_KERNELS(64,T,NAME,TAG) LOCAL_KERNELS(80,T,NAME,TAG) \
+    LOCAL_KERNELS(96,T,NAME,TAG) LOCAL_KERNELS(128,T,NAME,TAG)
+LOCAL_DIMS(H,attn,f16)
+#if __CUDA_ARCH__ >= 800
+LOCAL_DIMS(__nv_bfloat16,attn_bf16,bf16)
+#else
+// BF16 on Volta and Turing. Read two bytes per element, widen in a
+// register, accumulate in FP32, and round once per stored output. Neither
+// an expanded cache nor a full attention matrix is required.
+struct Wide {
+    BF bits;
+    KD operator float() const { return widen(bits); }
+};
+static_assert(sizeof(Wide)==2, "Expected BF16 storage");
+template<> KD Wide round16<Wide>(float x) { return Wide{narrow(x)}; }
+
+// One warp per dense query. Unlike the paged kernel there is no block
+// reduction or page-table lookup in the inner loop.
+template<int D>
+KD void local_wide(const Wide* q,const Wide* k,const Wide* v,Wide* out,float* lse,
+                    int nq,int nk,int heads,int groups,int off,float scale,ScoreRule rule){
+    int row=4*blockIdx.x+threadIdx.x/32, lane=threadIdx.x%32;
+    if(row>=nq)return;
+    int h=blockIdx.y, b=blockIdx.z;
+    Size dest=Size(b*heads+h)*nq+row;
+    Size base=Size(b*groups+h/(heads/groups))*nk;
+    Span keys=rule.span(row,off>=0 ? off : nk-nq,nk);
+    constexpr int R=(D+31)/32;
+    float qr[R], sums[R]={};
+    #pragma unroll
+    for(int i=0;i<R;i++){
+        int d=lane+i*32;
+        qr[i]=d<D ? float(q[dest*D+d]) : 0.f;
+    }
+    float maximum=-CUDART_INF_F,den=0.f;
+    for(int idx=keys.begin;idx<keys.end;idx++){
+        Size offset=(base+idx)*D;
+        float z=0.f;
+        #pragma unroll
+        for(int i=0;i<R;i++)if(lane+32*i<D)z=fmaf(qr[i],k[offset+lane+32*i],z);
+        z=rule.score(warp_add(z)*scale);
+        float next=fmaxf(maximum,z), alpha=__expf(maximum-next), p=__expf(z-next);
+        #pragma unroll
+        for(int i=0;i<R;i++)if(lane+32*i<D)
+            sums[i]=fmaf(p,v[offset+lane+32*i],alpha*sums[i]);
+        den=fmaf(den,alpha,p);
+        maximum=next;
+    }
+    if(lse && !lane)lse[dest]=maximum+logf(den);
+    #pragma unroll
+    for(int i=0;i<R;i++)if(lane+32*i<D)
+        out[dest*D+lane+32*i]=round16<Wide>(den>0.f ? sums[i]/den : 0.f);
+}
+ENTRY void attn_wide_delta(const Wide *out,const Wide *g,float *delta,int n,int d){
+    row_delta(out,g,delta,n,d);
+}
+ENTRY void paged_merge_wide(const float* parts,Wide* out,float* lse,int splits,int d) {
+    paged_merge(parts,out,lse,splits,d);
+}
+#define WIDE_LOCAL(D) \
+ENTRY void attn_wide_local_##D(const Wide* q,const Wide* k,const Wide* v,Wide* out,float* lse, \
+    int nq,int nk,int h,int kv,int off,float scale,RULE_ARGS){ \
+    local_wide<D>(q,k,v,out,lse,nq,nk,h,kv,off,scale,LOCAL_RULE); \
+} \
+LOCAL_BACK(D,Wide,attn_wide,dq,true) LOCAL_BACK(D,Wide,attn_wide,dkv,false) \
+LOCAL_PAGED(D,Wide,wide)
+WIDE_LOCAL(32)
+WIDE_LOCAL(64)
+WIDE_LOCAL(80)
+WIDE_LOCAL(96)
+WIDE_LOCAL(128)
 #endif

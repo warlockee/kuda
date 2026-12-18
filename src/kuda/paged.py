@@ -11,7 +11,7 @@ import torch
 
 from ._arch import NATIVE_BF16, SUPPORTED
 from ._driver import capability, launch, launch_paged
-from .attention import DIMS, _aligned
+from .attention import DIMS, _aligned, _score_rule
 
 _INT_MAX = (1 << 31) - 1
 
@@ -44,8 +44,8 @@ def _cache(k, v):
     if d not in DIMS or g > 65535 or blocks * size > _INT_MAX:
         raise ValueError("Invalid page geometry")
     sm = capability(k.device)
-    if sm not in SUPPORTED or (k.dtype == torch.bfloat16 and sm not in NATIVE_BF16):
-        raise ValueError("Paged attention requires a KUDA target, BF16 pages require Ampere or Ada")
+    if sm not in SUPPORTED:
+        raise ValueError("Paged attention requires a supported KUDA target")
     # Verify non-overlapping coordinates, including two views of one allocation.
     axes = list(zip(k.stride(), k.shape))
     if k.untyped_storage().data_ptr() == v.untyped_storage().data_ptr():
@@ -121,6 +121,14 @@ def cache_write(key, value, key_cache, value_cache, slot_mapping, *, validate=Tr
         ids = [slot for slot in slots.tolist() if slot != -1]
         if any(i < 0 or i >= blocks * size for i in ids) or len(set(ids)) != len(ids):
             raise ValueError("Invalid or duplicate slot")
+    _write(k, v, slots, key_cache, value_cache)
+
+
+def _write(k, v, slots, key_cache, value_cache):
+    blocks, size, g, d = key_cache.shape
+    n = len(slots)
+    if not n:
+        return
     launch(
         "attention",
         "cache_write",
@@ -144,15 +152,23 @@ def cache_write(key, value, key_cache, value_cache, slot_mapping, *, validate=Tr
     )
 
 
-def _validate(starts, lengths, table, n, max_query, size, blocks):
+def _validate(starts, lengths, table, n, max_query, size, blocks, leftpad=None):
     offsets = starts.tolist()
     if offsets[0] != 0 or offsets[-1] != n:
         raise ValueError("query_start_loc must cover all query tokens")
-    for b, (length, pages) in enumerate(zip(lengths.tolist(), table.tolist())):
+    pads = [0] * len(lengths) if leftpad is None else leftpad.tolist()
+    for b, (length, pages, pad) in enumerate(
+        zip(lengths.tolist(), table.tolist(), pads, strict=True)
+    ):
         nq = offsets[b + 1] - offsets[b]
-        if not 0 <= nq <= max_query or not nq <= length <= len(pages) * size:
+        if (
+            not 0 <= nq <= max_query
+            or not 0 <= pad <= length <= len(pages) * size
+            or (leftpad is None and length < nq)
+        ):
             raise ValueError("Invalid query or context length")
-        if any(not 0 <= block < blocks for block in pages[: (length + size - 1) // size]):
+        active = pages[pad // size : (length + size - 1) // size] if pad < length else []
+        if any(not 0 <= block < blocks for block in active):
             raise ValueError("Invalid physical page in active cache prefix")
 
 
@@ -221,9 +237,23 @@ def _plan(q, bound, capacity, splits=None):
 
 
 def _scheduled_attention(
-    query, key, value, keys, values, slots, table, starts, lengths, bound, scale
+    query,
+    key,
+    value,
+    keys,
+    values,
+    slots,
+    table,
+    starts,
+    lengths,
+    bound,
+    scale,
+    *,
+    window_size=(-1, -1),
+    softcap=0.0,
 ):
     """Checked tensor geometry with lengths and page assignments owned by the engine."""
+    rule = _score_rule(window_size, 0, softcap, True)
     blocks, size, g, d = _cache(keys, values)
     k, v, slots = _prepare_write(key, value, keys, values, slots, g, d)
     q, table, starts, lengths, bound, factor = _prepare_read(
@@ -241,6 +271,14 @@ def _scheduled_attention(
     )
     n, heads, _ = q.shape
     batch, width = table.shape
+    if rule or _wide(q):
+        if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v, keys, values)):
+            raise RuntimeError("Paged attention is inference only")
+        if n:
+            _write(k, v, slots, keys, values)
+        return _read(
+            q, keys, values, table, starts, lengths, bound, factor, True, False, None, rule
+        )
     out = torch.zeros_like(q)
     if n:
         tag = "bf16" if q.dtype == torch.bfloat16 else "f16"
@@ -284,16 +322,24 @@ def paged_attention(
     return_lse=False,
     validate=True,
     splits=None,
+    window_size=(-1, -1),
+    attention_chunk=0,
+    softcap=0.0,
+    cache_leftpad=None,
 ):
     """Read a batch of [total queries, heads, width] from a paged KV cache.
 
     seq_lens includes new tokens. Causality is bottom-right aligned per sequence.
-    Noncausal attention can read the whole prefix. LSE has shape [tokens, heads].
+    With cache_leftpad, only [cache_leftpad, seq_lens) is visible per row.
+    Scores use logical coordinates after removing padding. Rows with no keys
+    have zero output and -inf LSE. LSE has shape [tokens, heads].
     With validate=False the scheduler supplies monotone starts, valid tables and
     a max_query_len upper bound. No host data reads are needed in that mode.
     Short decode may split long contexts into independent FP32 softmax states.
+    Local radii and chunk indices use each request's bottom-right alignment.
     Use splits=1 to disable this or 2..32 for an explicit decode schedule.
     """
+    rule = _score_rule(window_size, attention_chunk, softcap, causal)
     blocks, size, g, d = _cache(key_cache, value_cache)
     q, table, starts, lengths, bound, factor = _prepare_read(
         query,
@@ -308,10 +354,52 @@ def paged_attention(
         g,
         d,
     )
+    if cache_leftpad is not None:
+        cache_leftpad = _indices(cache_leftpad, 1, q.device, "cache_leftpad")
+        if cache_leftpad.shape != lengths.shape:
+            raise ValueError("One left padding value per request required")
+        rule = rule or (-1, 0 if causal else -1, 0, 0.0)
+    if validate:
+        _validate(starts, lengths, table, len(q), bound, size, blocks, cache_leftpad)
+    return _read(
+        q,
+        key_cache,
+        value_cache,
+        table,
+        starts,
+        lengths,
+        bound,
+        factor,
+        causal,
+        return_lse,
+        splits,
+        rule,
+        cache_leftpad,
+    )
+
+
+def _wide(q):
+    return q.dtype == torch.bfloat16 and capability(q.device) not in NATIVE_BF16
+
+
+def _read(
+    q,
+    key_cache,
+    value_cache,
+    table,
+    starts,
+    lengths,
+    bound,
+    factor,
+    causal,
+    return_lse,
+    splits,
+    rule,
+    leftpad=None,
+):
     n, heads, _ = q.shape
     batch, width = table.shape
-    if validate:
-        _validate(starts, lengths, table, n, bound, size, blocks)
+    blocks, size, g, d = key_cache.shape
     out = torch.zeros_like(q)
     lse = (
         torch.full((n, heads), -torch.inf, dtype=torch.float32, device=q.device)
@@ -321,6 +409,14 @@ def paged_attention(
     if n:
         tag = "bf16" if q.dtype == torch.bfloat16 else "f16"
         path, grid, threads, parts = _plan(q, bound, width * size, splits)
+        if _wide(q):
+            tag = "wide"
+            rule = rule or (-1, 0 if causal else -1, 0, 0.0)
+            if path == "prefill":
+                # The FP32 software kernel processes one query per CTA.
+                path, grid, threads = "decode", bound, 256
+        if rule:
+            path = "local_" + path
         launch(
             "attention",
             f"paged_{path}_{tag}_{d}",
@@ -345,6 +441,8 @@ def paged_attention(
                 int(causal),
                 factor,
                 *((parts, parts.size(2)) if parts is not None else ()),
+                *rule,
+                *((leftpad,) if rule else ()),
             ),
         )
         if parts is not None:

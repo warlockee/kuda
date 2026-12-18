@@ -21,9 +21,9 @@ def _options(
     sm_margin,
 ):
     fa2._check_options(window_size=window_size, softcap=softcap, deterministic=deterministic)
+    fa2._score_rule(window_size, attention_chunk, softcap, False)
     if (
         any(t is not None for t in (qv, q_descale, k_descale, v_descale, pack_gqa))
-        or attention_chunk
         or num_splits not in (0, 1)
         or sm_margin
     ):
@@ -62,7 +62,17 @@ def flash_attn_func(
         deterministic,
         sm_margin,
     )
-    return fa2._dense(q, k, v, softmax_scale, causal, return_attn_probs)
+    return fa2._dense(
+        q,
+        k,
+        v,
+        softmax_scale,
+        causal,
+        return_attn_probs,
+        window_size=window_size,
+        attention_chunk=attention_chunk,
+        softcap=softcap,
+    )
 
 
 def flash_attn_qkvpacked_func(
@@ -146,8 +156,6 @@ def flash_attn_varlen_func(
         deterministic,
         sm_margin,
     )
-    if seqused_q is not None or seqused_k is not None:
-        raise NotImplementedError("Pack used tokens before calling varlen attention")
     return fa2._varlen(
         q,
         k,
@@ -159,6 +167,11 @@ def flash_attn_varlen_func(
         softmax_scale,
         causal,
         return_attn_probs,
+        seqused_q=seqused_q,
+        seqused_k=seqused_k,
+        window_size=window_size,
+        attention_chunk=attention_chunk,
+        softcap=softcap,
     )
 
 
@@ -202,16 +215,13 @@ def flash_attn_with_kvcache(
         window_size,
         attention_chunk,
         softcap,
-        num_splits,
+        1,
         pack_gqa,
         False,
         sm_margin,
     )
-    if any(
-        t is not None
-        for t in (cu_seqlens_q, cu_seqlens_k_new, max_seqlen_q, rotary_seqlens, scheduler_metadata)
-    ):
-        raise NotImplementedError("Use paged_attention for packed requests with explicit offsets")
+    if scheduler_metadata is not None:
+        raise NotImplementedError("Upstream FA3 scheduler metadata is unsupported")
     result = fa2.flash_attn_with_kvcache(
         q,
         k_cache,
@@ -226,6 +236,14 @@ def flash_attn_with_kvcache(
         page_table,
         softmax_scale,
         causal,
+        window_size=window_size,
+        attention_chunk=attention_chunk,
+        softcap=softcap,
+        num_splits=num_splits,
+        cu_seqlens_q=cu_seqlens_q,
+        cu_seqlens_k_new=cu_seqlens_k_new,
+        max_seqlen_q=max_seqlen_q,
+        rotary_seqlens=rotary_seqlens,
         rotary_interleaved=rotary_interleaved,
         return_softmax_lse=return_softmax_lse,
     )

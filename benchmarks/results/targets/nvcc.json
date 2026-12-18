@@ -3,24 +3,24 @@
   "compiler": "nvcc",
   "version": "nvcc: NVIDIA (R) Cuda compiler driver\nCopyright (c) 2005-2025 NVIDIA Corporation\nBuilt on Tue_May_27_02:21:03_PDT_2025\nCuda compilation tools, release 12.9, V12.9.86\nBuild cuda_12.9.r12.9/compiler.36037853_0",
   "sources": {
-    "attention": "8c72e5ff999f7d06",
-    "bf16": "c7926953240ab558",
-    "fusion": "fc8923107e73f99b",
-    "gguf": "fddc920fe1be34ab",
-    "prefill": "9676966904bedfa8",
-    "quant": "49d7283caf38c888",
-    "speech": "baa437224e082cc0"
+    "attention": "8afcfda3473aefaf",
+    "bf16": "fe2364fc9151a4fa",
+    "fusion": "c29cb499194b6ebc",
+    "gguf": "d67e89b494f27944",
+    "prefill": "a6300c0ef2e187b1",
+    "quant": "93c414d53be665a6",
+    "speech": "87915a40ecf8fd3a"
   },
   "targets": {
     "sm_70": {
       "modules": {
         "attention": {
-          "entries": 49,
-          "sha256": "ce3f59f6c76390c3fae681ebb1ade43ff0e116d69d76f666b955dd3d1af5862d"
+          "entries": 106,
+          "sha256": "4ed0b0f7bbd0c5477cccad617f7fc34f6c9e4b56578ecf17545fd5e5942b5785"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "4481c4d4f416ac2b2c6b1b924bcc03c1790276ec9179656658a41e273a551ce2"
+          "sha256": "4a9f620c8f364e04e77ba408e411d2224dc8325822c67880c82c2f855cbff993"
         },
         "fusion": {
           "entries": 19,
@@ -43,7 +43,7 @@
           "sha256": "1fa2cddc163b629c5fffcc2310080ca5f244d10fcab9402374e03377b5bf3578"
         }
       },
-      "checked_forward_kernels": 10,
+      "checked_forward_kernels": 20,
       "opcodes": {
         "f16": [
           "HMMA.884.F32.F32.STEP0",
@@ -56,12 +56,12 @@
     "sm_75": {
       "modules": {
         "attention": {
-          "entries": 49,
-          "sha256": "da3203018172b9a645895e47712006ada1bb411610069ab1179cd21e5ea62d15"
+          "entries": 106,
+          "sha256": "2d41beb6ee8f7a4ecc246ec50b9e4970d0f03abfb87e50ee4a60773d84523f18"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "1d79f787be2f5ff79594bf6be7c746f3ed80f96ae6e289e88f88b90cf06d821e"
+          "sha256": "900a541d15c77aa0b3c4cf11886c6ab29d30485d2e076c2176231c25e7a79b15"
         },
         "fusion": {
           "entries": 19,
@@ -84,7 +84,7 @@
           "sha256": "5c0b407498a4c6f84fe32b0798100d0f6c1741e28ea3692ada40d78ac07e3b1c"
         }
       },
-      "checked_forward_kernels": 10,
+      "checked_forward_kernels": 20,
       "opcodes": {
         "f16": [
           "HMMA.1688.F32"
@@ -94,12 +94,12 @@
     "sm_80": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "bf0f91a8d4e2eece2fa2c3381cc9eee994636096f0add57031581191fd5adee4"
+          "entries": 141,
+          "sha256": "2d2ca33f0fe5aedaea55bb40845d4bce163679074000503c930eda434aba1506"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "f6b3674245192c622d602e3cc682f2dc7a56b2016b43dc9c8372281a2af41660"
+          "sha256": "43360b40b3fcb406960c83ec00e2b27e21332fbe710ea012ef185ed714459651"
         },
         "fusion": {
           "entries": 19,
@@ -122,7 +122,7 @@
           "sha256": "1a43a8c916dcf1ca76203deb37f992004d615e0bf260a7e99bea8e19c6018bed"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -135,12 +135,12 @@
     "sm_86": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "d6d04b480947b95b5aef32d74bf3a9b457cabfdcafc5923f626fb8ba691df6c0"
+          "entries": 141,
+          "sha256": "d955203851f4e2224322d3a295b5ec45159b3b2c5017cbd888d87cd88fe0ad01"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "2f1c5df686baa047bc7d76d7540a745152f643166371a6a329bed6d70b1f6b6d"
+          "sha256": "7a09246411e6260a032745577dab908e779f33079d48ba9d36d210ad57515d54"
         },
         "fusion": {
           "entries": 19,
@@ -163,7 +163,7 @@
           "sha256": "14aea1814e6c0b6ff93a2e13271337e32f069337a238596140709f3c3d8485f7"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -176,12 +176,12 @@
     "sm_87": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "bfd4534353dadeaba27999f94e8c3c540f3027fb138d3636f9121d39e97db48a"
+          "entries": 141,
+          "sha256": "3c55ec39d7950c16b922511056e6fecf45d71f74e5dcdc14a45a0df222c5f7df"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "52af10c227d346f074856fb7b570bf37cbb27992172d68b31a2493d2c5212fd3"
+          "sha256": "5184a9d4e667b893541914baac79b82fe9f2b69ce0586c640005653899f94794"
         },
         "fusion": {
           "entries": 19,
@@ -204,7 +204,7 @@
           "sha256": "21f9a8a20af010d777bef5ce13a98f62027857111a212eccf4eb3dcb02395213"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"
@@ -217,12 +217,12 @@
     "sm_89": {
       "modules": {
         "attention": {
-          "entries": 81,
-          "sha256": "d1700ab2b607deb66887598a76731c3bd6a2ff85081e48e2842148865f1d58e5"
+          "entries": 141,
+          "sha256": "d04c5f760903e296b1a36944724fb21af129c47c40043860a98f51137e77f96a"
         },
         "bf16": {
           "entries": 11,
-          "sha256": "5eacf4141ed1de6e51f3f7690ef3442fcb7d159d0d6f1d5b958f21c7b4039ee8"
+          "sha256": "b43e3d39a66797d7be135c3ecd89fa4d4e5a6ca2074e1588e2c338d0fb0ecdd6"
         },
         "fusion": {
           "entries": 19,
@@ -245,7 +245,7 @@
           "sha256": "da264e0af11fd2343938eb7fe276633e27594c5581f0f925909ac48074c1613f"
         }
       },
-      "checked_forward_kernels": 20,
+      "checked_forward_kernels": 40,
       "opcodes": {
         "f16": [
           "HMMA.16816.F32"

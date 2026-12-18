@@ -86,3 +86,24 @@ def test_ada_operator_parity():
     assert len(set(record["probes"])) == 6
     assert record["comparison"] == "byte-identical on the tested inputs"
     assert "92 OK, 0 FAIL, 0 SKIP, 0 UNSTABLE" in record["summary"]
+
+
+@pytest.mark.parametrize("sm,name", [(70, "NVIDIA TITAN V"), (75, "NVIDIA GeForce RTX 2080")])
+def test_software_bf16(sm, name):
+    records = []
+    for compiler in ("kvcc", "nvcc"):
+        row = nd.read(nd.DATA / f"pre-ampere/sm_{sm}-{compiler}.json")
+        assert nd.verify(row) is None
+        assert row["compiler"] == compiler and row["device"]["sm"] == sm
+        assert row["device"]["name"] == name and row["model"] is None
+        assert all("bf16" not in f for f in row["functions"]["attention"])
+        for dt, cases in row["device"]["attention"].items():
+            limit = 0.003 if dt == "torch.float16" else 0.02
+            assert max(max(case["max_abs_error"].values()) for case in cases) <= limit
+        records.append(row)
+    for field in ("torch", "cuda", "driver_api", "functions"):
+        assert records[0][field] == records[1][field]
+    row = records[0]
+    row["functions"]["attention"].remove("paged_local_decode_wide_128")
+    with pytest.raises(ValueError, match="kernels"):
+        nd.verify(row)

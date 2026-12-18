@@ -13,9 +13,9 @@ Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT clas
 | Workload | Implementation | Boundaries |
 | --- | --- | --- |
 | Local language models | GGUF, AWQ GEMM and GPTQ INT4 checkpoints, fused W4/W6/W8 × FP16 decode, FP16 WMMA prompt processing with FP32 accumulation, GPU KV cache and graph replay | Dense Qwen2/2.5/3 and conventional Llama with compatible RoPE. Equal-length batches of 1–4, greedy generation. No MoE or scaled RoPE. |
-| [vLLM serving](docs/serving.md) | V1 plugin, paged KV cache, mixed request lengths, continuous batching, decode graphs and optional KUDA projections | One GPU, causal decoder attention. Tested with vLLM 0.19.1 and 1Cat-vLLM 1.6.1. |
-| PyTorch attention | Tiled online softmax, grouped-query attention, causal offsets and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 on all targets, BF16 kernels on Ampere and Ada. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
-| BF16 | Volta and Turing use checked scaling or FP32. Ampere and Ada have a native BF16 dense and paged attention path with FP32 accumulation. | KUDA leaves the device capability and autocast policy unchanged. Hopper-only FlashAttention-3 kernels and FP8 are outside the API subset. |
+| [vLLM serving](docs/serving.md) | V1 plugin, paged KV cache, mixed request lengths, sliding windows, logit soft-capping, graph replay and optional KUDA projections | One GPU, causal decoder attention. Tested with vLLM 0.19.1 and 1Cat-vLLM 1.6.1. |
+| PyTorch attention | Online softmax, GQA, local windows, chunk masks, soft-capping and first-order backward | Head dimensions 32, 64, 80, 96 and 128. FP16 and BF16 storage on all six PyTorch targets. Explicit adapters cover common FlashAttention 2 and 3 signatures. |
+| BF16 | Volta and Turing widen BF16 attention operands in registers and use FP32 math. Ampere and Ada have a native BF16 dense and paged attention path with FP32 accumulation. | KUDA leaves the device capability and autocast policy unchanged. Hopper-only FlashAttention-3 kernels and FP8 are outside the API subset. |
 | Speech and images | Multilingual Whisper short-clip transcription, FP32 MMS-TTS and FP16 ViT classification | Greedy ASR up to 30 seconds per clip, single-speaker synthesis, one image per example. Graph capture depends on shape. |
 
 ## Quick start
