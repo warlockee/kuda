@@ -35,7 +35,7 @@ kuda = "src/kuda"
 
 [tool.setuptools.package-data]
 "kuda.kepler" = ["*.cu"]
-"kuda.csrc" = ["*.cuh", "*.cu", "*.c"]
+"kuda.csrc" = ["*.cuh", "*.cu", "*.c", "volta/*.cu"]
 "kuda._bridge" = ["kuda.c"]
 "kuda._headers" = ["kuda.h"]
 

@@ -9,7 +9,7 @@ from torch.nn import functional as F
 
 from . import flash_attn as fa2
 from ._arch import SUPPORTED
-from ._driver import capability, launch, launch_fa3_cache
+from ._driver import GQA7_ENABLED, capability, launch, launch_fa3_cache
 from .attention import DIMS, _score_rule
 from .paged import _span
 
@@ -210,6 +210,32 @@ def _cache_group(q, k, v, qv, b, m, plan):
     return 1
 
 
+def _gqa7_splits(q, b, m, width, size, g, dv, opts, plan):
+    """Choose a static vLLM grid without ever reading lengths from the device."""
+    if (
+        not GQA7_ENABLED
+        or not 1 <= b <= 4
+        or m != 1
+        or q.shape != (b, 28, 128)
+        or (g, dv) != (4, 128)
+        or q.dtype != torch.float16
+        or size != 16
+        or not 2048 <= width * size <= 8192
+        or opts.splits
+        or opts.margin
+        or not plan[1]
+        or not opts.causal
+        or opts.mask != (-1, 0, 0, 0.0)
+        or capability(q.device) != 70
+    ):
+        return 0
+    # Each block uses 28.875 KiB of shared memory and keeps the seven FP32
+    # accumulators in registers. Two blocks per SM give 40 splits for a
+    # single 28:4 request on TITAN V. Cap the scratch for wider batches.
+    sms = torch.cuda.get_device_properties(q.device).multi_processor_count
+    return min(40, max(2, 2 * sms // (b * g)))
+
+
 def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, group=0, padded=False):
     h, d, g, dv = q.size(-2), q.size(-1), k.size(-2), v.size(-1)
     splits, pack, limit = plan
@@ -228,6 +254,12 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, gro
                 size, lengths = lengths, None
         else:
             b, width, size = len(table), table.size(1), k.size(1)
+            # Only the engine-owned padded path may change the internal
+            # split count. Public FA3 plans and partial outputs stay intact.
+            if padded and group == 1 and not need_lse and qv is None and pad is None:
+                parts = _gqa7_splits(q, b, m, width, size, g, dv, opts, plan)
+                if parts:
+                    group, splits = 7, parts
         n = 0
         batch, length = 1, len(q)
         params = (

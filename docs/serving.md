@@ -74,6 +74,22 @@ The optional `--fa3` switch sets `KUDA_VLLM_FA3=1` in the worker environment. Se
 
 When a long temporary directory causes a ZeroMQ IPC path error, set `VLLM_RPC_BASE_PATH` to a short private directory before launching the server. For example, run `export VLLM_RPC_BASE_PATH="$(mktemp -d /tmp/kuda-XXXXXXXX)"` in the serving shell and remove that empty directory after shutdown.
 
+### Share each KV read across seven query heads on Volta
+
+Qwen2.5-7B uses 28 query heads and four KV heads. Each KV head serves seven queries. A separate, opt-in kernel lets one thread block read a slice of a KV head once and update seven FP32 softmax states. The standard kernels stay available for other shapes.
+
+With the vLLM 0.19.1 environment and the pinned AWQ weights, run these commands on a TITAN V. Build the extra image in the same `KUDA_CACHE` as the base images.
+
+```sh
+python -m kuda.build --compiler nvcc --arch 70 --only attention fa3 quant fa3_gqa7
+KUDA_VLLM_FA3_GQA7=1 python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ \
+  --fa3 --prefix-cache --trace --context 8192 --chunk 512 --port 8017 --name kuda-awq
+```
+
+Set the environment variable before importing KUDA in an embedded worker. It is read once to keep CUDA graphs stable. The opt-in worker preloads the extra image on `sm_70`. A missing image raises an error before writing any cache entries. Restart without that variable to use the standard FA3 path. Omit `--fa3` as well for the original KUDA paged reader.
+
+The specialization requires FP16, 28 query heads, four KV heads, width 128, 16-token pages and a page table covering 2,048 to 8,192 positions. It handles one query position per request in batches of one to four, full causal attention and no score cap. The graph uses the table capacity, so an early decode step can see a shorter actual sequence. With 80 SMs the split counts are 40, 20, 13 and 10 respectively. The scheduler still owns block sharing and slot writes. Direct FA3 calls, prefill, explicit split counts and other devices retain their usual dispatch.
+
 ## Try a local model
 
 Start at the repository root with GCC and a CUDA 12.9 toolkit on `PATH`. See [build instructions](build.md) for the compiler options. Use a supported GPU index in `CUDA_VISIBLE_DEVICES`. The model fetch step connects to Hugging Face. Existing local checkpoints work offline.

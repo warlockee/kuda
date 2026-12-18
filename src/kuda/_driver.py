@@ -4,6 +4,7 @@ import ctypes as C
 import functools
 import hashlib
 import json
+import os
 import threading
 
 import torch
@@ -14,6 +15,8 @@ from ._paths import bridge_path, target
 P, Int32, U = C.c_void_p, C.c_int, C.c_uint
 _lock = threading.RLock()
 _modules = {}
+# Keep the choice stable for the lifetime of captured CUDA graphs.
+GQA7_ENABLED = os.environ.get("KUDA_VLLM_FA3_GQA7") == "1"
 
 
 def _missing(sm):
@@ -81,6 +84,11 @@ def _module(lib, sm, name):
             raise RuntimeError("Warm up the KUDA operators before CUDA graph capture")
         path = target(name, sm)
         if not path.is_file() or not path.with_suffix(".json").is_file():
+            if name == "fa3_gqa7":
+                raise RuntimeError(
+                    "Missing optional Volta image. Run python -m kuda.build --arch 70 "
+                    "--only fa3_gqa7 or unset KUDA_VLLM_FA3_GQA7 before starting the worker"
+                )
             _missing(sm)
         data = path.read_bytes()
         meta = json.loads(path.with_suffix(".json").read_text())
@@ -98,8 +106,11 @@ def preload(
 ):
     with torch.cuda.device(device), _lock:
         torch.empty(1, device="cuda")
+        sm = capability(device)
         for name in modules:
-            _module(_lib(), capability(device), name)
+            _module(_lib(), sm, name)
+            if name == "fa3" and GQA7_ENABLED and sm == 70:
+                _module(_lib(), sm, "fa3_gqa7")
 
 
 def _function(lib, sm, mod, fns, kernel):
@@ -151,7 +162,8 @@ def launch_fa3_cache(kernel, tag, tensors, scalars, scale, cap):
         sm = capability(dev)
         lib = _lib()
         with _lock:
-            mod, fns = _module(lib, sm, "fa3")
+            module = "fa3_gqa7" if kernel == "fa3_cache_f16_128_7" else "fa3"
+            mod, fns = _module(lib, sm, module)
             attend = _function(lib, sm, mod, fns, kernel)
             combine = _function(lib, sm, mod, fns, "fa3_combine_" + tag)
         stream = torch.cuda.current_stream(dev).cuda_stream

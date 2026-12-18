@@ -75,6 +75,22 @@ python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ --fa3 --trace --prefix-cache
 
 临时目录太深会触发 ZeroMQ 的 IPC 路径长度错误。可在启动服务的终端里执行 `export VLLM_RPC_BASE_PATH="$(mktemp -d /tmp/kuda-XXXXXXXX)"`，用短路径的私有目录承载套接字。服务退出后可删除该空目录。
 
+### 在 Volta 上让七个查询头共用一次 KV 读取
+
+Qwen2.5-7B 有 28 个查询头和 4 个 KV 头，每个 KV 头供 7 个查询头使用。可选内核让同一线程块读取一段 KV 后，同时更新 7 组 FP32 softmax 状态。其他形状继续使用原有内核。
+
+在 TITAN V 上先准备 vLLM 0.19.1 环境和指定版本的 AWQ 权重。基础模块和可选模块应使用同一个 `KUDA_CACHE`。
+
+```sh
+python -m kuda.build --compiler nvcc --arch 70 --only attention fa3 quant fa3_gqa7
+KUDA_VLLM_FA3_GQA7=1 python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ \
+  --fa3 --prefix-cache --trace --context 8192 --chunk 512 --port 8017 --name kuda-awq
+```
+
+嵌入服务时，在工作进程导入 KUDA 前设置环境变量。它只读取一次，保证 CUDA Graph 重放期间的调度稳定。在 `sm_70` 上开启选项后，工作进程会预加载额外的内核文件。缺少文件会在写缓存前报错。去掉环境变量并重启可恢复默认 FA3，同时去掉 `--fa3` 可恢复原 KUDA 分页读取。
+
+该内核只处理 FP16、28 个查询头、4 个 KV 头、头宽 128、每页 16 个词元、页表容量 2,048 到 8,192 的情况。每次 1 到 4 个请求，每个请求一个查询位置，使用完整因果注意力，不限制分数。图按页表容量选择内核，序列的实际长度可以更短。80 个 SM 上按批量分别使用 40、20、13、10 个分片。引擎仍负责页共享和写入位置。公开 FA3 接口、预填充、显式分片数及其他显卡的调度不变。
+
 ## 启动本地服务
 
 在仓库根目录使用 Linux x86-64、Python 3.12、GCC 和 CUDA 12.9 开发工具。为 vLLM 单独创建环境，避免与独立推理、语音和图像示例的 Transformers 4 依赖冲突。选择对应的 GPU 序号。下载脚本会联网获取固定版本的模型，已有本地权重可以跳过。

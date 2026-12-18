@@ -11,7 +11,7 @@ from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
 from ._arch import SUPPORTED, parse_archs
-from ._paths import CACHE, SRC, bridge_path, bridge_sources, target
+from ._paths import CACHE, SRC, bridge_path, bridge_sources, kernel_source, target
 
 
 def enable_bridge(work):
@@ -83,7 +83,12 @@ def main():
     )
     p.add_argument("--compiler", choices=["nvcc", "nvcc-volta", "kvcc"], default=None)
     p.add_argument("--jobs", type=int, default=2)
-    p.add_argument("--only", nargs="+", choices=names)
+    p.add_argument(
+        "--only",
+        nargs="+",
+        choices=[*names, "fa3_gqa7"],
+        help="Build selected modules. The optional fa3_gqa7 image requires --arch 70.",
+    )
     p.add_argument("--force", action="store_true")
     p.add_argument("--verbose", action="store_true")
     args = p.parse_args()
@@ -91,6 +96,8 @@ def main():
         sms = native_archs() if args.arch == "native" else parse_archs(args.arch)
     except ValueError as exc:
         p.error(str(exc))
+    if "fa3_gqa7" in (args.only or ()) and sms != [70]:
+        p.error("Build the optional fa3_gqa7 image separately with --arch 70")
     compiler = args.compiler or ("nvcc-volta" if shutil.which("nvcc-volta") else "nvcc")
     tool = shutil.which(compiler)
     if not tool:
@@ -122,7 +129,9 @@ def main():
                 cmd.extend(["-Wno-deprecated-gpu-targets", "-lineinfo"])
                 if args.verbose:
                     cmd.append("-Xptxas=-v")
-            cmd.extend([str(SRC / (name + ".cu")), "-o", str(obj)])
+            if name == "fa3_gqa7" and compiler != "kvcc":
+                cmd.append("--entries=fa3_cache_f16_128_7,fa3_combine_f16")
+            cmd.extend([str(kernel_source(name)), "-o", str(obj)])
             print("Compile", name, f"sm_{sm}", compiler, flush=True)
             sp.run(cmd, check=True)
             data = obj.read_bytes()
