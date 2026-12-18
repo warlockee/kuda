@@ -1,5 +1,7 @@
 # Reproducing the TITAN V measurements
 
+**[RX 7600 XT](../docs/rocm.md)** · [中文](../docs/rocm.zh-CN.md). Run the separate HIP qualification and compare exact sequences across GPU vendors. The CUDA qualification tools below do not certify an AMD device.
+
 **[vLLM prefix reuse on Volta](VOLTA-GQA7.md)** · [中文](VOLTA-GQA7.zh-CN.md) · [Raw runs](results/volta-gqa7/). Compare three KUDA readers on the same AWQ weights. Six processes cover single requests and batches of four, with latency and aggregate throughput. Verify offline using `python -S benchmarks/verify_volta_gqa7.py`.
 
 **[FlashAttention 3 calls](FA3.md)** · [中文](FA3.zh-CN.md) · [Reproduction](FA3-REPRODUCE.md). Compare Qwen3-8B Q4 and Q6 with llama.cpp, inspect Whisper and vLLM, and replay RTX 4090 tensors on older GPUs. Run `python -S benchmarks/fa3_report.py kuda-fa3.html` for a standalone bilingual report.

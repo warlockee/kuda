@@ -1,0 +1,58 @@
+{
+  "gpu": "AMD Radeon RX 7600 XT",
+  "mode": "answers",
+  "model": "small",
+  "weights": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+  "fixture": "c11c9f3f2142e2d4ff0565f4e33d7d4cc6d65c9c50f4c5e80d77556008539894",
+  "suite": "9889635a3c762e85c69c8b6e8c8843a47e6892d6bb4c6c4a3d2499e5a57f2a8e",
+  "before": {
+    "edge": 42,
+    "hotspot": 43,
+    "mem": 56,
+    "status": "UNTHROTTLED"
+  },
+  "arch": "gfx1102",
+  "torch": "2.15.0+rocm10.2.0",
+  "hip": "7.17.26434",
+  "source": "060d02e392acc6ae72f495fbcffb562795896ae7b4b61f8b0f13ee14b43d2df1",
+  "images": {
+    "fusion": "6d81f2aae0636533ad8601e38f82ead3b34868f4c166925ece56818fef7af764",
+    "quant": "c33050aa9aa1771d1b20c13effd6ec72fa26a628cf2b13c4a6380057f7221fb4",
+    "gguf": "a0d4e4036537e16ee8878b46c43b93770ba515a76394174ed98e59541ca5c379",
+    "attention": "936382d3128d07748879c0c9f000e41953330e22f488fd54a53b0e2c0be4845b",
+    "prefill": "ff42d10b14e7f4018a1af25fca8484b78e8c5efb1e488b49828d4db6e5d5fd76"
+  },
+  "load_ms": 2352.016974,
+  "layers": 24,
+  "peak_allocated": 491169280,
+  "after": {
+    "edge": 43,
+    "hotspot": 44,
+    "mem": 58,
+    "status": "UNTHROTTLED"
+  },
+  "rows": [
+    {
+      "case": "en-france",
+      "ids": [
+        12095,
+        13,
+        1084,
+        374,
+        279,
+        7772,
+        3283,
+        304,
+        4505,
+        323,
+        279,
+        2086,
+        7772,
+        304,
+        279,
+        1879
+      ],
+      "exact": true
+    }
+  ]
+}

@@ -2,6 +2,8 @@
 
 [简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [vLLM and attention](docs/serving.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
 
+**[Experimental AMD path](docs/rocm.md).** We ran Qwen3-8B Q4_K_M and Q6_K through KUDA's standalone decoder on a Radeon RX 7600 XT. On both weights all 16 bilingual output sequences matched the corresponding TITAN V KUDA runs. The ROCm path uses offline HIP code objects and RDNA 3 matrix instructions. It covers one wave32 target, `gfx1102`. FA3 and vLLM remain outside this AMD test.
+
 **[Long prefix hits on TITAN V](benchmarks/VOLTA-GQA7.md).** With Qwen2.5-7B-AWQ in vLLM, four identical concurrent requests with 8,112 cached tokens reached 207.51 aggregate decode tok/s, up from 90.39 on the original KUDA reader. Single-request decode rose from 75.30 to 85.89 tok/s. The kernel is optional. Short prompts took longer overall.
 
 Run quantized Qwen and Llama models, Whisper, single-speaker VITS and a ViT classifier on a 12 GB NVIDIA TITAN V. The Python package provides offline-compiled kernels and explicit PyTorch integration. The repository also contains the Linux KUDA driver bridge, a compiler experiment and an experimental source recipe for PyTorch 2.16.0.

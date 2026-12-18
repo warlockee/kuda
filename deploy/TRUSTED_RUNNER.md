@@ -38,6 +38,6 @@ Use the parallel flag only when board power and cooling permit. The smoke test a
 
 * Use the numerical job for the supported NVIDIA targets on Linux x86-64. CPU-only runners can verify public traces, independent of a CUDA installation. A CPU replay does not validate the current physical card.
 * The current Qwen3.5 records cover TITAN V, GeForce RTX 2080 and GeForce RTX 4090 with specific configurations. Each GPU has its own host, driver, toolkit, PyTorch and device-code dependencies. A missing device or a skip gets recorded as unverified. A 4090 cannot certify a Volta device.
-* A Jetson board needs host-specific validation. There is no AMD/ROCm job in this CUDA template. Keep it out of a green matrix until a separate implementation and numerical reference exist.
+* A Jetson board needs host-specific validation. Keep AMD separate from this CUDA template. The [RX 7600 XT qualification](../docs/rocm.md) uses its own HIP build, numerical checks and standalone GGUF replay. A passing result only covers those workloads on the measured board.
 * If a device is busy, telemetry is unavailable, temperatures rise beyond the approved test envelope or a host has storage or driver errors, stop that hardware run and preserve the latest complete checkpoint.
 * Inspect results before deliberately releasing any data. Keep private assessments, individual ticket outcomes, dumps, device identifiers, weights, Python runtimes and access tokens off the public repository.

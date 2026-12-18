@@ -2,6 +2,8 @@
 
 [English](README.md) · [实测数据与复现方法](benchmarks/README.md) · [vLLM 与注意力](docs/serving.zh-CN.md) · [算子接口](docs/operators.md) · [编译指南](docs/build.md)
 
+**[AMD 实验路径](docs/rocm.zh-CN.md)。** Radeon RX 7600 XT 已用 KUDA 独立解码器跑通 Qwen3-8B Q4_K_M 和 Q6_K。两种权重各 16 个中英文用例，所有输出词元均与 TITAN V 上对应的 KUDA 结果一致。这个 ROCm 版本采用离线 HIP 编译和 RDNA 3 矩阵指令，仅验证了 `gfx1102` 的 32 通道执行模式。AMD 上尚未验证 FA3 和 vLLM。
+
 **[TITAN V 长前缀命中实测](benchmarks/VOLTA-GQA7.zh-CN.md)。** vLLM 跑 Qwen2.5-7B-AWQ，四条相同请求同时命中 8,112 个缓存词元时，总解码吞吐从原版 KUDA 的 90.39 提到 207.51 tok/s。单条从 75.30 提到 85.89 tok/s。短提示总耗时有所增加，因此保留手动开关。
 
 这个项目让 12 GB 的 NVIDIA TITAN V 可以直接运行量化 Qwen、Llama、短语音识别、单说话人语音合成和图像分类。代码包括离线编译的推理算子、PyTorch 接口、Linux 版 KUDA 驱动桥接层、实验编译器和 PyTorch 2.16.0 实验性源码构建脚本。
