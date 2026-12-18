@@ -13,6 +13,7 @@ from vllm.v1.attention.backend import (
 )
 
 from ._arch import NATIVE_BF16, SUPPORTED
+from ._driver import preload
 from .attention import DIMS, _score_rule
 from .paged import _scheduled_attention
 
@@ -133,6 +134,8 @@ class KudaImpl(AttentionImpl):
         self.attn_type = attn_type
         self.kv_sharing_target_layer_name = kv_sharing_target_layer_name
         self.trace = os.environ.get("KUDA_VLLM_TRACE") == "1"
+        self.fa3 = os.environ.get("KUDA_VLLM_FA3") == "1" and head_size in (64, 128)
+        self._fa3_device = None
 
     def forward(
         self,
@@ -165,6 +168,11 @@ class KudaImpl(AttentionImpl):
             return output.zero_()
         slots = meta.slot_mapping[:n]
         b = meta.num_reqs
+        if self.fa3 and query.device != self._fa3_device:
+            # Fail before the first write if the optional cubin is absent.
+            preload(query.device, ("attention", "fa3"))
+            self._fa3_device = query.device
+        use_fa3 = self.fa3 and meta.max_query_len <= 4
         result = _scheduled_attention(
             query[:n],
             key[: len(slots)],
@@ -179,9 +187,12 @@ class KudaImpl(AttentionImpl):
             self.scale,
             window_size=self.sliding_window,
             softcap=self.logits_soft_cap,
+            fa3=use_fa3,
         )
         if self.trace:
             tag = "decode" if meta.max_query_len <= 4 else "prefill"
+            if use_fa3:
+                tag = "fa3_decode"
             if tag not in _traced:
                 _traced.add(tag)
                 print(

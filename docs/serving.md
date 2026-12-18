@@ -50,6 +50,15 @@ VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py mode
 
 The [recorded TITAN V checks](../benchmarks/results/targets/qwen35/http.json) returned Paris in all eight responses. Each process reported paged prefill, paged decode and AWQ projections. The second launch enabled prefix caching with a 32-token chunk budget. These are connectivity and execution checks. They do not establish a cache hit, sustained service capacity, authentication or a latency guarantee.
 
+### FA3 for short paged reads
+
+```sh
+python -m kuda.build --arch native --only attention fa3 quant
+python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ --fa3 --trace --prefix-cache
+```
+
+The optional `--fa3` switch sets `KUDA_VLLM_FA3=1` in the worker environment. Set that variable before starting an embedded engine. At head width 64 or 128, a scheduled batch with at most four query positions per request uses the grouped FA3 cache kernel. The worker trace prints `paged_fa3_decode executed` on first use. Longer chunks keep the regular KUDA paged path. The scheduler still owns page sharing, lengths and slots. The [standalone decoder's FP8 cache](fa3.md) is a separate option. On TITAN V and RTX 2080 the plugin uses FP16 pages.
+
 ## Try a local model
 
 Start at the repository root with GCC and a CUDA 12.9 toolkit on `PATH`. See [build instructions](build.md) for the compiler options. Use a supported GPU index in `CUDA_VISIBLE_DEVICES`. The model fetch step connects to Hugging Face. Existing local checkpoints work offline.

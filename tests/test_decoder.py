@@ -87,6 +87,93 @@ def test_fa3_session(device, graph):
 
 
 @pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("kind", ["fp16", "fp8"])
+@pytest.mark.parametrize("batch,fused,norm", [(1, True, False), (2, False, True), (4, True, True)])
+def test_fa3_cache_session(device, kind, batch, fused, norm):
+    model = tiny(device)
+    if norm:
+        for layer in model.blocks:
+            layer.can_fuse = False
+            layer.qk_norm = tuple(torch.ones(model.cfg.dim, device=device) for _ in range(2))
+    a = model.session(97, batch=batch, graph=False, fa3=True, fused=fused)
+    b = model.session(97, batch=batch, graph=True, prefill_graph=True, fa3_kv=kind, fused=fused)
+    c = model.session(97, batch=batch, graph=False, fa3_kv=kind, fused=fused)
+    assert b.cache.nbytes * (2 if kind == "fp8" else 1) == a.cache.nbytes
+    for i in range(2):
+        ids = torch.randint(0, 256, (batch, 68), device=device)
+        new = torch.randint(0, 256, (batch, 7), device=device)
+        x = a.prefill(ids)
+        for session in (b, c):
+            torch.testing.assert_close(session.prefill(ids), x, rtol=0, atol=0)
+            written = session.cache[..., :68, :]
+            expected = a.cache[..., :68, :].clamp(-448, 448).to(written.dtype)
+            assert torch.equal(written.view(torch.uint8), expected.view(torch.uint8))
+        for j in range(i + 1):
+            y = b.step(new[:, j])
+            torch.testing.assert_close(y, c.step(new[:, j]), rtol=0, atol=0)
+            z = a.step(new[:, j])
+            if kind == "fp16":
+                torch.testing.assert_close(y, z, atol=0.003, rtol=0.003)
+        block = new[:, 2:6]
+        y = b.extend(block)
+        torch.testing.assert_close(y, c.extend(block), rtol=0, atol=0)
+        assert y.isfinite().all()
+        offset = 69 + i
+        b.rewind(offset)
+        seq = torch.stack([b.step(token) for token in block.T], dim=1)
+        torch.testing.assert_close(y, seq, atol=0.005 if kind == "fp16" else 0.025, rtol=0.008)
+        c.rewind(offset)
+        b.rewind(offset)
+        torch.testing.assert_close(b.step(new[:, -1]), c.step(new[:, -1]), rtol=0, atol=0)
+    assert b.prefill_graph.captures == b.extend_graph.captures == 1
+    with pytest.raises(ValueError, match="fa3_kv"):
+        model.session(97, fa3_kv="nf4")
+
+
+@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("d", [64, 128])
+@pytest.mark.parametrize("m", [1, 4])
+@pytest.mark.parametrize("kind", ["fp16", "fp8"])
+def test_positioned_fa3_read(device, d, m, kind):
+    from types import SimpleNamespace
+
+    from kuda._fa3_decode import DecodeStep
+
+    torch.manual_seed(114)
+    b, h, g, n, pos = 2, 8, 2, 1025, 771
+    dtype = torch.float8_e4m3fn if kind == "fp8" else torch.half
+    cfg = SimpleNamespace(heads=h)
+    cache = torch.randn(1, 2, b, g, n, d, device=device, dtype=torch.half).to(dtype)
+    cs = torch.rand(n, d, device=device)
+    position = torch.full((b,), pos, device=device, dtype=torch.int32)
+    state = SimpleNamespace(model=SimpleNamespace(cfg=cfg), cache=cache, cs=cs, position=position)
+    ctx = DecodeStep(state, m, False)
+    before = cache.clone()
+    if kind == "fp8":
+        ctx.scratch.normal_()
+        ctx.scratch[0, 0, 0, 0, 0] = 512
+        ctx.scratch[1, 0, 0, 0, 0] = -500
+        ctx.write(cache[0])
+        assert torch.equal(ctx.cs, cs[pos : pos + m])
+        assert cache[0, 0, 0, 0, pos, 0].float().item() == 448
+        assert cache[0, 1, 0, 0, pos, 0].float().item() == -448
+        before[..., pos : pos + m, :].copy_(ctx.scratch.clamp(-448, 448).to(dtype))
+    assert torch.equal(before.view(torch.uint8), cache.view(torch.uint8))
+    q = torch.randn(b, h, m, d, dtype=torch.half, device=device)
+    out = ctx.read(q.squeeze(2) if m == 1 else q, cache[0])
+    k, v = (
+        x[:, :, : pos + m].float().cpu().double().repeat_interleave(h // g, dim=1)
+        for x in before[0]
+    )
+    z = (q.to(dtype).float().cpu().double() @ k.mT) * d**-0.5
+    z.masked_fill_(torch.ones(m, pos + m, dtype=torch.bool).triu(pos + 1), -torch.inf)
+    expected = z.softmax(-1) @ v
+    if kind == "fp8":
+        expected = expected.bfloat16().double()
+    torch.testing.assert_close(out.cpu().double(), expected, atol=0.002, rtol=0.003)
+
+
+@pytest.mark.parametrize("device", devices)
 def test_speculative(device):
     target = tiny(device, seed=7)
     prompt = torch.tensor([[13, 9, 5, 7]], device=device)

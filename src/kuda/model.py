@@ -415,16 +415,35 @@ class Decoder:
             self.blocks.append(block)
 
     def session(
-        self, capacity=512, batch=1, *, graph=True, fused=True, prefill_graph=False, fa3=False
+        self,
+        capacity=512,
+        batch=1,
+        *,
+        graph=True,
+        fused=True,
+        prefill_graph=False,
+        fa3=False,
+        fa3_kv=None,
     ):
-        """Set fa3=True for KUDA FA3 prompt attention. Decode and verification are unchanged."""
+        """Set fa3=True for KUDA FA3 prompt attention only.
+
+        An explicit fa3_kv="fp16" or "fp8" also selects grouped reads for decode
+        and verification, including FA3 prefill. FP8 storage is lossy.
+        """
         cls = Session
         if self.split is not None:
             from .split import SplitSession
 
             cls = SplitSession
         return cls(
-            self, capacity, batch, graph=graph, fused=fused, prefill_graph=prefill_graph, fa3=fa3
+            self,
+            capacity,
+            batch,
+            graph=graph,
+            fused=fused,
+            prefill_graph=prefill_graph,
+            fa3=fa3,
+            fa3_kv=fa3_kv,
         )
 
     def embed(self, tokens):
@@ -438,24 +457,35 @@ class Session:
     """Fixed-capacity cache for equal-length prompts. A session is not thread-safe."""
 
     @torch.inference_mode()
-    def __init__(self, model, capacity, batch, *, graph, fused, prefill_graph=False, fa3=False):
+    def __init__(
+        self, model, capacity, batch, *, graph, fused, prefill_graph=False, fa3=False, fa3_kv=None
+    ):
         self.model = model
         cfg = model.cfg
         if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
             raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
+        self._fa3_step = None
+        if fa3_kv is not None:
+            if fa3_kv not in ("fp16", "fp8") or cfg.dim not in (64, 128):
+                raise ValueError("Use fa3_kv='fp16' or 'fp8' with head width 64 or 128")
+            if cfg.kv_heads * capacity * cfg.dim >= 2**31 or cfg.heads > 65535:
+                raise ValueError("FA3 decoder cache stride or head count is too large")
+            from ._fa3_decode import DecodeStep
+
+            self._fa3_step = DecodeStep
         self.device = model.device
         self.capacity = capacity
         self.batch = batch
         self.cache = torch.empty(
             (cfg.layers, 2, batch, cfg.kv_heads, capacity, cfg.dim),
             device=self.device,
-            dtype=torch.float16,
+            dtype=torch.float8_e4m3fn if fa3_kv == "fp8" else torch.float16,
         )
         self.cs = rotary_table(capacity, cfg.dim, cfg.theta, self.device)
         self.position = torch.zeros((batch,), device=self.device, dtype=torch.int32)
         self.token = torch.zeros((batch,), device=self.device, dtype=torch.int32)
         self.fused = fused
-        self._attention = _fa3_prefill if fa3 else flash_attention
+        self._attention = _fa3_prefill if fa3 or fa3_kv is not None else flash_attention
         self.use_graph = graph
         self.graph = None
         self.prefill_graph = Replay(prefill_graph)
@@ -464,35 +494,41 @@ class Session:
 
     def _blocks(self, x, prompt, verify=False):
         cfg = self.model.cfg
-        for layer, (k, v) in zip(self.model.blocks, self.cache):
+        m = x.size(1) if prompt or verify else 1
+        step = self._fa3_step(self, m, prompt) if self._fa3_step else None
+        cs, position = (step.cs, step.position) if step else (self.cs, self.position)
+        for layer, cache in zip(self.model.blocks, self.cache):
+            k, v = step.scratch if step and step.scratch is not None else cache
             if prompt or verify:
-                m = x.size(1)
                 packed = layer.project(rms_norm(x, layer.norm, cfg.eps), grouped=self.fused)
                 q = rope_cache(
                     packed,
-                    self.cs,
+                    cs,
                     k,
                     v,
-                    self.position if verify else None,
+                    position if verify else None,
                     qk_norm=layer.qk_norm,
                     eps=cfg.eps,
                 )
-                if verify:
-                    a = decode_block(q, k, v, self.position)
-                else:
-                    a = self._attention(q, k[:, :, :m], v[:, :, :m], causal=True)
+            elif self.fused and layer.can_fuse:
+                q = fused_qkv(x, layer.norm, layer.qkv, layer.bias, cs, position, k, v, cfg.eps)
+            else:
+                packed = layer.project(rms_norm(x, layer.norm, cfg.eps), grouped=self.fused)
+                q = rope_cache(packed, cs, k, v, position, qk_norm=layer.qk_norm, eps=cfg.eps)
+            if step:
+                step.write(cache)
+            if prompt:
+                a = self._attention(q, k[:, :, :m], v[:, :, :m], causal=True)
+            elif step:
+                a = step.read(q, cache)
+            elif verify:
+                a = decode_block(q, k, v, position)
+            else:
+                a = decode_attention(q, k, v, position)
+            if prompt or verify:
                 a = a.transpose(1, 2).reshape(self.batch, m, cfg.attn_width)
             else:
-                if self.fused and layer.can_fuse:
-                    q = fused_qkv(
-                        x, layer.norm, layer.qkv, layer.bias, self.cs, self.position, k, v, cfg.eps
-                    )
-                else:
-                    packed = layer.project(rms_norm(x, layer.norm, cfg.eps), grouped=self.fused)
-                    q = rope_cache(
-                        packed, self.cs, k, v, self.position, qk_norm=layer.qk_norm, eps=cfg.eps
-                    )
-                a = decode_attention(q, k, v, self.position).reshape(self.batch, cfg.attn_width)
+                a = a.reshape(self.batch, cfg.attn_width)
             ff, x = rms_norm(_project(a, layer.output), layer.post_norm, cfg.eps, residual=x)
             if isinstance(layer.gate_up, tuple):
                 y = swiglu(*[_project(ff, w) for w in layer.gate_up])

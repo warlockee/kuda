@@ -82,7 +82,7 @@ def validate_row(row, lengths):
     )
 
 
-def validate_run(d, engine, checkpoint, variant):
+def validate_run(d, engine, checkpoint, variant, *, fa3=False, reps=5):
     if "unsupported" in d:
         require(
             (engine, checkpoint) == ("official", "awq")
@@ -99,7 +99,7 @@ def validate_run(d, engine, checkpoint, variant):
     )
     require(d["backend"] == ("default" if variant == "default" else "kuda"), "Wrong route")
     require(
-        d["warmup"] == 2 and d["reps"] == 5 and d["graph_mode"] == "FULL_DECODE_ONLY",
+        d["warmup"] == 2 and d["reps"] == reps and d["graph_mode"] == "FULL_DECODE_ONLY",
         "Experiment setup",
     )
     require(
@@ -135,7 +135,8 @@ def validate_run(d, engine, checkpoint, variant):
         )
     else:
         require(
-            d["attention"] == ["CUSTOM"] and d.get("paths") == ["decode", "prefill"],
+            d["attention"] == ["CUSTOM"]
+            and d.get("paths") == ["fa3_decode" if fa3 else "decode", "prefill"],
             "KUDA backend inactive",
         )
     if checkpoint == "q4":
@@ -170,7 +171,7 @@ def validate_run(d, engine, checkpoint, variant):
             batch["prompts"] == ([fixture("list"), fixture("code")] * 2)[: len(lengths)],
             "Prompt mismatch",
         )
-        require([r["iteration"] for r in batch["rows"]] == list(range(-2, 5)), "Iteration count")
+        require([r["iteration"] for r in batch["rows"]] == list(range(-2, reps)), "Iteration count")
         for row in batch["rows"]:
             validate_row(row, lengths)
 

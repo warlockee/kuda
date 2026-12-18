@@ -99,13 +99,16 @@ def test_decoder_contract():
 @pytest.mark.parametrize("mode", ["interleaved", "hnd"])
 @pytest.mark.parametrize("width", [64, 128])
 @pytest.mark.parametrize("window,cap", [(None, None), (9, 0.75), (1, None), (None, 2.0)])
-def test_cache_and_attention(mode, width, window, cap):
+@pytest.mark.parametrize("fa3", [False, True])
+def test_cache_and_attention(mode, width, window, cap, fa3, monkeypatch):
+    monkeypatch.setenv("KUDA_VLLM_FA3", str(int(fa3)))
     device = torch.device("cuda")
     assert torch.cuda.is_available()
     sm = torch.cuda.get_device_capability(device)
     torch.manual_seed(41)
     for dtype in [torch.half] + ([torch.bfloat16] if sm[0] * 10 + sm[1] in NATIVE_BF16 else []):
         impl = KudaImpl(6, width, 0.125, 2, sliding_window=window, logits_soft_cap=cap)
+        assert impl.fa3 is fa3
         shape = (5, 2, 16, 2, width) if mode == "interleaved" else (5, 2, 16, 2 * width)
         cache = torch.zeros(shape, device=device, dtype=dtype)
         table = torch.tensor([[3, 1], [4, 0]], dtype=torch.int32, device=device)

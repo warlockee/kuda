@@ -39,6 +39,11 @@ def main():
     parser.add_argument("--unfused", action="store_true")
     parser.add_argument("--fa3", action="store_true", help="Use KUDA FA3 for prompt attention")
     parser.add_argument(
+        "--fa3-kv",
+        choices=("fp16", "fp8"),
+        help="FA3 prompt and decode with FP16 or lossy E4M3FN cache",
+    )
+    parser.add_argument(
         "--raw", action="store_true", help="Use a plain prompt without Qwen's chat template"
     )
     args = parser.parse_args()
@@ -62,6 +67,7 @@ def main():
             graph=not args.no_graph,
             fused=not args.unfused,
             fa3=args.fa3,
+            fa3_kv=args.fa3_kv,
         )
         out = ctx.generate(torch.tensor([ids], device=args.device), args.max_new_tokens, stop=stop)
         print(tok.decode(out[0].tolist(), skip_special_tokens=True))

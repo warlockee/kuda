@@ -136,6 +136,7 @@ def main():
     p.add_argument("--reps", type=int, default=5)
     p.add_argument("--memory", type=float, default=0.80)
     p.add_argument("--graph", action="store_true")
+    p.add_argument("--fa3", action="store_true", help="Require KUDA FA3 short paged decode")
     p.add_argument(
         "--answer", action="store_true", help="One extra Qwen2.5 AWQ answer after timing"
     )
@@ -145,6 +146,8 @@ def main():
         help="Print JSON markers after engine initialization and a completed warmup",
     )
     args = p.parse_args()
+    if args.fa3 and args.backend != "kuda":
+        p.error("--fa3 requires --backend kuda")
     if args.answer and (not args.progress or args.model.name != "Qwen2.5-7B-Instruct-AWQ"):
         p.error("--answer is for the Qwen2.5-7B-Instruct-AWQ progress demo")
     if args.output.exists() or not args.model.exists() or args.warmup < 1 or args.reps < 1:
@@ -166,6 +169,7 @@ def main():
         KUDA_VLLM_GGUF=str(int(args.gguf_projections)),
         KUDA_VLLM_INT4=str(int(kuda_int4)),
         KUDA_VLLM_TRACE="1",
+        KUDA_VLLM_FA3=str(int(args.fa3)),
         VLLM_ENABLE_V1_MULTIPROCESSING="0",
     )
     import torch
@@ -275,7 +279,7 @@ def main():
             from kuda.vllm_backend import _traced
 
             data["paths"] = sorted(_traced)
-            if not {"prefill", "decode"} <= _traced:
+            if not {"prefill", "fa3_decode" if args.fa3 else "decode"} <= _traced:
                 raise RuntimeError("KUDA attention did not run")
             if args.gguf_projections:
                 from kuda.vllm_gguf import _seen as gguf_seen

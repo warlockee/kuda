@@ -11,6 +11,7 @@ def main():
     p.add_argument("model", type=Path)
     p.add_argument("--tokenizer", type=Path, help="Matching local tokenizer directory for GGUF")
     p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
+    p.add_argument("--fa3", action="store_true", help="Require KUDA FA3 short paged decode")
     p.add_argument("--memory", type=float, default=0.8)
     p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
     args = p.parse_args()
@@ -32,6 +33,7 @@ def main():
         KUDA_VLLM_INT4="0",
         KUDA_VLLM_GGUF=str(int(gguf)),
         KUDA_VLLM_TRACE="1",
+        KUDA_VLLM_FA3=str(int(args.fa3)),
         HF_HUB_OFFLINE="1",
         VLLM_ENABLE_V1_MULTIPROCESSING="0",
         VLLM_NO_USAGE_STATS="1",
@@ -101,7 +103,7 @@ def main():
         cached = [o.outputs[0].token_ids for o in outputs]
         if cold != cached or cold[0] != initial.outputs[0].token_ids or cold[0] != cold[2]:
             raise ValueError(f"Token mismatch with cache reuse, {cold=} {cached=}")
-        if not {"prefill", "decode"} <= _traced:
+        if not {"prefill", "fa3_decode" if args.fa3 else "decode"} <= _traced:
             raise RuntimeError("Missing KUDA prefill or decode")
         answers = [out.outputs[0].text.strip() for out in outputs]
         for city, answer in zip(["Paris", "Tokyo", "Paris", "Rome"], answers):

@@ -11,6 +11,9 @@ def test_local_server(tmp_path, method):
     (tmp_path / "config.json").write_text(json.dumps(cfg))
     env, cmd, dry = command([str(tmp_path), "--port", "8732", "--dry-run"])
     assert dry and env["HF_HUB_OFFLINE"] == env["KUDA_VLLM"] == "1"
+    assert env["KUDA_VLLM_FA3"] == "0"
+    selected, args, _ = command([str(tmp_path), "--fa3", "--dry-run"])
+    assert selected["KUDA_VLLM_FA3"] == "1" and "--fa3" not in args
     assert cmd[cmd.index("--host") + 1] == "127.0.0.1"
     assert cmd[cmd.index("--attention-backend") + 1] == "CUSTOM"
     assert cmd[cmd.index("--port") + 1] == "8732"

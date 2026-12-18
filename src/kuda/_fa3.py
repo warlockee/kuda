@@ -210,7 +210,7 @@ def _cache_group(q, k, v, qv, b, m, plan):
     return 1
 
 
-def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, group=0):
+def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, group=0, padded=False):
     h, d, g, dv = q.size(-2), q.size(-1), k.size(-2), v.size(-1)
     splits, pack, limit = plan
     dtype = torch.bfloat16 if q.dtype == FP8 else q.dtype
@@ -246,6 +246,12 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, gro
     total = batch * length
     p = torch.empty((splits, batch, length, h, dv), device=q.device, dtype=torch.float32)
     s = p.new_empty(p.shape[:-1]) if splits > 1 or need_lse else None
+    if padded:
+        # A captured scheduler may leave trailing token slots unassigned.
+        # Unwritten partials must contribute nothing to a subsequent merge.
+        p.zero_()
+        if s is not None:
+            s.fill_(-math.inf)
     if total and group and splits > 1:
         # Each split keeps an FP32 numerator and LSE. The bridge reuses
         # the same checked strides and launches the normal merge in order.

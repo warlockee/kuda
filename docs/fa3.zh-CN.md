@@ -43,6 +43,19 @@ python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
 
 `Decoder.session(fa3=True)` 在单卡和分层双卡时切换预填充注意力，量化方式、单词元解码和推测解码验证保持原样。`WhisperSession(..., fa3=True)` 和 `SpeechToText(..., fa3=True)` 切换编码器。也可在 `kuda.sdpa_kernel(fa3=True)` 作用域内调用 PyTorch SDPA，符合条件的 FP16 推理会在 `mode.counts` 中记录为 `kuda_fa3`。非方形因果 SDPA 保留 PyTorch 的左上对齐语义。Qwen3.5 仍使用独立的混合注意力实现。
 
+### 选择 KV 缓存
+
+```sh
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3-kv fp16
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp8
+```
+
+`Decoder.session(fa3_kv="fp16")` 同时开启 FA3 预填充、单词元解码和短序列推测验证。后两者共用分组缓存读取内核。要求批量为 1 到 4，同批请求等长，头宽为 64 或 128。图重放时位置在显卡上更新，分层双卡各自维护位置。单独使用 `--fa3` 时仍只改预填充。
+
+独立解码器的 `fa3_kv="fp8"` 将常驻 KV 字节数减半。预填充注意力使用未压缩的 FP16 值，各层将 K/V 写入 E4M3FN 缓存。短序列读取时还会压缩查询。转换时裁剪到 ±448，缩放系数为 1。分组内核使用 FP32 归约，再把 BF16 结果转回模型的 FP16。权重、临时张量和运行时开销另计。这种压缩会损失精度，建议先用自己的任务核对输出。
+
+[vLLM](serving.zh-CN.md) 中的 `kuda.serve --fa3` 用于读取调度器分配的分页缓存，保留引擎原本的 KV 精度。
+
 ## 接口与边界
 
 | 入口 | 用法 |

@@ -4,6 +4,7 @@ import torch
 import kuda
 from kuda._arch import CAPABILITIES, NATIVE_BF16, SUPPORTED, parse_archs
 from kuda.attention import DIMS
+from kuda.paged import _scheduled_attention
 
 devices = [
     f"cuda:{i}"
@@ -203,3 +204,87 @@ def test_split_guards(device):
     table[1, 8] = 64
     out, lse = kuda.paged_attention(*args, return_lse=True, splits=8, validate=False)
     assert torch.equal(out[0], q[0]) and not out[1].any() and lse[1].isneginf().all()
+
+
+@pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("dtype", [torch.half, torch.bfloat16])
+@pytest.mark.parametrize("bound,d,width", [(1, 64, 1), (1, 128, 64), (4, 128, 8)])
+def test_fa3_engine_graph(device, dtype, bound, d, width):
+    with torch.cuda.device(device), torch.cuda.stream(torch.cuda.Stream(device=device)):
+        torch.manual_seed(239)
+        # Two requests share their first physical page. The KV views are
+        # interleaved. A final row is reserved for graph padding.
+        count = 2 * bound + 1
+        q = torch.randn(count, 8, d, dtype=dtype, device=device)
+        k, v = torch.randn(2, count, 2, d, dtype=dtype, device=device)
+        storage = torch.randn(8, 2, 16, 2, d, dtype=dtype, device=device)
+        keys, values = storage.unbind(1)
+        table = torch.full((2, width), -1, dtype=torch.int32, device=device)
+        starts = torch.zeros(3, dtype=torch.int32, device=device)
+        lengths = torch.ones(2, dtype=torch.int32, device=device)
+        slots = torch.full((count,), -1, dtype=torch.int64, device=device)
+        opts = {"window_size": (12, 0), "softcap": 1.7}
+
+        def step():
+            return _scheduled_attention(
+                q, k, v, keys, values, slots, table, starts, lengths, bound, 0.125, **opts, fa3=True
+            )
+
+        def update(page, live):
+            p = 0 if width == 1 else 1
+            if p:
+                table[:, 0] = 7
+            table[0, p], table[1, p] = page, 2
+            starts[1], starts[2] = bound, bound + live
+            lengths[0], lengths[1] = p * 16 + bound + page, p * 16 + live + 2
+            slots.fill_(-1)
+            slots[:bound] = torch.arange(bound, device=device) + page * 16 + page
+            slots[bound : bound + live] = torch.arange(live, device=device) + 2 * 16 + 2
+
+        update(1, bound)
+        step()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream(device)):
+            out = step()
+        for page, live in ((3, bound), (4, 0), (5, 1)):
+            q.normal_()
+            k.normal_()
+            v.normal_()
+            update(page, live)
+            expect = storage.clone()
+            kuda.cache_write(k, v, *expect.unbind(1), slots)
+            active = bound + live
+            baseline = kuda.paged_attention(
+                q[:active],
+                *expect.unbind(1),
+                table,
+                starts,
+                lengths,
+                max_query_len=bound,
+                scale=0.125,
+                causal=True,
+                **opts,
+            )
+            graph.replay()
+            assert torch.equal(expect, storage)
+            tol = 0.02 if dtype == torch.bfloat16 else 0.003
+            torch.testing.assert_close(out[:active], baseline, rtol=tol, atol=tol)
+            assert not out[active:].count_nonzero()
+            if width > 1:
+                assert torch.equal(storage[7], expect[7])
+
+
+@pytest.mark.parametrize("device", devices)
+def test_fa3_engine_guards(device):
+    q = torch.ones(1, 4, 64, dtype=torch.half, device=device)
+    k, v = torch.zeros((2, 1, 16, 4, 64), dtype=q.dtype, device=device)
+    table = torch.zeros((1, 1), dtype=torch.int32, device=device)
+    starts = torch.arange(2, dtype=torch.int32, device=device)
+    args = (q, q, q, k, v, table[0], table, starts, starts[1:])
+    with pytest.raises(ValueError, match="four queries"):
+        _scheduled_attention(*args, 5, None, fa3=True)
+    with pytest.raises(ValueError):
+        _scheduled_attention(*args, 1, None, fa3=True, softcap=-1.0)
+    with pytest.raises(RuntimeError, match="inference only"):
+        _scheduled_attention(q.requires_grad_(), *args[1:], 1, None, fa3=True)
+    assert not k.count_nonzero() and not v.count_nonzero()

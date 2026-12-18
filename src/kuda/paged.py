@@ -251,6 +251,7 @@ def _scheduled_attention(
     *,
     window_size=(-1, -1),
     softcap=0.0,
+    fa3=False,
 ):
     """Checked tensor geometry with lengths and page assignments owned by the engine."""
     rule = _score_rule(window_size, 0, softcap, True)
@@ -271,6 +272,38 @@ def _scheduled_attention(
     )
     n, heads, _ = q.shape
     batch, width = table.shape
+    if fa3:
+        from . import _fa3
+
+        if bound > 4 or d not in (64, 128):
+            raise ValueError("FA3 page reads require at most four queries and width 64 or 128")
+        if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v, keys, values)):
+            raise RuntimeError("Paged attention is inference only")
+        if not n:
+            return torch.zeros_like(q)
+        opts = _fa3.options(True, window_size, 0, softcap, 0, None, False, 0)
+        plan = opts.cache_plan(q.device, batch, bound, width * size, heads, g, d, d)
+        group = _fa3._cache_group(q, keys, values, None, batch, bound, plan)
+        if not group:
+            raise ValueError("FA3 page grid out of range")
+        # vLLM owns the block table and device lengths. Do not read scheduler
+        # state on the host, including during CUDA graph capture and replay.
+        _write(k, v, slots, keys, values)
+        y = _fa3._rows(
+            q,
+            keys,
+            values,
+            None,
+            (None,) * 3,
+            factor,
+            opts,
+            plan,
+            False,
+            (table, starts, lengths, None, bound),
+            group=group,
+            padded=True,
+        )[0]
+        return y.view_as(q)
     if rule or _wide(q):
         if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v, keys, values)):
             raise RuntimeError("Paged attention is inference only")

@@ -92,6 +92,7 @@ def main():
     p.add_argument("--tokenizer", type=Path, help="Supply a local tokenizer for KUDA GGUF")
     p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
     p.add_argument("--prefix-cache", action="store_true")
+    p.add_argument("--fa3", action="store_true", help="Require a KUDA FA3 paged decode trace")
     p.add_argument("--timeout", type=int, default=360)
     p.add_argument("--memory", type=float, default=0.80)
     p.add_argument("--eager", action="store_true")
@@ -132,6 +133,8 @@ def main():
         cmd.extend(["--prefix-cache", "--chunk", "32"])
     if args.eager:
         cmd.append("--eager")
+    if args.fa3:
+        cmd.append("--fa3")
     with tempfile.TemporaryFile(mode="w+t") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -147,7 +150,8 @@ def main():
                         proc.wait(timeout=15)
             log.seek(0)
             trace = log.read()
-            expected = ["paged_prefill executed", "paged_decode executed"]
+            decode = "paged_fa3_decode" if args.fa3 else "paged_decode"
+            expected = ["paged_prefill executed", f"{decode} executed"]
             if quant:
                 expected.append(quant + " projection executed")
             for item in expected:

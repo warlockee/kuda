@@ -51,6 +51,15 @@ VLLM_PLUGINS=kuda CUDA_VISIBLE_DEVICES=0 python integration/check_server.py mode
 
 [两次本机记录](../benchmarks/results/targets/qwen35/http.json)中 8 个请求都返回 Paris，流式请求包含结束标记。两次均确认运行了 KUDA 的分页预填充、解码和 AWQ 投影。第二次启用了前缀缓存，分块预算为 32 个 token。本实验没有测量缓存命中率、持续服务吞吐或公网安全性。
 
+### 用 FA3 读取短请求的分页缓存
+
+```sh
+python -m kuda.build --arch native --only attention fa3 quant
+python -m kuda.serve models/Qwen2.5-7B-Instruct-AWQ --fa3 --trace --prefix-cache
+```
+
+可选的 `--fa3` 会给工作进程设置 `KUDA_VLLM_FA3=1`。嵌入引擎时可在启动前设置这个环境变量。头宽为 64 或 128、同批每个请求最多有四个查询位置时，走分组缓存内核。首次调用的跟踪记录会显示 `paged_fa3_decode executed`。长分块沿用原有分页路径。vLLM 仍负责管理共享页、长度和槽位。TITAN V 和 RTX 2080 上的插件使用 FP16 页，[独立解码器的 FP8 缓存](fa3.zh-CN.md)需要另外选择。
+
 ## 启动本地服务
 
 在仓库根目录使用 Linux x86-64、Python 3.12、GCC 和 CUDA 12.9 开发工具。为 vLLM 单独创建环境，避免与独立推理、语音和图像示例的 Transformers 4 依赖冲突。选择对应的 GPU 序号。下载脚本会联网获取固定版本的模型，已有本地权重可以跳过。

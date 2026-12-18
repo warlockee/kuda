@@ -43,6 +43,19 @@ python -m kuda.media asr models/whisper-small data/jfk.flac --fa3
 
 `Decoder.session(fa3=True)` selects FA3 for prompt attention on both single and split devices. It preserves quantization, single-token decode and speculative verification. `WhisperSession(..., fa3=True)` and `SpeechToText(..., fa3=True)` change the encoder. A scoped `kuda.sdpa_kernel(fa3=True)` reports `kuda_fa3` in `mode.counts` for eligible FP16 inference. Rectangular causal SDPA keeps PyTorch's upper-left mask. Qwen3.5 retains its separate hybrid attention implementation.
 
+### Choosing a KV cache
+
+```sh
+python -m kuda.generate "$model" --tokenizer models/Qwen3-8B --fa3-kv fp16
+python -m kuda.console "$model" --tokenizer models/Qwen3-8B --capacity 8192 --fa3-kv fp8
+```
+
+`Decoder.session(fa3_kv="fp16")` also selects FA3 prompt attention. It uses grouped cache reads in one-token decode and short speculative verification. Use equal-length batches of 1 to 4 and head width 64 or 128. Positions live on the GPU, including during CUDA graph replay and in each half of a layer split. An ordinary `--fa3` still changes only prefill.
+
+`fa3_kv="fp8"` halves the persistent KV bytes. This is a lossy option for the standalone decoder. Prompt attention uses uncompressed FP16 values while each layer writes E4M3FN K/V to the cache. Short reads also pack the query. Conversion clips to ±448 and uses unit scales. The grouped kernel reduces in FP32 and its BF16 result returns to the FP16 model. Weights, temporary tensors and runtime memory remain separate. Check generation quality for the intended workload before using it.
+
+For [vLLM](serving.md), `kuda.serve --fa3` instead selects grouped reads from scheduler-owned pages. The engine keeps its own KV precision.
+
 ## Interface and limits
 
 | Entry | Contract |

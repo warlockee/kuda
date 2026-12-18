@@ -37,6 +37,9 @@ def command(argv):
     p.add_argument("--dtype", choices=("half", "bfloat16"), default="half")
     p.add_argument("--eager", action="store_true", help="Disable CUDA graph replay")
     p.add_argument("--trace", action="store_true", help="Log first kernel use per worker")
+    p.add_argument(
+        "--fa3", action="store_true", help="Use KUDA FA3 for short paged decode at width 64 or 128"
+    )
     p.add_argument("--dry-run", action="store_true", help="Print the command without running it")
     a = p.parse_args(argv)
     model = a.model.expanduser().resolve()
@@ -104,6 +107,7 @@ def command(argv):
         "KUDA_VLLM_GGUF": str(int(a.gguf_projections)),
         "KUDA_VLLM_INT4": str(int(method is not None and not a.engine_projections)),
         "KUDA_VLLM_TRACE": str(int(a.trace)),
+        "KUDA_VLLM_FA3": str(int(a.fa3)),
         "VLLM_HOST_IP": "127.0.0.1",
         "VLLM_NO_USAGE_STATS": "1",
         "VLLM_DO_NOT_TRACK": "1",
