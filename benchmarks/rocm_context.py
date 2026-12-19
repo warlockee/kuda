@@ -1,6 +1,7 @@
 """Verify an 8K Qwen3 GGUF edit, reuse and reorder in a real ROCm vLLM worker."""
 
 import argparse
+import hashlib
 import json
 from pathlib import Path
 
@@ -17,6 +18,93 @@ PROMPTS = [
     "1d9df396d6216ad7dc09969dda34728126eefa423db7aec49186fc68c536b14d",
 ]
 REFERENCE = suite.HERE / "results/fa3/context-q4-8192-fp16.json"
+
+
+ARCHIVE_TEXT_SHA = [
+    "2c69c3f75213c77d9340057ab2943859ce4dafe6fa8f31c506eccc843b4dc4ed",
+    "b9ee07a3cf8617139b927b2618f92132099a5cb23ccd3acc7a26aa5f90206b6b",
+]
+
+
+def chat_bodies():
+    """One-line versions for a terminal and the streaming HTTP endpoint."""
+    records = [
+        f"Record {i:05d} lists a box of {i % 37 + 1} receipts in the storage annex. "
+        for i in range(397)
+    ]
+    before = "Read the archive. " + "".join(records[:124])
+    before += "Approved register entry. The launch city for Project Lark is "
+    after = ". " + "".join(records[124:])
+    after += (
+        "According to the approved register, what is the launch city for Project Lark? "
+        "Reply with the city name alone."
+    )
+    texts = [before + city + after for city in ("Oslo", "Rome")]
+    need(
+        [hashlib.sha256(x.encode()).hexdigest() for x in texts] == ARCHIVE_TEXT_SHA,
+        "Changed chat inputs",
+    )
+    return texts
+
+
+def prepare_chat(model, tokenizer):
+    from tokenizers import Tokenizer
+
+    path = tokenizer / "tokenizer.json"
+    need(suite.digest(model) == suite.MODELS["q4"], "Use the Q4_K_M weights")
+    need(suite.digest(path) == reference()["tokenizer_sha256"], "Use the Qwen3 tokenizer")
+    tok = Tokenizer.from_file(str(path))
+    texts = chat_bodies()
+    a, b = [tok.encode(x, add_special_tokens=False).ids for x in texts]
+    diff = [i for i, (x, y) in enumerate(zip(a, b, strict=True)) if x != y]
+    need(len(a) == 7882 and diff == [2460], "Unexpected long chat tokenization")
+    return {
+        "weights": suite.MODELS["q4"],
+        "tokenizer": reference()["tokenizer_sha256"],
+        "bodies": ARCHIVE_TEXT_SHA,
+        "body_tokens": len(a),
+        "changed": diff[0],
+        "order": [0, 1, 0],
+        "usage": [],
+    }
+
+
+def verify_chat(data):
+    chat_bodies()  # Recheck the two texts against the archived hashes.
+    item = data["archive"]
+    need(
+        item["weights"] == suite.MODELS["q4"]
+        and item["tokenizer"] == reference()["tokenizer_sha256"]
+        and item["bodies"] == ARCHIVE_TEXT_SHA
+        and item["body_tokens"] == 7882
+        and item["changed"] == 2460
+        and item["order"] == [0, 1, 0],
+        "Different archive inputs",
+    )
+    need(data["context"] == 8192 and data["chunk"] == 512 and data["kv_mib"] == 2048, "8K settings")
+    need(
+        len(data["stream"]) == 3 and all(flag is True for flag in data["stream"]),
+        "Expected streaming responses",
+    )
+    need(
+        [x.strip().removesuffix(".") for x in data["answers"]] == ["Oslo", "Rome", "Oslo"],
+        "Incorrect city after the edit or replay",
+    )
+    prompts = []
+    for usage in item["usage"]:
+        n, m = usage["prompt_tokens"], usage["completion_tokens"]
+        need(
+            type(n) is int
+            and type(m) is int
+            and n == 7894
+            and 1 <= m <= 12
+            and type(usage["total_tokens"]) is int
+            and n + m == usage["total_tokens"],
+            "Missing or truncated usage",
+        )
+        prompts.append(n)
+    need(len(prompts) == 3 and len(set(prompts)) == 1, "Inconsistent chat lengths")
+    return {"body": item["body_tokens"], "prompt": prompts[0], "answers": data["answers"]}
 
 
 def reference():

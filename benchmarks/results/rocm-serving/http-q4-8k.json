@@ -1,0 +1,69 @@
+{
+  "answers": [
+    "Oslo",
+    "Rome",
+    "Oslo"
+  ],
+  "stream": [
+    true,
+    true,
+    true
+  ],
+  "traces": [
+    "paged_hip_fa3_prefill executed",
+    "paged_hip_fa3_decode executed",
+    "HIP warmup complete, synchronized steps=4",
+    "GGUF projection executed"
+  ],
+  "projections": [
+    [
+      42
+    ],
+    [
+      42,
+      42,
+      62
+    ],
+    [
+      62
+    ]
+  ],
+  "prefix_cache": true,
+  "eager": false,
+  "dtype": "half",
+  "archive": {
+    "weights": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+    "tokenizer": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+    "bodies": [
+      "2c69c3f75213c77d9340057ab2943859ce4dafe6fa8f31c506eccc843b4dc4ed",
+      "b9ee07a3cf8617139b927b2618f92132099a5cb23ccd3acc7a26aa5f90206b6b"
+    ],
+    "body_tokens": 7882,
+    "changed": 2460,
+    "order": [
+      0,
+      1,
+      0
+    ],
+    "usage": [
+      {
+        "prompt_tokens": 7894,
+        "completion_tokens": 3,
+        "total_tokens": 7897
+      },
+      {
+        "prompt_tokens": 7894,
+        "completion_tokens": 3,
+        "total_tokens": 7897
+      },
+      {
+        "prompt_tokens": 7894,
+        "completion_tokens": 3,
+        "total_tokens": 7897
+      }
+    ]
+  },
+  "context": 8192,
+  "chunk": 512,
+  "kv_mib": 2048
+}

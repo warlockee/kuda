@@ -309,6 +309,96 @@ def test_guarded_http_requires_worker_evidence():
         suite.verify_http(raw, "q6", packed=True, short=True, sync_warmup=True)
 
 
+@pytest.mark.parametrize(
+    "fault",
+    [
+        "order",
+        "digest",
+        "weight",
+        "usage",
+        "total",
+        "missing",
+        "stream",
+        "city",
+        "preheat",
+        "dtype",
+        "projection",
+        "cache",
+        "steps",
+        "status",
+        "served",
+    ],
+)
+def test_long_http_guards(fault):
+    record = suite.read(ROOT / "http-q4-8k.json")
+    error = suite.read(ROOT / "q4-8k-start-error.json")
+    item = record["archive"]
+    if fault == "order":
+        item["order"][1] = 0
+    elif fault == "digest":
+        item["bodies"].reverse()
+    elif fault == "weight":
+        item["weights"] = suite.suite.MODELS["q6"]
+    elif fault == "usage":
+        for usage in item["usage"]:
+            usage["prompt_tokens"] -= 1
+            usage["total_tokens"] -= 1
+    elif fault == "total":
+        item["usage"][1]["total_tokens"] += 1
+    elif fault == "missing":
+        item["usage"].pop()
+    elif fault == "stream":
+        record["stream"][1] = False
+    elif fault == "city":
+        record["answers"][2] = "Rome"
+    elif fault == "preheat":
+        record["traces"].remove("HIP warmup complete, synchronized steps=4")
+    elif fault == "dtype":
+        record["dtype"] = "bfloat16"
+    elif fault == "projection":
+        record["projections"] = [[62]]
+    elif fault == "cache":
+        record["prefix_cache"] = False
+    elif fault == "steps":
+        error["sync_warmup"] = True
+    elif fault == "status":
+        error["queue_status"] = "HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION"
+    else:
+        error["served_requests"] = 1
+    with pytest.raises(ValueError):
+        suite.verify_long_http(record, error)
+
+
+@pytest.mark.parametrize("records", [0, 1, 2])
+def test_stream_usage_per_request(monkeypatch, records):
+    import io
+    import json
+
+    from integration import check_server
+
+    usage = {"prompt_tokens": 7894, "completion_tokens": 3, "total_tokens": 7897}
+    part = {"choices": [{"delta": {"content": "Oslo"}}]}
+    meter = {"choices": [], "usage": usage}
+    events = [part] + [meter] * records
+
+    def respond(port, path, payload):
+        assert path == "chat/completions"
+        assert payload["messages"] == [{"role": "user", "content": "archive"}]
+        assert payload["stream"] and payload["stream_options"] == {"include_usage": True}
+        assert payload["max_tokens"] == 192
+        response = "".join("data: " + json.dumps(event) + "\n\n" for event in events)
+        return io.BytesIO((response + "data: [DONE]\n\n").encode())
+
+    monkeypatch.setattr(check_server, "request", respond)
+    prior = [usage]
+    if records != 1:
+        with pytest.raises(ValueError, match="one usage record"):
+            check_server.chat(0, True, prompt="archive", usage=prior)
+    else:
+        assert check_server.chat(0, True, prompt="archive", usage=prior) == "Oslo"
+        assert prior == [usage, usage]
+
+
 def test_real_vllm_runs():
     summary = suite.collect(ROOT)
     assert summary["eager-comparison"]["matching_chats"] == 10
@@ -322,6 +412,9 @@ def test_real_vllm_runs():
         "hits": [0, 0, 2736, 8160, 8160],
         "answers": ["Rome", "Oslo", "Rome", "Rome", "Oslo"],
     }
+    stream = summary["q4-8k-streaming"]
+    assert stream["body"] == 7882 and stream["prompt"] == 7894
+    assert [x.strip().rstrip(".") for x in stream["answers"]] == ["Oslo", "Rome", "Oslo"]
     structured = summary["q4-structured"]
     assert len(structured["free"]) == 4
     assert set(structured["constrained"]) == set(structured["free"]) | {"zh-sort"}

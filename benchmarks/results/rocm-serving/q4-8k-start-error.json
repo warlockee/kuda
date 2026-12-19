@@ -1,0 +1,20 @@
+{
+  "launch": "kuda.serve",
+  "version": "0.35.0",
+  "model": "Qwen3-8B-Q4_K_M.gguf",
+  "backend": "CUSTOM",
+  "dtype": "half",
+  "context": 8192,
+  "chunk": 512,
+  "kv_mib": 2048,
+  "graph": true,
+  "short_decode": false,
+  "sync_warmup": false,
+  "stage": "Engine core initialization failed",
+  "error": "an illegal memory access was encountered",
+  "exit_code": 1,
+  "served_requests": 0,
+  "kernel_identified": false,
+  "queue_status": null,
+  "timed": false
+}

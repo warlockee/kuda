@@ -28,7 +28,8 @@
 <div id="rates" class="compact"></div><p id="cacheNote" class="band"></p></section>
 <section><div class="stamp">04 &nbsp; / &nbsp; Q4 · FP16 · 8K</div>
 <h2 id="longHead"></h2><p class="small" id="longNote"></p><div id="longBars"></div>
-<p id="answerOrder" class="band"></p></section>
+<p id="answerOrder" class="band"></p>
+<p id="serverCheck"></p></section>
 <section><div class="stamp">05 &nbsp; / &nbsp; Q4 · BF16 · JSON</div>
 <div class="row"><h2 id="jsonHead"></h2><select id="sample" aria-label="JSON case"></select></div>
 <p id="jsonNote" class="small"></p><p class="band" id="prompt"></p>
@@ -143,6 +144,8 @@ function checks(){
  put("longNote",t("输入 "+n+" 个 token。两份文档只在第 2,739 号位置不同，缓存每页 16 个 token，修改页须重新计算。","Each input has "+n+" tokens. The only edit is at zero-based position 2,739. The changed 16-token page must be recomputed."));
  get("longBars").innerHTML=bars([[t("清空缓存，首次读取","Cold, cache cleared"),h[0],"gray"],[t("把 Oslo 换成 Rome","Change Oslo to Rome"),h[2],"alt"],[t("换序后，每份文档","Resubmit in reverse order, per document"),h[3],""]],"tokens",0);
  put("answerOrder",t("5 次回答均与 TITAN V 参考一致，依次为 ","All five answers matched the TITAN V references in this order. ")+q.answers.join(" → "));
+ const run=s["q4-8k-streaming"], prompt=pretty(run.prompt);
+ put("serverCheck",t("另一次 8K 服务启动时出现非法内存访问，具体原因未明。开启 4 步同步预热后，流式接口复测使用另一组文档，每次含模板均为 "+prompt+" 个输入 token。三次依次返回 ","An 8K server launch failed with an illegal memory access. The cause remains unknown. With four synchronized warmup steps, a separate streaming test reported "+prompt+" input tokens per request including the template. The answers were ")+run.answers.join(" → "));
  const scores=s["q4-structured"], cnt=Object.keys(data.examples).length;
  put("jsonHead",t("让回答遵守 JSON 格式","Constrain the JSON response"));
  put("jsonNote",t("6 道题自由输出答对 "+scores.free.length+"/"+cnt+"，只约束数组或字段类型后答对 "+scores.constrained.length+"/"+cnt+"。约束没有提供答案。切换题目可查看两次真实输出。","On these six prompts, free output scored "+scores.free.length+"/"+cnt+" and schema-constrained output scored "+scores.constrained.length+"/"+cnt+". Only field names and types were specified. Choose a prompt to compare the two answers."));

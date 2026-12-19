@@ -56,7 +56,7 @@ VLLM_PLUGINS=kuda,gguf python -m kuda.serve "$q4" --tokenizer "$tok" \
 
 将第二条命令中的 `"$q4"` 换成 `"$q6"` 可运行 Q6_K 的 FP16 激活。两种权重都可将 `--dtype half` 换成 `--dtype bfloat16 --short-decode`。Q6_K 的 BF16 仍为实验选项，下文记录了预热故障和复测结果。8B 的 512 MiB 缓存池可供 3,632 个 token 共享，四个请求无法同时各用满 1,024 个位置。切换模型前请停止上一个进程。
 
-要运行 8K 长文，可将 Q4 的 FP16 命令中对应参数替换为 `--kv-mib 2048 --prefix-cache --chunk 512 --context 8192`。请为生成内容和对话模板预留空间。长文合计超出 KV 预算时，建议逐个提交。
+在单张 gfx1102 和 vLLM 0.35.0 上运行 8K 长文服务，建议将 Q4 的 FP16 命令中对应参数替换为 `--kv-mib 2048 --prefix-cache --chunk 512 --context 8192 --sync-warmup`。下文给出[启动和流式复测](#8k-长文和前缀复用)。请为生成内容和对话模板预留空间。长文合计超出 KV 预算时，建议逐个提交。
 
 在自己的 PyTorch 程序中显式导入接口。ROCm 版 PyTorch 也使用 `cuda` 设备名。
 
@@ -168,6 +168,16 @@ VLLM_PLUGINS=kuda,gguf python -m kuda.serve "$q6" --tokenizer "$tok" \
 ### 8K 长文和前缀复用
 
 [实测记录](../benchmarks/results/rocm-serving/q4-8k-context.json)沿用 [TITAN V 的 Q4 FP16 输入](../benchmarks/results/fa3/context-q4-8192-fp16.json)，每次输入 8,161 个 token，正文占 8,128 个。两份文档仅第 2,739 号位置不同，从零开始计数。清空缓存后分别答出 Rome 和 Oslo。将 Oslo 替换为 Rome，命中前 2,736 个 token，恰好停在被修改的 16 token 缓存页之前。换序重提两份文档，各命中 8,160 个 token。5 次返回的完整 token ID 含终止符均与各自参考相同。
+
+[一次未开启同步预热的 8K 服务启动](../benchmarks/results/rocm-serving/q4-8k-start-error.json)在初始化引擎时报告非法内存访问。此时尚未处理请求。日志没有给出具体内核和队列错误码，无法确定与 Q6 BF16 故障有无关联。该次不计入计时。
+
+加入 `--sync-warmup` 后，[流式接口复测](../benchmarks/results/rocm-serving/http-q4-8k.json)确认完成了 4 步同步预热。测试另用两份单行文档，连续发出三次请求。每份正文 7,882 个 token，仅替换第 2,460 号位置的地名，从零开始计数。服务端三次都报告含模板共 7,894 个输入 token，依次回答 Oslo、Rome、Oslo。校验程序检查每次响应的结束标志、用量统计和预填充、解码、投影路径。前文缓存命中数来自引擎测试。此次复测通过，长期稳定性仍待验证。
+
+~~~bash
+VLLM_PLUGINS=kuda,gguf VLLM_GGUF_USE_CUDA=0 python -m integration.check_server \
+  "$q4" --tokenizer "$tok" --rocm --fa3 --sync-warmup --archive-8k \
+  --prefix-cache --kv-mib 2048 --memory 0.72 --dtype half --timeout 760 --report
+~~~
 
 ### 真实内核和精度
 

@@ -27,7 +27,7 @@ def request(port, path, payload=None):
     return urllib.request.build_opener(urllib.request.ProxyHandler({})).open(req, timeout=90)
 
 
-def chat(port, stream):
+def chat(port, stream, *, prompt=None, usage=None):
     payload = {
         "model": NAME,
         "temperature": 0,
@@ -35,9 +35,16 @@ def chat(port, stream):
         "chat_template_kwargs": {"enable_thinking": False},
         "max_tokens": 16,
         "messages": [
-            {"role": "user", "content": "What is the capital of France? Reply with one word."}
+            {
+                "role": "user",
+                "content": prompt or "What is the capital of France? Reply with one word.",
+            }
         ],
     }
+    if usage is not None:
+        payload["stream_options"] = {"include_usage": True}
+        payload["max_tokens"] = 192
+    initial = len(usage) if usage is not None else 0
     with request(port, "chat/completions", payload) as response:
         if stream:
             parts = []
@@ -47,22 +54,31 @@ def chat(port, stream):
                     break
                 if line.startswith("data: "):
                     item = json.loads(line[6:])
+                    if usage is not None and item.get("usage"):
+                        usage.append(
+                            {
+                                k: item["usage"][k]
+                                for k in ("prompt_tokens", "completion_tokens", "total_tokens")
+                            }
+                        )
                     if item["choices"]:
                         parts.append(item["choices"][0]["delta"].get("content") or "")
             else:
                 raise ValueError("Missing SSE completion marker")
+            if usage is not None and len(usage) != initial + 1:
+                raise ValueError("Expected one usage record per stream")
             content = "".join(parts)
         else:
             result = json.load(response)
             if result["usage"]["completion_tokens"] <= 0:
                 raise ValueError("Empty completion")
             content = result["choices"][0]["message"]["content"]
-    if "paris" not in content.casefold():
+    if prompt is None and "paris" not in content.casefold():
         raise ValueError(f"Unexpected answer {content!r}")
     return content
 
 
-def check(port, process, timeout):
+def check(port, process, timeout, archive=None):
     deadline = time.monotonic() + timeout
     while process.poll() is None:
         if time.monotonic() >= deadline:
@@ -80,6 +96,11 @@ def check(port, process, timeout):
                 pass
     else:
         raise RuntimeError(f"vLLM exited during startup ({process.returncode})")
+    if archive is not None:
+        from benchmarks.rocm_context import chat_bodies
+
+        texts = chat_bodies()
+        return [chat(port, True, prompt=texts[i], usage=archive["usage"]) for i in archive["order"]]
     with ThreadPoolExecutor(max_workers=4) as pool:
         answers = list(pool.map(lambda stream: chat(port, stream), [False, True, True, False]))
     print("OpenAI chat and SSE", answers, flush=True)
@@ -95,6 +116,7 @@ def main():
     p.add_argument("--fa3", action="store_true", help="Require a KUDA FA3 paged decode trace")
     p.add_argument("--sync-warmup", action="store_true", help="Require guarded HIP startup")
     p.add_argument("--rocm", action="store_true", help="Require native HIP worker traces")
+    p.add_argument("--archive-8k", action="store_true", help="Stream the long Q4 edit and replay")
     p.add_argument("--short-decode", action="store_true", help="Verify the short HIP FA3 read")
     p.add_argument("--kv-mib", type=int, help="Limit the vLLM KV pool to this many MiB")
     p.add_argument("--timeout", type=int, default=360)
@@ -115,6 +137,26 @@ def main():
             p.error("Use --tokenizer only with GGUF")
         cfg = json.loads((args.model / "config.json").read_text())
         quant = (cfg.get("quantization_config") or {}).get("quant_method")
+    archive = None
+    if args.archive_8k:
+        if not (
+            args.rocm
+            and args.fa3
+            and args.sync_warmup
+            and args.prefix_cache
+            and args.dtype == "half"
+            and args.kv_mib == 2048
+            and args.tokenizer
+            and not args.short_decode
+            and quant == "GGUF"
+        ):
+            p.error(
+                "The Q4 archive needs HIP FA3, guarded startup, FP16 and a 2048 MiB prefix cache"
+            )
+        from benchmarks import rocm_context
+
+        archive = rocm_context.prepare_chat(args.model, args.tokenizer)
+    context, chunk = (8192, 512) if archive is not None else (256, 32)
     with socket.socket() as sock:
         sock.bind(("127.0.0.1", 0))
         port = sock.getsockname()[1]
@@ -127,7 +169,7 @@ def main():
         "--name",
         NAME,
         "--context",
-        "256",
+        str(context),
         "--dtype",
         args.dtype,
         "--port",
@@ -138,7 +180,7 @@ def main():
     if args.tokenizer:
         cmd.extend(["--tokenizer", str(args.tokenizer), "--gguf-projections"])
     if args.prefix_cache:
-        cmd.extend(["--prefix-cache", "--chunk", "32"])
+        cmd.extend(["--prefix-cache", "--chunk", str(chunk)])
     if args.eager:
         cmd.append("--eager")
     if args.fa3:
@@ -153,7 +195,7 @@ def main():
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
             try:
-                answers = check(port, proc, args.timeout)
+                answers = check(port, proc, args.timeout, archive)
             finally:
                 if proc.poll() is None:
                     proc.send_signal(signal.SIGINT)
@@ -171,6 +213,9 @@ def main():
             if args.short_decode:
                 expected.append("paged_hip_fa3_short executed")
             if args.sync_warmup:
+                steps = re.findall(r"KUDA HIP warmup complete, synchronized steps=(\d+)", trace)
+                if steps != ["4"]:
+                    raise RuntimeError(f"Unexpected HIP warmup steps {steps}")
                 expected.append("HIP warmup complete, synchronized steps=4")
             if quant:
                 expected.append(quant + " projection executed")
@@ -178,7 +223,7 @@ def main():
                 if "KUDA " + item not in trace:
                     raise RuntimeError("Missing backend trace " + item)
             print("Worker path verified", expected)
-            if args.report:
+            if args.report or archive is not None:
                 formats = re.findall(r"KUDA GGUF projection executed, formats=\(([\d, ]+)\)", trace)
                 stats = {
                     "answers": answers,
@@ -191,7 +236,17 @@ def main():
                     "eager": args.eager,
                     "dtype": args.dtype,
                 }
-                print("KUDA_HTTP " + json.dumps(stats), flush=True)
+                if archive is not None:
+                    stats.update(
+                        archive=archive,
+                        context=context,
+                        chunk=chunk,
+                        kv_mib=args.kv_mib,
+                        stream=[True] * len(answers),
+                    )
+                    print("Long streaming check", rocm_context.verify_chat(stats), flush=True)
+                if args.report:
+                    print("KUDA_HTTP " + json.dumps(stats), flush=True)
         except BaseException:
             log.seek(0)
             print(log.read()[-4000:], file=sys.stderr)

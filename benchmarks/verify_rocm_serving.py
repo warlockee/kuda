@@ -350,7 +350,7 @@ def verify_extra(record, check, mode):
     return max(max(vals) for vals in errors.values())
 
 
-def verify_http(data, tag, *, packed=False, short=False, sync_warmup=False):
+def verify_http_route(data, tag, *, packed=False, short=False, sync_warmup=False):
     traces = ["paged_hip_fa3_prefill executed", "paged_hip_fa3_decode executed"]
     if short:
         traces.append("paged_hip_fa3_short executed")
@@ -366,6 +366,10 @@ def verify_http(data, tag, *, packed=False, short=False, sync_warmup=False):
         "HTTP mode",
     )
     need(data["projections"] == projected[tag] and data["traces"] == traces, "HTTP dispatch")
+
+
+def verify_http(data, tag, *, packed=False, short=False, sync_warmup=False):
+    verify_http_route(data, tag, packed=packed, short=short, sync_warmup=sync_warmup)
     need(
         len(data["stream"]) == 4
         and all(x is y for x, y in zip(data["stream"], [False, True, True, False]))
@@ -374,6 +378,33 @@ def verify_http(data, tag, *, packed=False, short=False, sync_warmup=False):
         "Incomplete HTTP or SSE answers",
     )
     return len(data["answers"])
+
+
+def verify_long_http(data, fault):
+    """Check the guarded stream separately from the earlier startup error."""
+    expected = {
+        "launch": "kuda.serve",
+        "version": "0.35.0",
+        "model": "Qwen3-8B-Q4_K_M.gguf",
+        "backend": "CUSTOM",
+        "dtype": "half",
+        "context": 8192,
+        "chunk": 512,
+        "kv_mib": 2048,
+        "graph": True,
+        "short_decode": False,
+        "sync_warmup": False,
+        "stage": "Engine core initialization failed",
+        "error": "an illegal memory access was encountered",
+        "exit_code": 1,
+        "served_requests": 0,
+        "kernel_identified": False,
+        "queue_status": None,
+        "timed": False,
+    }
+    need(fault == expected, "Unexpected startup failure record")
+    verify_http_route(data, "q4", sync_warmup=True)
+    return rocm_context.verify_chat(data)
 
 
 def verified_extras(directory, check):
@@ -714,6 +745,9 @@ def collect(directory):
     structured = read(directory / "q4-structured.json")
     need(long["hardware"] == structured["hardware"] == hardware(check), "Different Q4 hardware")
     summary["q4-8k-context"] = rocm_context.verify(long, check)
+    summary["q4-8k-streaming"] = verify_long_http(
+        read(directory / "http-q4-8k.json"), read(directory / "q4-8k-start-error.json")
+    )
     summary["q4-structured"] = rocm_schema.verify(structured, check, **extra)
     for tag in ("bf16", "q4", "q6"):
         summary["http-" + tag] = verify_http(read(directory / f"http-{tag}.json"), tag)

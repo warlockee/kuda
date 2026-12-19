@@ -11,7 +11,7 @@ On `gfx1102`, KUDA runs vLLM 0.35.0 with paged HIP attention, six FlashAttention
 | Q4_K_M · FP16 | 12.97 tok/s | 42.64 tok/s | **3.29×** |
 | Q6_K · FP16 | 8.31 tok/s | 36.16 tok/s | **4.35×** |
 
-One request, 128 prompt tokens and 64 greedy outputs. The median of five trials includes prefill. Both pairs matched on 32/32 chat sequences and 64/64 generated code tokens. The [component controls](docs/rocm-serving.md#which-change-accounts-for-the-q4-result) attribute most of this short-request gain to packed projections. BF16, streaming and [8K prefix reuse](benchmarks/results/rocm-serving/q4-8k-context.json) were tested separately. [Q6 BF16 remains experimental](docs/rocm-serving.md#q6-bf16-reliability).
+One request, 128 prompt tokens and 64 greedy outputs. The median of five trials includes prefill. Both pairs matched on 32/32 chat sequences and 64/64 generated code tokens. The [component controls](docs/rocm-serving.md#which-change-accounts-for-the-q4-result) attribute most of this short-request gain to packed projections. We also checked BF16, [8K prefix reuse](benchmarks/results/rocm-serving/q4-8k-context.json) and [streaming after a startup error](docs/rocm-serving.md#long-context). [Q6 BF16 remains experimental](docs/rocm-serving.md#q6-bf16-reliability).
 
 **[Long prefix hits on TITAN V](benchmarks/VOLTA-GQA7.md).** With Qwen2.5-7B-AWQ in vLLM, four identical concurrent requests with 8,112 cached tokens reached 207.51 aggregate decode tok/s, up from 90.39 on the original KUDA reader. Single-request decode rose from 75.30 to 85.89 tok/s. The kernel is optional. Short prompts took longer overall.
 

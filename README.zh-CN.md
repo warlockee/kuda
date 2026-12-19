@@ -11,7 +11,7 @@
 | Q4_K_M · FP16 | 12.97 tok/s | 42.64 tok/s | **3.29×** |
 | Q6_K · FP16 | 8.31 tok/s | 36.16 tok/s | **4.35×** |
 
-单请求输入 128 个 token，贪心生成 64 个。计入预填充，取 5 次中位数。两种权重各自的 32 条完整对话和 64 个代码续写 token 均与对照相同。[拆分实测](docs/rocm-serving.zh-CN.md#拆开注意力和投影)显示，这组短请求的主要提速来自压缩投影。另已验证 BF16、流式响应和 [8K 长文前缀复用](benchmarks/results/rocm-serving/q4-8k-context.json)。[Q6 BF16 仍在实验阶段](docs/rocm-serving.zh-CN.md#q6-bf16-的稳定性)。
+单请求输入 128 个 token，贪心生成 64 个。计入预填充，取 5 次中位数。两种权重各自的 32 条完整对话和 64 个代码续写 token 均与对照相同。[拆分实测](docs/rocm-serving.zh-CN.md#拆开注意力和投影)显示，这组短请求的主要提速来自压缩投影。另已验证 BF16、[8K 长文前缀复用](benchmarks/results/rocm-serving/q4-8k-context.json)和[启动故障后的流式复测](docs/rocm-serving.zh-CN.md#8k-长文和前缀复用)。[Q6 BF16 仍在实验阶段](docs/rocm-serving.zh-CN.md#q6-bf16-的稳定性)。
 
 **[TITAN V 长前缀命中实测](benchmarks/VOLTA-GQA7.zh-CN.md)。** vLLM 跑 Qwen2.5-7B-AWQ，四条相同请求同时命中 8,112 个缓存词元时，总解码吞吐从原版 KUDA 的 90.39 提到 207.51 tok/s。单条从 75.30 提到 85.89 tok/s。短提示总耗时有所增加，因此保留手动开关。
 

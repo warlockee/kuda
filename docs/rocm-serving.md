@@ -111,7 +111,7 @@ Use `"$q6"` instead of `"$q4"` for Q6_K with FP16 activations. For BF16 replace 
 
 The normal HIP attention reader is used for wider batches, nonstandard masks and longer capacities. The optional `--short-decode` path requires `--fa3`, D64 or D128, at most four queries per request, eight requests, 32 scheduled rows, and a page table covering at most 2,048 tokens. One workgroup reads the visible keys, reduces 32 partial softmax states and writes the answer directly into the worker buffer. K/V writes precede the read on the same stream. The hardware check exercises changing lengths during HIP graph replay, inactive rows, invalid pages and interleaved, non-contiguous cache tensors.
 
-For the 8K Q4 FP16 profile use `--kv-mib 2048 --prefix-cache --chunk 512 --context 8192` in the Q4 command. Reserve space for the generated tokens and any chat template. Run one long prompt at a time if both requests would exceed the KV budget.
+On a single gfx1102 with vLLM 0.35.0, the 8K Q4 FP16 service uses `--kv-mib 2048 --prefix-cache --chunk 512 --context 8192 --sync-warmup` in the Q4 command. See the [startup and streaming check](#long-context) below. Reserve space for the generated tokens and any chat template. Run one long prompt at a time if both requests would exceed the KV budget.
 
 ### Verify the public API
 
@@ -246,6 +246,16 @@ VLLM_PLUGINS=kuda,gguf python -m kuda.serve "$q6" --tokenizer "$tok" \
 ### Long context
 
 The [8K Q4 FP16 check](../benchmarks/results/rocm-serving/q4-8k-context.json) uses two 8,161-token inputs from the earlier [TITAN V fixture](../benchmarks/results/fa3/context-q4-8192-fp16.json). Each has an 8,128-token document. Only the city token at zero-based position 2,739 changes. Independent cold starts returned Rome and Oslo with zero hits. Changing Oslo to Rome reused 2,736 tokens, ending just before the modified 16-token page. Resubmitting both requests in reverse order reused 8,160 tokens each. All five answers matched the corresponding reference IDs, including the stop token. This exercises cache invalidation and request ordering on this fixture.
+
+The [first unguarded launch of this 8K service](../benchmarks/results/rocm-serving/q4-8k-start-error.json) reported an illegal memory access during engine initialization. No request had been served. The log identified neither a kernel nor a queue status. There is insufficient evidence to connect this failure to the Q6 BF16 events. It is excluded from timings.
+
+With `--sync-warmup`, the [streaming API test](../benchmarks/results/rocm-serving/http-q4-8k.json) confirmed four synchronized warmup steps. It then sent three sequential chat requests using a separate pair of one-line documents. Each body contained 7,882 tokens. The only edit was at position 2,460, counting from zero. The server reported 7,894 tokens including the template on every request. It returned Oslo, Rome and Oslo in that order. The check requires the end of each stream, one usage record per response, and worker traces for prefill, decode and projections. The cache hit counts above were measured in the engine test. This restart shows a way to run the service on this configuration. It does not establish long-term reliability.
+
+~~~bash
+VLLM_PLUGINS=kuda,gguf VLLM_GGUF_USE_CUDA=0 python -m integration.check_server \
+  "$q4" --tokenizer "$tok" --rocm --fa3 --sync-warmup --archive-8k \
+  --prefix-cache --kv-mib 2048 --memory 0.72 --dtype half --timeout 760 --report
+~~~
 
 ### Prefill and standalone decode
 
