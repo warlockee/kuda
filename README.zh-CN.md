@@ -4,6 +4,12 @@
 
 [English](README.md) · [下载首个预览版](https://github.com/warlockee/kuda/releases/tag/v0.3.0-alpha.1) · [使用指南](GUIDE.zh-CN.md) · [实测数据](benchmarks/README.md) · [提交复现结果](https://github.com/warlockee/kuda/issues/new?template=reproduction.yml)
 
+[![默认 vLLM 拒绝加载后，TITAN V 启用 KUDA 跑通 Qwen2.5-7B-Instruct-AWQ](docs/assets/titan-v-replay.gif)](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-zh-CN.mp4)
+
+**24 秒看 TITAN V 跑通 7B** · [下载中文短片](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-zh-CN.mp4) · [原速 60 秒](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-60s-zh-CN.mp4) · [双语交互回放](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-replay.html)
+
+默认 AWQ 加载器在 `sm_70` 上拒绝启动。启用 KUDA 后，同一张 TITAN V、同一份权重，单请求达到 **89.51 tok/s**，四路错峰请求合计 **145.75 tok/s**。两项都包含预填充。[核对原始记录](benchmarks/results/awq-fa3/)。
+
 ## 哪些显卡跑过实机测试
 
 | 显卡 | 实测范围 | 从这里开始 |
@@ -16,12 +22,14 @@
 
 ## 没有显卡也可以复核
 
-下载 [TITAN V 运行回放](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v.html)或 [Radeon 实测对比](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-radeon.html)，在浏览器中打开即可离线查看。
+下载 [TITAN V 双语回放](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-replay.html) 或 [Radeon 实测对比](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-radeon.html)，在浏览器中打开即可离线查看。
+
+精彩版压缩了启动时间，并放慢了回答。切换到 60 秒原速版可以按原始时间检查每个事件。播放器随 `main` 更新，预览版标签保留早期播放器。两者使用同一份实验记录。
 
 要从原始记录重新生成报告，请在空目录中使用 Git 和 Python 3.12 执行以下命令。它们只复核测量记录，不下载模型，也不会给本机跑分。
 
 ```bash
-git clone --branch v0.3.0-alpha.1 --depth 1 https://github.com/warlockee/kuda.git
+git clone --branch main --depth 1 https://github.com/warlockee/kuda.git
 cd kuda
 python -B -S benchmarks/replay_awq.py --fa3 --output titan-v.html
 python -B -S -m benchmarks.verify_rocm_serving

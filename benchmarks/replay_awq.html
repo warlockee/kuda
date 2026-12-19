@@ -1,200 +1,117 @@
 <!doctype html>
 <html lang="en">
+<head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width,initial-scale=1">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'">
-<title>KUDA · TITAN V · Recorded AWQ experiment</title>
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; worker-src blob:">
+<title>KUDA · TITAN V · AWQ replay</title>
 <style>
-*{box-sizing:border-box}body{margin:0;background:#092326;color:#e6f2ef;font:16px/1.55 system-ui,sans-serif}
-main{max-width:1390px;margin:0 auto;padding:20px}canvas{display:block;width:100%;height:auto;background:#102d31;border-radius:18px}
-nav{margin-top:14px;display:flex;align-items:center;gap:14px;flex-wrap:wrap}
-button{background:#214a4b;color:#f4f7ed;font:600 15px system-ui,sans-serif;border:none;
-border-radius:7px;padding:10px 15px;cursor:pointer}button:hover{background:#316663}
-#play{min-width:100px;background:#d7f780;color:#102d31}#time{accent-color:#d7f780;min-width:130px;flex:1}
-#stamp{font-variant-numeric:tabular-nums}#readout{color:#c9f881;font-weight:600}
-p{margin:12px 0}a{color:#8be4c7}summary{cursor:pointer}details{margin:12px 0;color:#ccdfdf}
-@media(max-width:720px){main{padding:8px}nav{gap:6px}button{padding:9px}#jump{gap:8px}}
+*{box-sizing:border-box}
+:root{color-scheme:dark;--bg:#090b0e;--ink:#f5f5ee;--dim:#adb5b8;--line:#2c3236;--acid:#bcff4a}
+body{margin:0;background:var(--bg);color:var(--ink);font:16px/1.5 "Segoe UI",system-ui,"Microsoft YaHei",sans-serif}
+main{width:min(96%,max(860px,calc((100svh - 225px) * 16/9)),1540px);margin:0 auto;padding:15px 0 34px}
+button,summary,input{cursor:pointer;touch-action:manipulation}
+button{background:transparent;border:1px solid transparent;color:var(--ink);font:inherit;font-weight:650;line-height:1.1;border-radius:6px;padding:10px 13px}
+button:hover,summary:hover{color:var(--acid);background:#222628}
+:focus-visible{outline:3px solid #ffd678;outline-offset:3px}
+header,nav,.rail,.group,.status{display:flex;align-items:center;gap:10px}
+header{justify-content:space-between;margin-bottom:13px}
+header b{font-size:15px;letter-spacing:.04em}
+header b:before{content:"";display:inline-block;width:9px;height:9px;background:var(--acid);margin-right:10px;transform:skewX(-12deg)}
+#language{border-color:var(--line);font-size:14px}
+.group{background:#161a1d;padding:3px;gap:0;border-radius:8px}
+.group button{font-size:14px;color:#c4c9cc;font-weight:600}
+.group [aria-pressed="true"]{color:#141609;background:var(--acid);font-weight:750}
+#panel{width:100%}
+#stage{position:relative;background:#060708;border:1px solid #2f3338;border-radius:10px;overflow:hidden}
+canvas{display:block;width:100%;height:auto;aspect-ratio:16/9;cursor:pointer;object-fit:contain}
+#go{position:absolute;display:flex;align-items:center;gap:.68em;left:4.6%;bottom:16.2%;border-radius:.24em;color:#111307;background:var(--acid);padding:.67em 1.07em;font-size:clamp(13px,1.36vw,22px);font-weight:790}
+#go:hover{background:#dbff97} #go[hidden]{display:none}
+#go svg{height:.85em;width:.85em;fill:currentColor}
+.rail{gap:14px;width:100%;padding:11px 0}
+#play,#sound,#fullscreen{display:grid;place-content:center;width:40px;height:40px;flex-shrink:0;border-radius:50%;padding:8px}
+#play{color:#0c0f0c;background:var(--acid)}
+#play:hover{background:#dafda5}
+svg{width:23px;height:23px;display:block;fill:currentColor}
+#time{width:100%;min-width:46px;height:22px;accent-color:var(--acid);margin:0}
+#stamp{white-space:nowrap;font:15px/1.45 "Cascadia Mono",monospace;color:#f4f4ef}
+#sound:disabled{opacity:.32;cursor:default}
+#jump{gap:6px;border-top:1px solid var(--line);padding-top:11px;flex-wrap:wrap}
+#jump button{border:1px solid var(--line);border-radius:5px;font-size:14px;display:flex;align-items:center;gap:9px;padding:10px 11px;color:#dce2e2}
+#jump button[aria-current=true]{border-color:#bfff4c;color:var(--acid);background:#172214}
+#jump button span{font:12px/1 "Cascadia Mono",monospace;color:#919b9e}
+.status{justify-content:space-between;flex-wrap:wrap;gap:4px 12px;margin:13px 0 8px}
+#readout{font-size:15px;color:#dce1e0}
+#stats{font:14px/1.5 "Cascadia Mono",monospace;color:#bec8ca}
+#modeNote{font-size:14px;color:var(--dim);margin:7px 0 13px}
+details{border-top:1px solid var(--line);padding:10px 0;max-width:100%;color:#cbd3d1}
+summary{font-weight:600;padding:5px 0;color:var(--ink)}
+details p{line-height:1.6;font-size:15px;max-width:87ch}
+a{color:var(--acid);text-underline-offset:3px}
+table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}
+td,th{text-align:left;padding:.56em .75em;border-bottom:1px solid var(--line)}
+th{font-size:14px;font-weight:660;color:#e9ebe7}
+td:last-child{color:var(--acid);font-weight:700}
+.limit{overflow-x:auto}
+#panel:fullscreen,#panel.big{position:fixed;inset:0;z-index:10;display:flex;flex-direction:column;align-items:center;justify-content:center;background:#050606;height:100dvh}
+#panel.big #stage,#panel:fullscreen #stage{width:min(100vw,calc((100dvh - 68px) * 16/9));border:none;border-radius:0}
+#panel:fullscreen .rail,#panel.big .rail{width:min(94vw,1480px)}
+@media(max-width:740px){
+  main{width:96%;padding-top:10px}header{gap:5px;flex-wrap:wrap}
+  header b{font-size:13px}header .group{order:3;width:100%}.group button{flex:1;padding:10px 6px}
+  #stage{border-radius:6px}
+  #go{position:static;width:100%;border-radius:0;font-size:15px;justify-content:center;padding:13px}
+  .rail{gap:5px;padding:9px 0}#play,#sound,#fullscreen{width:35px;height:35px}
+  #stamp{font-size:12px}#jump{gap:5px}#jump button{padding:10px 8px;font-size:13px;gap:5px}
+  #jump button span{display:none}#readout,#stats,#modeNote{font-size:13px}
+  th,td{font-size:13px;padding:8px 5px}
+  #panel.big #go,#panel:fullscreen #go{display:none}
+}
 </style>
+</head>
+<body>
 <main>
-<canvas width="1600" height="900" aria-label="Timeline of an independent vLLM AWQ refusal and a verified KUDA run on TITAN V"></canvas>
-<nav aria-label="Playback">
- <button id="play">Play</button>
- <input id="time" aria-label="Elapsed seconds" type="range" min="0" max="60" step=".01" value="0">
- <output id="stamp">00:00 / 01:00</output>
-</nav>
-<nav id="jump" aria-label="Recorded milestones">
- <button data-t="6">Checkpoint</button>
- <button data-t="25">Default refusal</button>
- <button data-t="47">Warm engine</button>
- <button data-t="53.25">Text answer</button>
- <button data-t="57">Results</button>
-</nav>
-<p id="readout"></p>
-<details><summary>How to read the replay</summary>
-<p>This interactive replay uses structured events and board samples from one 60-second recording. It performs no inference. The clock starts just before launching the Linux process. The event clock starts in the Python program. The brief offset is startup time.</p>
-<p>The two engines start sequentially on the same GPU with identical local files. The default process selects AWQ from the checkpoint. KUDA uses the official wheel with an explicit plugin, custom attention and KUDA AWQ projections. A capability refusal provides no latency or throughput.</p>
-<p id="rates"></p>
-<p>The GPU samples cover the whole board. They cannot measure energy per token or whole-system power. Input verification, engine initialization, cleanup and the extra English answer are outside the speed measurements. Network traffic and tokenization are excluded. <a href="https://github.com/warlockee/kuda/tree/volta-development/benchmarks/results/targets/qwen35/demo">View the checked-in data</a>.</p>
+<header>
+  <b id="heading">TITAN V / KUDA</b>
+  <div role="group" aria-label="Replay mode" class="group">
+    <button id="cut" type="button" aria-pressed="true">Highlights · 24 s</button>
+    <button id="real" type="button" aria-pressed="false">Real time · 60 s</button>
+  </div>
+  <button id="language" type="button">简体中文</button>
+</header>
+<section id="panel">
+  <div id="stage">
+    <canvas width="1920" height="1080" id="screen" role="img" aria-label="TITAN V recorded AWQ test"></canvas>
+    <button type="button" id="go"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M4 2v20l18-10z"/></svg><span id="goText">Play highlights</span></button>
+  </div>
+  <div class="rail">
+    <button type="button" id="play" aria-label="Play"></button>
+    <input id="time" aria-label="Elapsed seconds" type="range" min="0" max="24" step=".001" value="0">
+    <output id="stamp" for="time">00:00 / 00:24</output>
+    <button type="button" id="sound" aria-label="Mute"></button>
+    <button type="button" id="fullscreen" aria-label="Full screen"></button>
+  </div>
+</section>
+<nav id="jump" aria-label="Chapters"></nav>
+<div class="status"><span id="readout">Use Python to generate an offline replay from the recorded timeline.</span><span id="stats"></span></div>
+<p id="modeNote"></p>
+<details id="evidence">
+  <summary id="more">Measurements and sources</summary>
+  <p id="method"></p>
+  <div class="limit"><table id="rates"></table></div>
+  <p id="limits"></p>
+  <p id="why"></p>
+  <p id="transcript"></p>
+  <p><a id="evidenceLink" rel="noreferrer">View original records</a></p>
 </details>
 </main>
+<noscript>This offline replay requires JavaScript. Run the Python verifier to inspect the measurements without it.</noscript>
 <script>
-
-const c=document.querySelector("canvas").getContext("2d",{alpha:false});
-const bone="#f4f7ed", lime="#d7f780", jade="#8ce4c7", gray="#a4bfbd", ink="#102d31", paper="#13373b", orange="#ffb37e", line="#335355";
-function rect(x,y,w,h,color,r=0){c.fillStyle=color;c.beginPath();c.roundRect(x,y,w,h,r);c.fill()}
-function path(points,color,width=2){if(!points.length)return;c.beginPath();points.forEach(([x,y],i)=>i?c.lineTo(x,y):c.moveTo(x,y));c.lineWidth=width;c.strokeStyle=color;c.stroke()}
-function type(s,x,y,size,fill=bone,weight=550,mono=false,align="left"){
- c.fillStyle=fill;c.textAlign=align;c.font=weight+" "+size+'px '+(mono?'"Consolas",monospace':'"Segoe UI","Microsoft YaHei",sans-serif');c.fillText(s,x,y);
- const n=c.measureText(s).width;
- const [l,r]=align==="left"?[x,x+n]:align==="right"?[x-n,x]:[x-n/2,x+n/2];
- if(l<0||r>1601)throw Error("Text overflow "+s);
- return n;
-}
-function label(s,x,y,col=gray){type(s,x,y,19,col,700,true)}
-function tag(s,x,y,color){const width=24+s.length*11.7;rect(x-width,y-23,width,32,color,5);type(s,x-width/2,y,19,ink,700,true,"center")}
-function clock(t){return String(Math.floor(t/60)).padStart(2,'0')+':'+String(Math.floor(t%60)).padStart(2,'0')+'.'+Math.floor((t%1)*10+.00001)%10}
-function metric(x,tag,v,u,color=bone){label(tag,x,739);let w=type(v,x,797,44,color,650,true);type(u,x+w+10,795,21,gray,500)}
-function speed(x,tps,info){type(info,x,551,19,gray,600);const w=type(tps.toFixed(2),x,602,47,lime,700,true);type("tok/s",x+w+10,601,20,bone,550)}
-function tile(x,top,head,first,cmd,active,done,name,color){
- rect(x,top,732,405,paper,21);rect(x+30,top,78,5,active||done?color:line,2);
- label(first,x+30,top+47,active||done?color:gray);
- tag(name,x+702,top+46,done?color:active?bone:gray);
- type(head,x+30,top+101,37,bone,650);
- rect(x+30,top+121,672,54,"#0d2c30",8);
- type(cmd,x+47,top+156,22,active||done?bone:gray,600,true);
-}
-function pending(x,t,m,s1,s2,col,active){
- const yy=472;rect(x,yy-9,665,3,line,1);
- if(active){const start=t*140%535;rect(x+start,yy-11,130,7,col,3)}
- type(m,x,yy+48,30,active?col:gray,600);
- type(s1,x,yy+90,23,gray,440);
- type(s2,x,yy+125,23,gray,440);
-}
-function frame({t,events,telemetry,fa3=false,live=false}){
- const has=(key,backend)=>events.find(e=>e.event===key&&(!backend||e.backend===backend));
- const check=has('verified'),base=has('start','default'),no=has('refused'),plugin=has('start','kuda'),up=has('loaded','kuda'),sample=has('sample'),pass=has('verified_run');
- if(fa3&&pass&&!has('traces')?.attention.includes('fa3_decode'))throw Error("Missing FA3 trace");
- const trials=events.filter(e=>e.event==="trial"), trial=trials.at(-1);
- rect(0,0,1600,900,ink);
- for(let i=0;i<77;i++)rect(750+i*5,53,2,2,line);
- path([[58,32],[58,64]],lime,8);path([[86,31],[69,48],[86,65]],lime,8);
- type("KUDA",104,60,32,bone,700);label(fa3?"/   VOLTA   02   ·   PAGED FA3":"/   VOLTA FIELD TEST    01",225,58,jade);
- type(live?"LOCAL RUN":"REPLAY",1285,58,20,jade,700,true,'right');
- rect(1309,40,14,14,lime,8);
- type(clock(t),1539,60,35,bone,700,true,'right');
- rect(57,86,1486,2,line);rect(57,85,1486*Math.min(1,t/60),4,lime);
- type("Can a 12 GB TITAN V run 7B AWQ in vLLM?",56,155,56,bone,670);
- type("Qwen2.5-7B-Instruct-AWQ    /    vLLM 0.19.1    /    PyTorch 2.10.0 + cu128    /    FP16",57,203,25,gray,500);
- if(check)tag("SHA256  "+check.files+"/5 MATCH",1541,197,jade);else tag("HASHING LOCAL FILES",1541,197,bone);
- tile(57,236,"Default vLLM","01   /   STOCK AWQ","VLLM_PLUGINS=''    ·    quantization=awq",base,no,no?"REJECTED":base?"STARTING":"WAITING",no?orange:jade);
- tile(811,236,fa3?"Same wheel + KUDA FA3":"Same wheel + KUDA",fa3&&pass?"02   /   fa3_decode + prefill + awq":"02   /   PLUGIN",fa3?"VLLM_PLUGINS=kuda  ·  kuda_awq  ·  --fa3":"VLLM_PLUGINS=kuda   ·   CUSTOM  +  kuda_awq",plugin,pass,pass?"VERIFIED":up?"RUNNING":plugin?"STARTING":"WAITING",lime);
- if(no){
-  label("AWQ CHECK   /   "+no.seconds.toFixed(2)+" s into test",87,456,orange);
-  type("Minimum   sm_"+no.minimum_sm+"      GPU   sm_"+no.sm,87,510,34,orange,650,true);
-  type("The quantization method awq is not supported",87,556,23,bone,470,true);
-  type("for the current GPU. Minimum capability: "+no.minimum_sm+".",87,586,23,bone,470,true);
-  type("Current capability: "+no.sm+".",87,616,23,bone,470,true);
- }else pending(87,t,base?"Initializing the stock engine":"Checking the checkpoint",base?"The default engine chooses its own attention backend.":"Verifying configuration, tokenizer and weights.",base?"Unsupported hardware is reported as a refusal.":"The model is already on disk. No download is timed.",jade,!!base||!check);
- if(sample){
-   const seq=sample.ids.map(k=>k===198?' ':String(k-15)).join('');
-   const answer=events.filter(e=>e.event==='answer').at(-1);
-   if(answer){
-    label("UNTIMED   /   "+answer.question,841,452,jade);
-    let size=25,lines=[];
-    for(;size>=16;size--){
-     c.font="600 "+size+"px 'Segoe UI'";lines=[""];
-     for(let word of answer.text.split(/\s+/)){
-      const candidate=(lines.at(-1)+" "+word).trim();
-      if(c.measureText(candidate).width>660)lines.push(word);
-      else lines[lines.length-1]=candidate;
-     }
-     if(lines.length<=2)break;
-    }
-    if(lines.length>3)throw Error("Full answer requires more space");
-    lines.forEach((line,i)=>type(line,841,(lines.length<=2?486:477)+i*(lines.length<=2?29:20),size,bone,600));
-   }else{
-    label("WARMUP OUTPUT   /   32 TOKENS   /   NEWLINES AS SPACES",841,452,jade);
-    type(seq,841,499,31,bone,650,true);
-   }
-   if(pass){speed(841,pass.single.end_to_end_tps,"1 request   ·   32 tokens");speed(1165,pass.staggered.end_to_end_tps,"4 staggered   ·   78 total tokens")}
-   else if(answer){type("Checking timing and output IDs…",841,585,25,lime,600)}
-   else if(trial){
-    const cases=trial.case==="single"?"1 request":"4 staggered requests";
-    type(cases+"   /   "+(trial.iteration<0?"warmup "+(trial.iteration+3)+" of 2":"run "+(trial.iteration+1)+" of 5"),841,555,27,lime,600);
-    type("Last elapsed time    "+trial.wall_ms.toFixed(2)+" ms",841,600,22,gray,600,true);
-    for(let i=0;i<14;i++)rect(841+i*47,616,42,5,i<trials.length?lime:line,1);
-   }
- }else pending(841,t,up?"Engine ready · warming up":plugin?"Starting with the KUDA plugin":"Same model, second process",
- up?"Prompt asks for integers from 1 through 40.":plugin?"Custom attention and AWQ projections selected.":"Only the attention and quantization paths change.",
- up?"The output is capped at 32 tokens.":plugin?"Engine initialization includes CUDA Graph capture.":"The GPU still reports compute capability 7.0.",lime,!!plugin);
- const pts=telemetry.filter(e=>e.t<=t&&t-e.t<=60),last=pts.at(-1);
- rect(57,676,1486,147,"#09262a",16);
- const green=last&&t-last.t<2;
- metric(88,"TITAN V  /  GPU",green?Math.round(last.util)+"%":"—","",jade);
- metric(287,"VRAM USED",green?(last.mem/1024).toFixed(2):"—","GiB");
- metric(529,"BOARD POWER",green?last.watts.toFixed(0):"—","W");
- metric(771,"CORE",green?String(last.temp):"—","°C");
- label("GPU UTILIZATION   /   60 s",983,719);
- type("100%",1510,718,16,gray,500,true,"right");
- for(let i=0;i<3;i++)rect(983,738+30*i,527,1,line);
- path(pts.map(p=>[983+p.t*527/60,798-p.util*.60]),jade,3);
- type("Two warmups + five runs per case    /    Median wall time includes prefill    /    No prefix cache",58,870,21,gray,480);
- type("github.com/warlockee/kuda",1542,870,21,lime,650,true,"right");
-}
-
+"use strict";
 const data=/* DATA */ null;
-const el=id=>document.getElementById(id);
-let tick=0,player=0,epoch=0;
-function draw(t,through=Infinity){
- tick=Math.max(0,Math.min(t,60));el('time').value=tick;
- const ev=data.events.filter((e,i)=>i<=through&&e.received<=tick);
- frame({t:tick,events:ev,telemetry:data.telemetry,fa3:data.events.some(e=>e.event==='traces')});
- el("stamp").textContent=clock(tick).slice(0,5)+" / 01:00";
- const event=ev.at(-1);
- const labels={verify:'Checking weights',verified:'Five hashes matched',start:'Starting engine',refused:'AWQ requires sm_75',loaded:'Engine ready',trial:'Measuring requests',sample:'Generated the warmup sample',answer:'Untimed answer',traces:'Verified paged FA3 and AWQ traces',verified_run:'Outputs and medians verified'};
- const gpu=data.telemetry.filter(x=>x.t<=tick).at(-1);
- let message=event?labels[event.event]:'Recorded hardware run';
- if(event?.event==='start')message+=' · '+event.backend;
- if(event?.event==='verified_run')message+=' · '+event.single.end_to_end_tps.toFixed(2)+' single / '+event.staggered.end_to_end_tps.toFixed(2)+' aggregate tok/s';
- el("readout").textContent=message+(gpu?'　/　GPU '+gpu.util+'%　·　'+gpu.mem+' MiB　·　'+gpu.watts.toFixed(1)+' W　·　'+gpu.temp+' °C':'');
+if (data) {
+/* REPLAY */
 }
-function pause(){
- cancelAnimationFrame(player);player=0;el('play').textContent=tick>=60?'Restart':'Play'
-}
-function advance(){
- draw((performance.now()-epoch)/1000);
- if(tick>=60)pause();else player=requestAnimationFrame(advance)
-}
-if(data){
- if(data.events.some(e=>e.event==='traces')){
-  document.title="KUDA FA3 · TITAN V · Recorded AWQ experiment";
-  document.querySelector("canvas").setAttribute("aria-label","Default vLLM 0.19.1 refuses AWQ on TITAN V. KUDA handles AWQ projections and FA3 paged decode.");
-  const limits=document.createElement("p");
-  limits.textContent="KUDA supplied AWQ projections and a custom attention backend. The --fa3 option enabled paged decode in this plugin. The card has no Hopper WGMMA or TMA instructions. The refusal check is specific to this model, wheel and GPU.";
-  el("rates").before(limits);
-  document.querySelector("details a").href="https://github.com/warlockee/kuda/tree/volta-development/benchmarks/results/awq-fa3";
-  const milestones=['verified','refused','sample','answer','verified_run'];
-  document.querySelectorAll('#jump button').forEach((button,i)=>{
-   const matches=data.events.filter(e=>e.event===milestones[i]);
-   const event=milestones[i]==='answer'?matches.at(-1):matches[0];
-   button.dataset.t=String(event.received);
-   button.dataset.through=String(data.events.indexOf(event));
-  });
- }
- el("play").onclick=()=>{
-  if(player){pause();return}
-  epoch=performance.now()-(tick>=60?0:tick*1000);
-  el("play").textContent="Pause";advance()
- };
- el("time").oninput=e=>{draw(+e.target.value);pause()};
- document.querySelectorAll('#jump button').forEach(x=>x.onclick=()=>{draw(+x.dataset.t,Number(x.dataset.through??Infinity));pause()});
- const summary=data.events.at(-1);
- el("rates").textContent=['single','staggered'].map((name,i)=>{
-   const v=summary[name],count=i?78:32;
-   return (i?'Four staggered requests':'One request')+' · '+count+' tokens / '+v.wall_ms.toFixed(3)+' ms × 1,000 = '+v.end_to_end_tps.toFixed(2)+' tok/s. '
- }).join('')+'Each case uses two warmups and the median elapsed time of five measured passes.';
- draw(0)
-}else{
- el("readout").textContent="Run python benchmarks/replay_awq.py --output demo.html and open the generated file.";
-}
-</script></html>
+</script>
+</body>
+</html>

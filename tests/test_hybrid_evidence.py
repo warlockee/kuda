@@ -43,6 +43,28 @@ def test_recorded_container_checks():
 
 
 @pytest.mark.parametrize("fa3", [False, True])
+def test_offline_awq_player_embeds_only_the_recorded_timeline(fa3):
+    tape = replay_awq.read("timeline.json", fa3=fa3)
+    html = replay_awq.page(tape)
+    assert html.count("<script>") == html.count("</script>") == 1
+    assert "<script src" not in html and "/* REPLAY */" not in html
+    assert "/* DATA */ null" not in html and "worker-src blob:" in html
+    raw = html.split("const data=", 1)[1]
+    embedded, _ = json.JSONDecoder().raw_decode(raw)
+    assert embedded == {key: tape[key] for key in ("events", "telemetry")}
+    assert 'id="cut"' in html and 'id="real"' in html
+    assert replay_awq.page(tape) == html
+
+
+def test_replay_text_cannot_close_the_inline_script():
+    tape = replay_awq.read("timeline.json", fa3=True)
+    tape["events"][-3]["text"] = "</script><script>alert(1)</script>"
+    html = replay_awq.page(tape)
+    assert html.count("</script>") == 1
+    assert "</script><script>" not in html
+
+
+@pytest.mark.parametrize("fa3", [False, True])
 @pytest.mark.parametrize("fault", ["timing", "reading", "frames", "answer", "path", "sequence"])
 def test_demo_replay(fault, fa3):
     run = replay_awq.read("run.json", fa3=fa3)

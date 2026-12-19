@@ -51,7 +51,9 @@ python -S benchmarks/awq_demo.py --check local/awq-fa3.json --fa3
 
 **[另一次 FA3 录制](../benchmarks/results/awq-fa3)分别测得 89.51 和 145.75 tok/s。** 这次单独启动，每种负载先预热两轮再计时五轮。[FA3 服务对照](../benchmarks/FA3.zh-CN.md#vllm)每条路径启动两次，每次计时七轮。小幅差异无法证明稳定提速。解决加载问题还依赖插件提供的 AWQ 投影。
 
-只需源码和 Python 3.10 或更高版本，运行 `python -S benchmarks/replay_awq.py --fa3 --output demo.html` 即可生成离线回放，跳转到默认加载失败、生成样本、问答和结果。若另有录像文件，在命令中加 `--video path/to/KUDA-FA3-60s.mp4` 可核对大小和 SHA-256。
+只需 Python 3.10 或更高版本和当前分支的源码。运行 `python -S benchmarks/replay_awq.py --fa3 --output demo.html`，打开新文件，选择 24 秒精彩版或 60 秒原速版。精彩版有原创配乐，右上角保留原始时间。原速版按宿主收到事件的时间显示，支持跳到预热样本、英文问答和成绩。两个版本均为离线重绘。
+
+`--video path/to/KUDA-FA3-60s.mp4` 只校验原始 12 帧/秒录像的大小和 SHA-256。新剪辑和原速重绘版的校验值见 [REPLAY-SHA256SUMS](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/REPLAY-SHA256SUMS)。
 
 这只证明特定版本的一条路径。[1Cat 的四请求 AWQ 实验](../benchmarks/SERVING.md)中，其原有路径更快。[Qwen3.5 文本解码器](../benchmarks/QWEN35.md)走另一条 GGUF 路径。
 

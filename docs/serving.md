@@ -47,7 +47,9 @@ Two runs of the earlier KUDA decoder, without `--fa3`, produced **88.37–89.52 
 
 **The [separate FA3 recording](../benchmarks/results/awq-fa3) reached 89.51 and 145.75 tok/s.** It used a fresh launch with two warmups and five trials per workload. The controlled [FA3 serving comparison](../benchmarks/FA3.md#vllm) uses two launches per path, seven trials per launch. The small timing differences do not establish a general speedup. The compatibility result depends on the plugin's AWQ projections as well as attention.
 
-With only Python 3.10+ and the checkout, run `python -S benchmarks/replay_awq.py --fa3 --output demo.html`. Open the new file to jump to the default rejection, generated sample, answer and results. Pass `--video path/to/KUDA-FA3-60s.mp4` to verify a separate copy of the recording by size and SHA-256.
+With Python 3.10+ and the current checkout, run `python -S benchmarks/replay_awq.py --fa3 --output demo.html`. Open the new file and choose the 24-second edit with music or the 60-second real-time reconstruction. The original clock follows host receipt times. Jump to the warmup sample, the untimed English answer or the measured results. Both modes work offline.
+
+The `--video path/to/KUDA-FA3-60s.mp4` check validates only the original 12 fps recording by size and SHA-256. Use [REPLAY-SHA256SUMS](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/REPLAY-SHA256SUMS) for the new renders.
 
 This demonstrates one capability check in a pinned version. Other stacks already serve AWQ on Volta. In the [1Cat comparison](../benchmarks/SERVING.md), its original four-request path was faster. The [Qwen3.5 text decoder](../benchmarks/QWEN35.md) uses a separate GGUF path.
 

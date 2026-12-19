@@ -4,6 +4,12 @@
 
 [简体中文](README.zh-CN.md) · [Download Preview 1](https://github.com/warlockee/kuda/releases/tag/v0.3.0-alpha.1) · [Setup guide](GUIDE.md) · [Measurements](benchmarks/README.md) · [Report a result](https://github.com/warlockee/kuda/issues/new?template=reproduction.yml)
 
+[![TITAN V runs Qwen2.5-7B-Instruct-AWQ with KUDA after the default vLLM loader refuses sm_70](docs/assets/titan-v-replay.gif)](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-en.mp4)
+
+**TITAN V in 24 seconds** · [Download MP4](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-en.mp4) · [中文视频](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-zh-CN.mp4) · [Interactive replay · 24 s / 60 s](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-replay.html)
+
+The default AWQ loader stopped at `sm_70`. With KUDA enabled, the same TITAN V and weights reached **89.51 tok/s** for one request and **145.75 tok/s** across four staggered requests. Both figures include prefill. [Check the timings](benchmarks/results/awq-fa3/).
+
 ## What runs today
 
 | Hardware | What we ran | Start here |
@@ -16,12 +22,14 @@ Tested under Ubuntu 24.04 on WSL2. A TITAN V result does not establish V100 supp
 
 ## Try it without a GPU
 
-Download the [TITAN V replay](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v.html) or the [Radeon comparison](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-radeon.html) and open the file in a browser. Both run offline.
+Download the [TITAN V replay](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-titan-v-replay.html) or the [Radeon comparison](https://github.com/warlockee/kuda/releases/download/v0.3.0-alpha.1/kuda-radeon.html) and open the file in a browser. Both run offline.
+
+The 24-second edit shortens startup and slows down the answer. Select the 60-second replay to follow the original clock. The player on `main` and the earlier player in the preview tag use the same recorded data.
 
 To check the underlying records and rebuild the reports, use Git and Python 3.12 in a fresh directory. These commands read archived measurements. They do not download model weights or benchmark your machine.
 
 ```bash
-git clone --branch v0.3.0-alpha.1 --depth 1 https://github.com/warlockee/kuda.git
+git clone --branch main --depth 1 https://github.com/warlockee/kuda.git
 cd kuda
 python -B -S benchmarks/replay_awq.py --fa3 --output titan-v.html
 python -B -S -m benchmarks.verify_rocm_serving

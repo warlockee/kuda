@@ -137,7 +137,12 @@ def page(capture):
     data = json.dumps(
         {k: capture[k] for k in ("events", "telemetry")}, separators=(",", ":"), allow_nan=False
     ).replace("<", "\\u003c")
-    return template.replace("/* DATA */ null", data)
+    parts = ("story", "paint", "scenes", "score", "player")
+    source = "\n".join(
+        (HERE / "awq_replay" / f"{name}.js").read_text(encoding="utf8") for name in parts
+    )
+    require("</script" not in source.lower(), "Unexpected script terminator in the player")
+    return template.replace("/* REPLAY */", source).replace("/* DATA */ null", data)
 
 
 def verify_video(meta, capture, path=None):
@@ -162,7 +167,9 @@ def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument("--fa3", action="store_true", help="Use the recorded KUDA FA3 decoder run")
     p.add_argument("--video", type=Path, help="Also check a local copy of the FA3 MP4")
-    p.add_argument("--output", type=Path, help="Create a new offline .html file")
+    p.add_argument(
+        "--output", type=Path, help="Create a 24 s cut and 60 s replay in one offline HTML file"
+    )
     args = p.parse_args()
     if args.video and not args.fa3:
         p.error("--video requires --fa3")
@@ -180,7 +187,7 @@ def main():
     if args.output:
         if args.output.suffix.lower() != ".html":
             p.error("Choose a new .html file")
-        with args.output.open("x", encoding="utf8") as stream:
+        with args.output.open("x", encoding="utf8", newline="\n") as stream:
             stream.write(page(capture))
 
 
