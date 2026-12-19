@@ -93,6 +93,7 @@ def main():
     p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
     p.add_argument("--prefix-cache", action="store_true")
     p.add_argument("--fa3", action="store_true", help="Require a KUDA FA3 paged decode trace")
+    p.add_argument("--sync-warmup", action="store_true", help="Require guarded HIP startup")
     p.add_argument("--rocm", action="store_true", help="Require native HIP worker traces")
     p.add_argument("--short-decode", action="store_true", help="Verify the short HIP FA3 read")
     p.add_argument("--kv-mib", type=int, help="Limit the vLLM KV pool to this many MiB")
@@ -101,6 +102,8 @@ def main():
     p.add_argument("--eager", action="store_true")
     p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
     args = p.parse_args()
+    if args.sync_warmup and (not args.rocm or args.eager):
+        p.error("Use --sync-warmup with --rocm and graph execution")
     if args.short_decode and not (args.rocm and args.fa3):
         p.error("Use --short-decode with --rocm and --fa3")
     if args.model.is_file() and args.model.suffix.lower() == ".gguf":
@@ -142,6 +145,8 @@ def main():
         cmd.append("--fa3")
     if args.short_decode:
         cmd.append("--short-decode")
+    if args.sync_warmup:
+        cmd.append("--sync-warmup")
     if args.kv_mib is not None:
         cmd.extend(["--kv-mib", str(args.kv_mib)])
     with tempfile.TemporaryFile(mode="w+t") as log:
@@ -165,6 +170,8 @@ def main():
                 expected = ["paged_hip_fa3_prefill executed", "paged_hip_fa3_decode executed"]
             if args.short_decode:
                 expected.append("paged_hip_fa3_short executed")
+            if args.sync_warmup:
+                expected.append("HIP warmup complete, synchronized steps=4")
             if quant:
                 expected.append(quant + " projection executed")
             for item in expected:

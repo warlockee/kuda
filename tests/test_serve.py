@@ -67,6 +67,79 @@ def test_bf16_cache_budget(tmp_path, monkeypatch):
     assert env["KUDA_VLLM_SHORT_DECODE"] == "1"
 
 
+def test_sync_warmup_is_opt_in(tmp_path, monkeypatch):
+    import torch
+
+    (tmp_path / "config.json").write_text("{}")
+    args = [str(tmp_path), "--dry-run"]
+    monkeypatch.setattr(torch.version, "hip", "test")
+    assert "--worker-cls" not in command(args)[1]
+    args.append("--sync-warmup")
+    _, cmd, _ = command(args)
+    assert cmd[cmd.index("--worker-cls") + 1] == "kuda._rocm_worker.WarmupWorker"
+    with pytest.raises(SystemExit):
+        command([*args, "--eager"])
+    monkeypatch.setattr(torch.version, "hip", None)
+    with pytest.raises(SystemExit):
+        command(args)
+
+
+@pytest.mark.parametrize("case", ["normal", "failure", "capture", "unsupported", "world"])
+def test_warmup_scope(monkeypatch, case):
+    import runpy
+    import sys
+    from types import SimpleNamespace
+
+    import torch
+
+    from kuda import _hip
+
+    order = []
+    grammar = object()
+
+    class FakeWorker:
+        parallel_config = SimpleNamespace(world_size=2 if case == "world" else 1)
+
+        def compile_or_warm_up_model(self):
+            assert self.sample_tokens(grammar) is grammar
+            if case == "failure":
+                raise RuntimeError("synthetic exception")
+            return 7
+
+        def sample_tokens(self, value):
+            order.append("sample")
+            return value
+
+    version = "0.35.1" if case == "unsupported" else "0.35.0+rocm"
+    monkeypatch.setitem(sys.modules, "vllm", SimpleNamespace(__version__=version))
+    monkeypatch.setitem(
+        sys.modules, "vllm.v1.worker.gpu_worker", SimpleNamespace(Worker=FakeWorker)
+    )
+    monkeypatch.setattr(_hip, "device_info", lambda device: None)
+    monkeypatch.setattr(torch.cuda, "current_device", lambda: 0)
+    monkeypatch.setattr(torch.cuda, "is_current_stream_capturing", lambda: case == "capture")
+    monkeypatch.setattr(torch.accelerator, "synchronize", lambda: order.append("sync"))
+    worker = runpy.run_module("kuda._rocm_worker")["WarmupWorker"]()
+    if case == "normal":
+        assert worker.compile_or_warm_up_model() == 7
+    else:
+        message = {
+            "failure": "synthetic exception",
+            "capture": "did not run",
+            "unsupported": "0.35.0",
+            "world": "single GPU",
+        }[case]
+        with pytest.raises(RuntimeError, match=message):
+            worker.compile_or_warm_up_model()
+    if case in ("normal", "failure"):
+        assert order == ["sync", "sample", "sync"]
+    else:
+        assert order == (["sample"] if case == "capture" else [])
+    order.clear()
+    assert worker.sample_tokens(grammar) is grammar
+    assert order == ["sample"]
+
+
 def test_gguf_server(tmp_path):
     path = tmp_path / "local.gguf"
     path.touch()

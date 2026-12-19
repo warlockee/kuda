@@ -9,6 +9,8 @@ import shlex
 import sys
 from pathlib import Path
 
+WARMUP_WORKER = "kuda._rocm_worker.WarmupWorker"
+
 
 def decode_graph_config():
     """vLLM 0.35 separates uniform decode request counts from prefill sizes."""
@@ -54,6 +56,11 @@ def command(argv):
     )
     p.add_argument("--dtype", choices=("half", "bfloat16"), default="half")
     p.add_argument("--eager", action="store_true", help="Disable CUDA graph replay")
+    p.add_argument(
+        "--sync-warmup",
+        action="store_true",
+        help="Wait for each synthetic vLLM 0.35.0 sampling step during HIP graph startup",
+    )
     p.add_argument("--trace", action="store_true", help="Log first kernel use per worker")
     p.add_argument(
         "--short-decode", action="store_true", help="Single-pass HIP FA3 reads up to 2048 tokens"
@@ -120,6 +127,12 @@ def command(argv):
         p.error("--engine-projections requires a local AWQ or GPTQ directory")
     if a.kv_mib is not None:
         extra.extend(["--kv-cache-memory-bytes", str(a.kv_mib << 20)])
+    if a.sync_warmup:
+        import torch
+
+        if a.eager or not torch.version.hip:
+            p.error("--sync-warmup requires HIP graph startup")
+        extra.extend(["--worker-cls", WARMUP_WORKER])
     if a.eager:
         extra.append("--enforce-eager")
     else:

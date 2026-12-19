@@ -290,6 +290,68 @@ def test_fa3_engine_graph(device, dtype, bound, d, width, short):
 
 
 @pytest.mark.parametrize("device", devices)
+@pytest.mark.parametrize("dtype", [torch.float16, torch.bfloat16])
+@pytest.mark.parametrize("pages", [128, 129, 512])
+def test_fa3_visible_page_boundary(device, dtype, pages):
+    # Four requests with two queries each, the same shape as an 8B engine warmup.
+    # Share the immutable prefix, shuffle every physical page, then replay a
+    # different set of lengths. Use an independent FP64 check on the host.
+    rng = torch.Generator().manual_seed(1703)
+    length = 16 * pages
+    cpu = torch.randn(pages, 2, 16, 8, 128, generator=rng).to(dtype)
+    order = torch.randperm(pages, generator=rng)
+    query = torch.randn(8, 32, 128, generator=rng).to(dtype)
+    ref_k, ref_v = (
+        x.reshape(length, 8, 128).transpose(0, 1).double() for x in cpu[order].unbind(1)
+    )
+    factor = 128**-0.5
+    with torch.cuda.device(device), torch.cuda.stream(torch.cuda.Stream(device=device)):
+        keys, values = cpu.to(device).unbind(1)
+        table = order.int().expand(4, -1).contiguous().to(device)
+        starts = torch.arange(0, 9, 2, device=device, dtype=torch.int32)
+        lengths = torch.full((4,), length, dtype=torch.int32, device=device)
+        slots = torch.full((8,), -1, dtype=torch.int64, device=device)
+        q = query.to(device)
+        kv = q[:, :8].contiguous()
+        target = torch.empty_like(q)
+
+        def step():
+            return _scheduled_attention(
+                q,
+                kv,
+                kv,
+                keys,
+                values,
+                slots,
+                table,
+                starts,
+                lengths,
+                2,
+                factor,
+                fa3=True,
+                short_decode=True,
+                output=target,
+            )
+
+        step()
+        graph = torch.cuda.CUDAGraph()
+        with torch.cuda.graph(graph, stream=torch.cuda.current_stream(device)):
+            result = step()
+        assert (result is target) == (bool(torch.version.hip) and length <= 2048)
+        for live in ([length, length - 1, 17, 2], [16, 31, length - 16, length]):
+            lengths.copy_(torch.tensor(live, dtype=torch.int32))
+            graph.replay()
+            actual = result.cpu().double()
+            for row in range(8):
+                stop = live[row // 2] + row % 2 - 1
+                x = query[row].double().view(8, 4, 128)
+                prob = (x @ ref_k[:, :stop].transpose(1, 2) * factor).softmax(-1)
+                ref = (prob @ ref_v[:, :stop]).reshape(32, 128)
+                err = (actual[row] - ref).norm() / ref.norm()
+                assert err < (0.005 if dtype == torch.bfloat16 else 0.001)
+
+
+@pytest.mark.parametrize("device", devices)
 def test_fa3_engine_guards(device):
     q = torch.ones(1, 4, 64, dtype=torch.half, device=device)
     k, v = torch.zeros((2, 1, 16, 4, 64), dtype=q.dtype, device=device)
