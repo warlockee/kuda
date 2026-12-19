@@ -215,12 +215,37 @@ def check(*, gguf=False):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("action", choices=("build", "check"))
-    parser.add_argument("--gguf", action="store_true", help="Also check against gguf-py on CPU")
+    group = parser.add_mutually_exclusive_group()
+    group.add_argument("--serving", action="store_true", help="Select the BF16 and FA3 images")
+    group.add_argument("--gguf", action="store_true", help="Also check against gguf-py on CPU")
+    group.add_argument(
+        "--packed-bf16", action="store_true", help="Select Q4_K and Q6_K with BF16 activations"
+    )
+    group.add_argument(
+        "--short-decode", action="store_true", help="Select single-pass short causal page reads"
+    )
     parser.add_argument("--output", type=Path, help="Also write a new JSON result file")
     args = parser.parse_args()
     if args.gguf and args.action != "check":
         parser.error("--gguf applies to check")
-    data = _hip.build() if args.action == "build" else check(gguf=args.gguf)
+    if args.action == "build":
+        data = _hip.build(
+            serving=args.serving, packed_bf16=args.packed_bf16, short=args.short_decode
+        )
+    elif args.short_decode:
+        from ._rocm_check import check_short
+
+        data = check_short()
+    elif args.packed_bf16:
+        from ._rocm_check import check_packed
+
+        data = check_packed()
+    elif args.serving:
+        from ._rocm_check import check as check_serving
+
+        data = check_serving()
+    else:
+        data = check(gguf=args.gguf)
     text = json.dumps(data, indent=2, sort_keys=True, allow_nan=False)
     if args.output:
         with args.output.open("x", encoding="utf-8") as f:

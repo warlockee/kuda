@@ -13,7 +13,7 @@ from vllm.v1.attention.backend import (
 )
 
 from ._arch import NATIVE_BF16, SUPPORTED
-from ._driver import preload
+from ._dispatch import preload
 from .attention import DIMS, _score_rule
 from .paged import _scheduled_attention
 
@@ -52,6 +52,14 @@ class KudaBackend(AttentionBackend):
 
     @classmethod
     def supports_compute_capability(cls, capability):
+        if torch.version.hip:
+            # vLLM reduces several RDNA 3 variants to (11, 0). Check the
+            # actual target in the worker too, before touching any KV page.
+            from vllm.platforms import rocm
+
+            return (capability.major, capability.minor) == (11, 0) and getattr(
+                rocm, "_GCN_ARCH", ""
+            ).split(":")[0] == "gfx1102"
         return capability.major * 10 + capability.minor in SUPPORTED
 
     @classmethod
@@ -62,8 +70,10 @@ class KudaBackend(AttentionBackend):
     def supports_combination(cls, head_size, dtype, kv_cache_dtype, *options, **kwargs):
         # Some engine versions add flags before the final device argument.
         cap = kwargs.get("device_capability", options[-1] if options else None)
-        if dtype == torch.bfloat16 and (
-            cap is None or cap.major * 10 + cap.minor not in NATIVE_BF16
+        if (
+            not torch.version.hip
+            and dtype == torch.bfloat16
+            and (cap is None or cap.major * 10 + cap.minor not in NATIVE_BF16)
         ):
             return "Use FP16 pages on Volta and Turing"
         expected = "bfloat16" if dtype == torch.bfloat16 else "float16"
@@ -135,6 +145,9 @@ class KudaImpl(AttentionImpl):
         self.kv_sharing_target_layer_name = kv_sharing_target_layer_name
         self.trace = os.environ.get("KUDA_VLLM_TRACE") == "1"
         self.fa3 = os.environ.get("KUDA_VLLM_FA3") == "1" and head_size in (64, 128)
+        self.short_decode = (
+            bool(torch.version.hip) and os.environ.get("KUDA_VLLM_SHORT_DECODE") == "1"
+        )
         self._fa3_device = None
 
     def forward(
@@ -168,11 +181,12 @@ class KudaImpl(AttentionImpl):
             return output.zero_()
         slots = meta.slot_mapping[:n]
         b = meta.num_reqs
-        if self.fa3 and query.device != self._fa3_device:
-            # Fail before the first write if the optional cubin is absent.
-            preload(query.device, ("attention", "fa3"))
+        if (torch.version.hip or self.fa3) and query.device != self._fa3_device:
+            # Validate the target and image before writing a shared page.
+            preload(query.device, ("fa3",) if torch.version.hip else ("attention", "fa3"))
             self._fa3_device = query.device
         use_fa3 = self.fa3 and meta.max_query_len <= 4
+        target = output[:n]
         result = _scheduled_attention(
             query[:n],
             key[: len(slots)],
@@ -188,10 +202,17 @@ class KudaImpl(AttentionImpl):
             window_size=self.sliding_window,
             softcap=self.logits_soft_cap,
             fa3=use_fa3,
+            short_decode=self.short_decode,
+            output=target,
         )
         if self.trace:
+            if result is target and "hip_fa3_short" not in _traced:
+                _traced.add("hip_fa3_short")
+                print("KUDA paged_hip_fa3_short executed", flush=True)
             tag = "decode" if meta.max_query_len <= 4 else "prefill"
-            if use_fa3:
+            if torch.version.hip:
+                tag = "hip_fa3_" + tag
+            elif use_fa3:
                 tag = "fa3_decode"
             if tag not in _traced:
                 _traced.add(tag)
@@ -199,5 +220,6 @@ class KudaImpl(AttentionImpl):
                     f"KUDA paged_{tag} executed, heads={self.num_heads}, width={self.head_size}, requests={b}, tokens={n}",
                     flush=True,
                 )
-        output[:n].copy_(result)
+        if result is not target:
+            target.copy_(result)
         return output

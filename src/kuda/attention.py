@@ -5,8 +5,8 @@ import math
 import torch
 from torch.autograd.function import once_differentiable
 
-from ._arch import NATIVE_BF16, SUPPORTED
-from ._dispatch import launch
+from ._arch import NATIVE_BF16
+from ._dispatch import launch, supports_device
 from ._driver import capability
 
 DIMS = (32, 64, 80, 96, 128)
@@ -141,7 +141,7 @@ def flash_attention(
 ):
     """Flash-style attention [B,H,S,D]. Supports GQA and first derivatives.
 
-    FP16 runs on all CUDA targets. Ampere and Ada have native BF16.
+    FP16 runs on all CUDA targets and gfx1102. Ampere, Ada and gfx1102 have native BF16.
     Volta and Turing use BF16 storage with FP32 register arithmetic.
 
     With causal=True, query i may see keys through i+offset inclusive.
@@ -150,15 +150,13 @@ def flash_attention(
     inclusive. Chunks are contiguous groups of keys starting at zero.
     Softcap applies c*tanh(score/c) after scaling and before masking.
     """
-    if torch.version.hip:
-        raise NotImplementedError("KUDA HIP currently implements decode attention only")
     _b, _h, _m, d, _g, _n = _shape(q, k, v)
     rule = _score_rule(window_size, attention_chunk, softcap, causal)
     if (
         not q.is_cuda
         or q.dtype not in (torch.float16, torch.bfloat16)
         or d not in DIMS
-        or capability(q.device) not in SUPPORTED
+        or not supports_device(q.device)
     ):
         raise ValueError(f"Expected FP16 or BF16 CUDA with head dimension in {DIMS}")
     if not isinstance(offset, int) or offset < 0 or offset >= 2**30 or (offset and not causal):
@@ -166,6 +164,32 @@ def flash_attention(
     factor = float(scale) if scale is not None else d**-0.5
     if not math.isfinite(factor) or abs(factor) > 1e10:
         raise ValueError("Invalid scale")
+    if torch.version.hip:
+        from . import _fa3
+
+        opts = _fa3.Options(
+            causal,
+            tuple(window_size),
+            attention_chunk,
+            float(softcap),
+            1,
+            None,
+            0,
+            offset if causal else -1,
+        )
+        result = _fa3.dense(
+            q.transpose(1, 2),
+            k.transpose(1, 2),
+            v.transpose(1, 2),
+            None,
+            (None,) * 3,
+            factor,
+            opts,
+            return_lse,
+        )
+        if return_lse:
+            return result[0].transpose(1, 2), result[1]
+        return result.transpose(1, 2)
     return _Attn.apply(
         _aligned(q), _aligned(k), _aligned(v), offset if causal else -1, factor, return_lse, rule
     )

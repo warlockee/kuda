@@ -9,9 +9,17 @@ from torch.nn import functional as F
 
 from . import flash_attn as fa2
 from ._arch import SUPPORTED
-from ._driver import GQA7_ENABLED, capability, launch, launch_fa3_cache
+from ._dispatch import launch
+from ._driver import capability
 from .attention import DIMS, _score_rule
 from .paged import _span
+
+if torch.version.hip:
+    from ._hip import device_info, launch_fa3_cache
+
+    GQA7_ENABLED = False
+else:
+    from ._driver import GQA7_ENABLED, launch_fa3_cache
 
 FP8 = torch.float8_e4m3fn
 _TAG = {torch.float16: "f16", torch.bfloat16: "b16", FP8: "e4m3", torch.float32: "f32"}
@@ -29,6 +37,9 @@ def _tensor(x, device, dtype):
 
 
 def _device(device):
+    if torch.version.hip and device.type == "cuda":
+        device_info(device)
+        return
     if device.type != "cuda" or capability(device) not in SUPPORTED:
         raise ValueError("Expected a supported KUDA CUDA device")
 
@@ -117,11 +128,13 @@ class Options:
     splits: int
     pack: bool | None
     margin: int
+    origin: int = -1
 
     @property
     def mask(self):
         left, right = self.window
-        return left, 0 if self.causal else right, self.chunk, self.cap
+        args = left, 0 if self.causal else right, self.chunk, self.cap
+        return (*args, self.origin) if torch.version.hip else args
 
     def plan(self, device, b, m, n, h, g):
         # The grid limit is a concurrency hint, not an exclusive SM reservation.
@@ -262,6 +275,18 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, gro
                     group, splits = 7, parts
         n = 0
         batch, length = 1, len(q)
+        if (
+            torch.version.hip
+            and table is not None
+            and starts is not None
+            and lengths is not None
+            and pad is None
+            and size % 16 == 0
+            and length
+            and _rdna_eligible(q, v, qv, m, opts, plan)
+        ):
+            y, lse = _rdna_tiles(q, k, v, scale, opts, need_lse, cache)
+            return y, lse, None, None
         params = (
             table,
             starts,
@@ -342,9 +367,56 @@ def _rows(q, k, v, qv, descales, scale, opts, plan, need_lse, cache=None, *, gro
     return y, lse, p, s
 
 
+def _rdna_eligible(q, v, qv, m, opts, plan):
+    return (
+        m >= 16
+        and qv is None
+        and q.dtype in (torch.float16, torch.bfloat16)
+        and q.size(-1) == v.size(-1)
+        and q.size(-1) in (64, 128)
+        and not opts.margin
+        and plan[0] == 1
+    )
+
+
+def _rdna_tiles(q, k, v, scale, opts, need_lse, cache=None):
+    """One wave per 16 queries, with either contiguous or scheduler-owned keys."""
+    h, d, g = q.size(-2), q.size(-1), k.size(-2)
+    if cache is None:
+        b, m, n = len(q), q.size(1), k.size(1)
+        y = torch.empty_like(q)
+        params = (None,) * 3 + (0,) * 9
+    else:
+        table, starts, lengths, _, m = cache
+        b, n = len(table), 0
+        y = q.new_zeros((1, len(q), h, d))
+        params = (
+            table,
+            starts,
+            lengths,
+            table.size(1),
+            k.size(1),
+            len(k),
+            *k.stride()[:3],
+            *v.stride()[:3],
+        )
+        k, v = _span(k), _span(v)
+    stats = y.new_full(y.shape[:-1], -math.inf, dtype=torch.float32) if need_lse else None
+    launch(
+        "fa3",
+        f"fa3_rdna_{_TAG[q.dtype]}_{d}",
+        ((m + 15) // 16, h, b),
+        32,
+        (q, k, v, y, stats, m, n, h, g, y.size(0) * y.size(1), scale, *opts.mask, *params),
+    )
+    return y, stats.transpose(1, 2).contiguous() if need_lse else None
+
+
 def _tile_name(q, k, v, qv, opts, plan):
     """Choose a vectorized BSHD pipeline or leave the call to the general path."""
     m, n, d, dv = q.size(1), k.size(1), q.size(-1), v.size(-1)
+    if torch.version.hip:
+        return "rdna" if n and _rdna_eligible(q, v, qv, m, opts, plan) else None
     if (
         not m
         or not n
@@ -374,6 +446,8 @@ def _vector(t):
 
 
 def _tiles(name, q, k, v, qv, descales, scale, opts, plan, need_lse):
+    if name == "rdna":
+        return _rdna_tiles(q, k, v, scale, opts, need_lse)
     b, m, h, _ = q.shape
     _, n, g, dv = v.shape
     splits, pack, _ = plan
@@ -450,7 +524,8 @@ class _Dense(torch.autograd.Function):
 
 def _standard(q, k, v, qv, opts):
     return (
-        qv is None
+        not torch.version.hip
+        and qv is None
         and q.dtype != FP8
         and q.size(-1) in DIMS
         and k.shape == v.shape

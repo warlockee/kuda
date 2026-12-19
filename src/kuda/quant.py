@@ -27,6 +27,10 @@ def _aligned(t, align=16):
     return t if t.data_ptr() % align == 0 else t.clone()
 
 
+def _packed_bf16(dtype, fmt):
+    return bool(torch.version.hip) and dtype == torch.bfloat16 and fmt in (42, 62)
+
+
 def _validate_matrix(n, k):
     if n <= 0 or k <= 0 or k % 32 or max(n, k) >= 2**30:
         raise ValueError("Weights must have shape [N,K] with N>0 and K a positive multiple of 32")
@@ -99,20 +103,23 @@ class PackedWeight:
         )
         return out
 
-    def gather(self, ids):
+    def gather(self, ids, *, dtype=torch.float16):
         """Gather embedding rows. Invalid token IDs are zero-filled on the GPU."""
         if ids.device != self.device or ids.dtype not in (torch.int32, torch.int64):
             raise ValueError("Use CUDA integer token IDs on the weight device")
         if ids.numel() > 65535:
             raise ValueError("Gather at most 65535 rows per launch")
-        out = torch.empty((*ids.shape, self.k), device=self.device, dtype=torch.float16)
+        bf16 = _packed_bf16(dtype, self.format)
+        if dtype != torch.float16 and not bf16:
+            raise ValueError("BF16 embedding lookup needs compact Q4_K or Q6_K on gfx1102")
+        out = torch.empty((*ids.shape, self.k), device=self.device, dtype=dtype)
         if ids.numel():
             ids = ids.contiguous()
             if ids.dtype == torch.int64:
                 ids = ids.clamp(-1, self.n).int()
             launch(
-                "quant",
-                f"gather_{self.format}",
+                "qbf16" if bf16 else "quant",
+                f"qbf_gather_{self.format}" if bf16 else f"gather_{self.format}",
                 ((self.k + 2047) // 2048, ids.numel(), 1),
                 128,
                 (self.codes, self.scales, ids, out, self.n, self.k),
@@ -221,8 +228,14 @@ def _launch_wide(w, x, bias, residual, out):
 
 
 def linear(x, w, bias=None):
-    """Fused dequantization and linear projection, FP16 in/out and FP32 accumulation."""
-    if x.ndim < 1 or x.size(-1) != w.k or x.dtype != torch.float16 or x.device != w.device:
+    """Fused FP16 or gfx1102 compact BF16 projection with FP32 accumulation."""
+    bf16 = _packed_bf16(x.dtype, w.format)
+    if (
+        x.ndim < 1
+        or x.size(-1) != w.k
+        or (x.dtype != torch.float16 and not bf16)
+        or x.device != w.device
+    ):
         raise ValueError("Activation must have shape [...,K] and FP16 dtype on the weight device")
     if not torch.is_inference_mode_enabled() and torch.is_grad_enabled() and x.requires_grad:
         raise RuntimeError("Packed linear is for inference")
@@ -232,11 +245,21 @@ def linear(x, w, bias=None):
         bias = bias.float().resolve_neg().contiguous()
     x = _aligned(x)
     m = prod(x.shape[:-1])
-    out = torch.empty((*x.shape[:-1], w.n), device=x.device, dtype=torch.float16)
+    out = torch.empty((*x.shape[:-1], w.n), device=x.device, dtype=x.dtype)
     if not m:
         return out
     common = (w.codes, w.scales, x, bias, out)
-    if m == 1 and _wide_row(w):
+    if bf16:
+        if m == 1 and w.k >= 8192:
+            launch("qbf16", f"qbf_wide_{w.format}", w.n, 128, (*common, w.n, w.k))
+        elif m <= 4:
+            launch("qbf16", f"qbf_mv_{w.format}_{m}", (w.n + 3) // 4, 128, (*common, w.n, w.k))
+        else:
+            grid = ((w.n + 127) // 128, (m + 63) // 64, 1)
+            if grid[1] > 65535:
+                raise ValueError("Prefill grid is too large. Chunk the prompt.")
+            launch("qbf16", f"qbf_wmma_{w.format}", grid, 256, (*common, m, w.n, w.k))
+    elif m == 1 and _wide_row(w):
         _launch_wide(w, x, bias, None, out)
     elif m <= 4:
         launch("quant", f"mv_{w.gemv_format}_{m}", (w.n + 3) // 4, 128, (*common, w.n, w.k))
@@ -281,6 +304,7 @@ MIXED_QKV = {(42, 42, 62): "q4q6_42", (43, 43, 62): "q4q6_43", (5, 5, 8): "q5q8_
 
 def _mixed_qkv(x, projections, bias):
     q, k, v = projections
+    bf16 = _packed_bf16(x.dtype, q.format) and (q.format, k.format, v.format) == (42, 42, 62)
     symbol = MIXED_QKV.get((q.gemv_format, k.gemv_format, v.gemv_format))
     m = prod(x.shape[:-1])
     if (
@@ -290,7 +314,7 @@ def _mixed_qkv(x, projections, bias):
         or k.k != v.k
         or k.n != v.n
         or symbol is None
-        or x.dtype != torch.float16
+        or (x.dtype != torch.float16 and not bf16)
     ):
         raise ValueError("Invalid mixed projection")
     n = q.n + 2 * k.n
@@ -298,8 +322,8 @@ def _mixed_qkv(x, projections, bias):
         raise ValueError("Expected FP32 projection bias")
     out = x.new_empty((*x.shape[:-1], n))
     launch(
-        "quant",
-        f"{symbol}_{m}",
+        "qbf16" if bf16 else "quant",
+        f"qbf_qkv_{m}" if bf16 else f"{symbol}_{m}",
         (n + 3) // 4,
         128,
         (

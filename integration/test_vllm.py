@@ -57,14 +57,25 @@ def config_errors(sm, dtype, *, kv_dtype="auto", width=64, block=16):
     )
 
 
-@pytest.mark.parametrize("sm", [61, *SUPPORTED, 90])
+@pytest.mark.parametrize("sm", [61, *SUPPORTED, 90, 110])
 def test_capabilities(sm):
-    assert bool(config_errors(sm, torch.float16)) == (sm not in SUPPORTED)
-    assert bool(config_errors(sm, torch.bfloat16)) == (sm not in NATIVE_BF16)
+    fp16 = (110,) if torch.version.hip else SUPPORTED
+    bf16 = (110,) if torch.version.hip else NATIVE_BF16
+    assert bool(config_errors(sm, torch.float16)) == (sm not in fp16)
+    assert bool(config_errors(sm, torch.bfloat16)) == (sm not in bf16)
     assert config_errors(sm, torch.float16, width=40)
     assert config_errors(sm, torch.float16, block=15)
     assert config_errors(sm, torch.float16, kv_dtype="fp8")
     assert config_errors(sm, torch.bfloat16, kv_dtype="float16")
+
+
+@pytest.mark.skipif(not torch.version.hip, reason="Requires ROCm vLLM")
+def test_rdna_family_is_not_a_device_match(monkeypatch):
+    from vllm.platforms import rocm
+
+    for arch in ("gfx1100", "gfx1101", "gfx1103", "gfx1201", ""):
+        monkeypatch.setattr(rocm, "_GCN_ARCH", arch)
+        assert config_errors(110, torch.bfloat16)
 
 
 def test_decoder_contract():
@@ -106,7 +117,8 @@ def test_cache_and_attention(mode, width, window, cap, fa3, monkeypatch):
     assert torch.cuda.is_available()
     sm = torch.cuda.get_device_capability(device)
     torch.manual_seed(41)
-    for dtype in [torch.half] + ([torch.bfloat16] if sm[0] * 10 + sm[1] in NATIVE_BF16 else []):
+    native = torch.version.hip or sm[0] * 10 + sm[1] in NATIVE_BF16
+    for dtype in [torch.half] + ([torch.bfloat16] if native else []):
         impl = KudaImpl(6, width, 0.125, 2, sliding_window=window, logits_soft_cap=cap)
         assert impl.fa3 is fa3
         shape = (5, 2, 16, 2, width) if mode == "interleaved" else (5, 2, 16, 2 * width)
@@ -185,10 +197,14 @@ def test_int4_plugin(method):
 @pytest.mark.skipif(os.environ.get("KUDA_TEST_CUDA") != "1", reason="set KUDA_TEST_CUDA=1")
 @pytest.mark.parametrize("qkv", [True, False])
 @pytest.mark.parametrize(("format_name", "value_name"), [("Q4_K", "Q6_K"), ("Q5_0", "Q8_0")])
-def test_gguf_shard_order(qkv, format_name, value_name):
+@pytest.mark.parametrize(
+    "dtype", [torch.half, torch.bfloat16] if torch.version.hip else [torch.half]
+)
+def test_gguf_shard_order(qkv, format_name, value_name, dtype):
     # Deliberately load shards out of order, as a sharded state dict can do.
     import gguf
     import numpy as np
+    from types import SimpleNamespace
 
     from kuda.gguf import BLOCKS
     from kuda.vllm_gguf import _PackedMethod
@@ -220,15 +236,24 @@ def test_gguf_shard_order(qkv, format_name, value_name):
     parts.shard_id_map = {name: i for i, name in enumerate(reversed(widths))}
     parts.data_container = [data[name] for name in reversed(widths)]
     method = _PackedMethod()
+    method.quant_config = SimpleNamespace(kuda_dtype=dtype)
+    if dtype == torch.bfloat16 and format_name != "Q4_K":
+        with pytest.raises(ValueError, match="compact Q4_K or Q6_K"):
+            method.process_weights_after_loading(layer)
+        assert hasattr(layer, "qweight")
+        return
     method.process_weights_after_loading(layer)
     primary = {"Q4_K": 42, "Q5_0": 5}[format_name]
     value = {"Q6_K": 62, "Q8_0": 8}[value_name]
     assert method.formats == ((primary, primary, value) if qkv else (primary,))
     assert not hasattr(layer, "qweight")
-    reference = torch.cat(dense).cuda().half().float()
-    x = torch.randn(9, k, device="cuda", dtype=torch.float16)
-    bias = torch.randn(reference.size(0), device="cuda", dtype=torch.float16)
+    reference = torch.cat(dense).to(dtype).cuda().float()
+    x = torch.randn(9, k, device="cuda", dtype=dtype)
+    bias = torch.randn(reference.size(0), device="cuda", dtype=dtype)
     for m in (1, 4, 9):
         out = method.apply(layer, x[:m], bias)
         expected = x[:m].float() @ reference.T + bias.float()
-        torch.testing.assert_close(out.float(), expected, rtol=0.002, atol=0.005)
+        assert out.dtype == dtype
+        torch.testing.assert_close(
+            out.float(), expected, rtol=0.005 if dtype == torch.bfloat16 else 0.002, atol=0.005
+        )

@@ -23,6 +23,46 @@ def test_offline_hip_sources():
         _hip._replace("changed", "original", "hip")
 
 
+def test_serving_sources():
+    core = _hip.sources()
+    units = _hip.serving_sources()
+    assert set(units) == {"base.cuh", "bf_storage.cuh", "bf16.cu", "fa3.cu"}
+    assert _hip.fingerprint(core) != _hip.fingerprint(units)
+    for name in ("bf16.cu", "fa3.cu"):
+        assert "__builtin_amdgcn_wmma_f32_16x16x16_bf16_w32" in units[name]
+        assert "wmma::" not in units[name]
+    assert "fa3_page_lengths" in units["fa3.cu"]
+    assert "cache_write" in units["fa3.cu"]
+    assert "int origin" in units["fa3.cu"]
+    assert "int origin" not in (_hip.SRC / "fa3.cu").read_text()
+
+
+def test_packed_bf16_sources():
+    units = _hip.packed_bf16_sources()
+    assert set(units) == {"base.cuh", "pack.cuh", "bf_storage.cuh", "qbf16.cu"}
+    assert "__builtin_amdgcn_wmma_f32_16x16x16_bf16_w32" in units["qbf16.cu"]
+    assert "__float2half" not in units["qbf16.cu"]
+    assert len({_hip.fingerprint(x) for x in (units, _hip.sources(), _hip.serving_sources())}) == 3
+    with pytest.raises(ValueError, match="one HIP image"):
+        _hip._group(True, True)
+
+
+def test_packed_bf16_precision_guard(monkeypatch):
+    import torch
+
+    from kuda.quant import _packed_bf16
+
+    monkeypatch.setattr(torch.version, "hip", None)
+    assert not _packed_bf16(torch.bfloat16, 42)
+    monkeypatch.setattr(torch.version, "hip", "test")
+    for fmt in (42, 62):
+        assert _packed_bf16(torch.bfloat16, fmt)
+        for dtype in (torch.float, torch.half):
+            assert not _packed_bf16(dtype, fmt)
+    for fmt in (4, 5, 6, 8, 41, 43, 44, 52, 61):
+        assert not _packed_bf16(torch.bfloat16, fmt)
+
+
 @pytest.mark.parametrize("arch,lanes", [("gfx1100", 32), ("gfx1102", 64), ("gfx900", 64), ("", 32)])
 def test_wave32_arch_guard(arch, lanes):
     with pytest.raises(RuntimeError, match="gfx1102 wave32"):
@@ -46,7 +86,8 @@ def test_hip_archive_integrity(tmp_path, monkeypatch):
     def fake_build(cmd, *, cwd, check):
         assert check and cmd[0] == "/fake/amdclang++"
         assert "--offload-arch=gfx1102" in cmd
-        assert (cwd / cmd[-3]).is_file() and (cwd / "pack.cuh").is_file()
+        header = "bf_storage.cuh" if cmd[-3] in ("fa3.cu", "bf16.cu", "short.cu") else "pack.cuh"
+        assert (cwd / cmd[-3]).is_file() and (cwd / header).is_file()
         (cwd / cmd[-1]).write_bytes(image)
 
     monkeypatch.setattr(_hip.subprocess, "run", fake_build)
@@ -54,6 +95,23 @@ def test_hip_archive_integrity(tmp_path, monkeypatch):
         _hip._image("quant")
     manifest = _hip.build()
     assert set(manifest["images"]) == set(_hip.MODULES)
+    with pytest.raises(RuntimeError, match="build --serving"):
+        _hip._image("fa3")
+    serving = _hip.build(serving=True)
+    assert set(serving["images"]) == set(_hip.SERVING)
+    with pytest.raises(RuntimeError, match="build --packed-bf16"):
+        _hip._image("qbf16")
+    packed = _hip.build(packed_bf16=True)
+    assert packed["images"] == {"qbf16": _hip._digest(image)}
+    assert _hip._image("qbf16") == image
+    with pytest.raises(RuntimeError, match="build --short-decode"):
+        _hip._image("short")
+    assert _hip.build(short=True)["images"] == {"short": _hip._digest(image)}
+    assert _hip._image("short") == image
+    assert _hip._image("fa3") == _hip._image("bf16") == image
+    (tmp_path / serving["source"] / "fa3.hsaco").write_bytes(image + b"changed")
+    with pytest.raises(RuntimeError, match="invalid fa3"):
+        _hip._image("fa3")
     assert _hip._image("prefill") == image
     folder = tmp_path / manifest["source"]
     (folder / "quant.hsaco").write_bytes(image + b"more")
@@ -65,8 +123,8 @@ def test_hip_archive_integrity(tmp_path, monkeypatch):
 
 
 def test_no_hip_fallback_for_unported_modules():
-    with pytest.raises(NotImplementedError, match="fa3"):
-        _hip._image("fa3")
+    with pytest.raises(NotImplementedError, match="speech"):
+        _hip._image("speech")
     with pytest.raises(NotImplementedError, match="decode attention"):
         _hip._function(0, "attention", "attn_64")
 

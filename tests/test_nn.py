@@ -4,14 +4,10 @@ import pytest
 import torch
 from torch.nn import functional as F
 
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 from kuda.nn import PackedLinear, bf16_kernel
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 @pytest.mark.parametrize("device", devices)
@@ -48,7 +44,11 @@ def test_bf16_mode(device):
     with bf16_kernel() as stats:
         actual = model(x)
         F.linear(x.float(), model[0].weight.float())
-    linear = "linear_native" if torch.cuda.get_device_capability(device)[0] >= 8 else "linear"
+    linear = (
+        "linear_native"
+        if torch.version.hip or torch.cuda.get_device_capability(device)[0] >= 8
+        else "linear"
+    )
     assert stats.counts == {linear: 1, "rms_norm": 1}
     torch.testing.assert_close(actual.float(), expected.float(), atol=0.016, rtol=0.01)
     actual.float().square().mean().backward()

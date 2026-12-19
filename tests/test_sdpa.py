@@ -3,13 +3,9 @@ import torch
 from torch.nn import functional as F
 
 import kuda
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 @pytest.mark.parametrize("device", devices)

@@ -9,8 +9,10 @@ from statistics import median
 
 if __package__:
     from . import volta_gqa7 as suite
+    from ._records import source_inventory
 else:
     import volta_gqa7 as suite
+    from _records import source_inventory
 
 HERE = Path(__file__).resolve().parent
 ARCHIVE = HERE / "results/volta-gqa7"
@@ -21,6 +23,7 @@ PROMPTS = {
 }
 GQA7_IMAGE = "f74a01975720368f2bcc2b0baa6f92a2fa1ae72331045e3e4b5e7eee105a2f7a"
 BRIDGE = "146c2f3e863fc4f315fb0ca574fda7d6f44ef20ac797a61c757ef7fd9d34a9ef"
+CUDA_GQA7 = "d19ad80ea596af5719bb402f762c0fc01e4cfbdd2e00cabe2703419b55f08023"
 
 
 def need(ok, label):
@@ -77,7 +80,8 @@ def validate(data, mode, reverse):
         "Changed input",
     )
     need(
-        data["config"] == suite.CONFIG and data["sources"] == suite.sources(),
+        data["config"] == suite.CONFIG
+        and (source_inventory(data["sources"]) == CUDA_GQA7 or data["sources"] == suite.sources()),
         "Changed setup or source",
     )
     keys = {"attention", "fa3", "quant"}
@@ -132,6 +136,7 @@ def collect(directory, *, published=False):
     )
     images = {}
     bridge = None
+    inventory = CUDA_GQA7 if published else None
     rows = {(n, b, m): [] for n, b in suite.CASES for m in suite.ROUTES}
     for name in ORDER:
         path = directory / (name + ".json")
@@ -139,6 +144,9 @@ def collect(directory, *, published=False):
         d = json.loads(path.read_bytes())
         mode, order = name.split("-")
         stats = validate(d, mode, order == "b")
+        if inventory is None:
+            inventory = source_inventory(d["sources"])
+        need(source_inventory(d["sources"]) == inventory, "Mixed source revisions")
         if bridge is None:
             bridge = d["bridge"]
         need(bridge == d["bridge"], "Mixed driver bridges")

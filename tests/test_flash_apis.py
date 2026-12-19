@@ -3,13 +3,9 @@ import torch
 
 from kuda import flash_attn as f2
 from kuda import flash_attn_3 as f3
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 def ref(q, k, v, causal=True, scale=0.143):

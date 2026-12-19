@@ -1,14 +1,10 @@
 import pytest
 import torch
 
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 from kuda.bf16 import bf16_linear, bf16_rms_norm, bf16_swiglu, from_bf16, to_bf16
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 B = torch.bfloat16
 
 
@@ -38,7 +34,7 @@ def test_tiles(dev):
     assert counts.tolist() == [12, 0], counts
     assert torch.isfinite(res).all()
     torch.testing.assert_close(res, x.float() @ w.float().T, atol=2e-5, rtol=1e-5)
-    # Wide dynamic range *within* one tile triggers the FP32 path.
+    # Wide dynamic range triggers the scaled-FP16 fallback only on CUDA.
     x.fill_(1)
     w.fill_(1)
     x[0, 0] = 2.0**90
@@ -46,7 +42,10 @@ def test_tiles(dev):
     w[0, 0] = 2.0**-90
     w[0, 1] = 2.0**90
     out, counts = bf16_linear(x, w, out_dtype=torch.float32, return_stats=True)
-    assert counts[0] > 0 and counts[1] > 0
+    if torch.version.hip:
+        assert counts.tolist() == [12, 0]
+    else:
+        assert counts[0] > 0 and counts[1] > 0
     torch.testing.assert_close(out, x.float() @ w.float().T, atol=2e-5, rtol=1e-5)
     assert out[0, 0].item() == 45.0
 

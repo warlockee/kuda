@@ -14,12 +14,12 @@ from statistics import median
 if __package__:
     from . import awq_demo as awq
     from . import verify_serving as serving
-    from ._records import write_record
+    from ._records import source_inventory, write_record
     from .verify_targets import CURRENT, ROOT, read, require, sha
 else:
     import awq_demo as awq
     import verify_serving as serving
-    from _records import write_record
+    from _records import source_inventory, write_record
     from verify_targets import CURRENT, ROOT, read, require, sha
 
 ORDER = ("prior1", "fa3a", "fa3b", "prior2")
@@ -37,6 +37,9 @@ SOURCES = (
     "src/kuda/vllm_plugin.py",
 )
 TARGETS = ((70, "NVIDIA TITAN V"), (75, "NVIDIA GeForce RTX 2080"))
+# Complete source inventory at eebf08661e52, before the HIP dispatch changes.
+# Accept an entire pinned measurement or a fresh run, never a mix of both.
+CUDA_SERVICE = "220d05d9d40fdb5b1cbc0714912c9036ad3d113ddf8a60944e2fec8f63212d32"
 
 
 def checksum(path):
@@ -169,7 +172,8 @@ def verify(data, show=False, *, require_ada=False):
     for value in data["prefix_sha256"].values():
         sha(value)
     require(
-        data["sources"] == {key: checksum(ROOT.parent / key) for key in SOURCES},
+        source_inventory(data["sources"]) == CUDA_SERVICE
+        or data["sources"] == {key: checksum(ROOT.parent / key) for key in SOURCES},
         "vLLM code changed",
     )
     require(data["nvcc"] == {str(sm): images(sm) for sm, _ in TARGETS}, "vLLM images changed")

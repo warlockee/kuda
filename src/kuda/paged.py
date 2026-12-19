@@ -10,7 +10,8 @@ import math
 import torch
 
 from ._arch import NATIVE_BF16, SUPPORTED
-from ._driver import capability, launch, launch_paged
+from ._dispatch import launch
+from ._driver import capability, launch_paged
 from .attention import DIMS, _aligned, _score_rule
 
 _INT_MAX = (1 << 31) - 1
@@ -43,8 +44,11 @@ def _cache(k, v):
     blocks, size, g, d = k.shape
     if d not in DIMS or g > 65535 or blocks * size > _INT_MAX:
         raise ValueError("Invalid page geometry")
-    sm = capability(k.device)
-    if sm not in SUPPORTED:
+    if torch.version.hip:
+        from ._hip import device_info
+
+        device_info(k.device)
+    elif capability(k.device) not in SUPPORTED:
         raise ValueError("Paged attention requires a supported KUDA target")
     # Verify non-overlapping coordinates, including two views of one allocation.
     axes = list(zip(k.stride(), k.shape))
@@ -130,7 +134,7 @@ def _write(k, v, slots, key_cache, value_cache):
     if not n:
         return
     launch(
-        "attention",
+        "fa3" if torch.version.hip else "attention",
         "cache_write",
         n,
         128,
@@ -236,6 +240,54 @@ def _plan(q, bound, capacity, splits=None):
     return "prefill", (bound + 63) // 64, 128, None
 
 
+def _short_read(q, keys, values, table, starts, lengths, bound, factor, output=None):
+    """Single-workgroup causal read for small, engine-owned HIP batches."""
+    blocks, size, g, d = keys.shape
+    n, h, _ = q.shape
+    b, width = table.shape
+    if (
+        output is None
+        or output.shape != q.shape
+        or output.dtype != q.dtype
+        or output.device != q.device
+        or not output.is_contiguous()
+        or output.is_neg()
+        or output.requires_grad
+        or any(
+            output.untyped_storage().data_ptr() == t.untyped_storage().data_ptr()
+            for t in (q, keys, values, table, starts, lengths)
+        )
+    ):
+        output = torch.empty_like(q)
+    tag = "b16" if q.dtype == torch.bfloat16 else "f16"
+    launch(
+        "short",
+        f"fa3_short_{tag}_{d}",
+        n * h,
+        256,
+        (
+            q,
+            _span(keys),
+            _span(values),
+            output,
+            table,
+            starts,
+            lengths,
+            b,
+            n,
+            h,
+            g,
+            bound,
+            width,
+            size,
+            blocks,
+            *keys.stride()[:3],
+            factor,
+        ),
+    )
+    return output
+
+
 def _scheduled_attention(
     query,
     key,
@@ -252,6 +304,8 @@ def _scheduled_attention(
     window_size=(-1, -1),
     softcap=0.0,
     fa3=False,
+    short_decode=False,
+    output=None,
 ):
     """Checked tensor geometry with lengths and page assignments owned by the engine."""
     rule = _score_rule(window_size, 0, softcap, True)
@@ -272,11 +326,33 @@ def _scheduled_attention(
     )
     n, heads, _ = q.shape
     batch, width = table.shape
+    if fa3 and (bound > 4 or d not in (64, 128)):
+        raise ValueError("FA3 page reads require at most four queries and width 64 or 128")
+    if torch.version.hip:
+        if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v, keys, values)):
+            raise RuntimeError("Paged attention is inference only")
+        single = (
+            short_decode
+            and fa3
+            and not rule
+            and 0 < n <= 32
+            and batch <= 8
+            and width * size <= 2048
+            and len(slots) <= n
+        )
+        if single:
+            from ._hip import preload
+
+            preload(q.device, ("short",))
+        _write(k, v, slots, keys, values)
+        if single:
+            return _short_read(q, keys, values, table, starts, lengths, bound, factor, output)
+        return _read(
+            q, keys, values, table, starts, lengths, bound, factor, True, False, None, rule
+        )
     if fa3:
         from . import _fa3
 
-        if bound > 4 or d not in (64, 128):
-            raise ValueError("FA3 page reads require at most four queries and width 64 or 128")
         if torch.is_grad_enabled() and any(t.requires_grad for t in (q, k, v, keys, values)):
             raise RuntimeError("Paged attention is inference only")
         if not n:
@@ -415,6 +491,48 @@ def _wide(q):
     return q.dtype == torch.bfloat16 and capability(q.device) not in NATIVE_BF16
 
 
+def _hip_read(q, k, v, table, starts, lengths, bound, scale, causal, lse, splits, rule, pad):
+    """Reuse wave32 FA3 for both the public reader and vLLM-owned device lengths."""
+    from . import _fa3
+
+    if splits is not None and (
+        type(splits) is not int or not 1 <= splits <= 32 or (bound > 4 and splits != 1)
+    ):
+        raise ValueError("Use 1..32 splits for short decode or 1 for prefill")
+    b, width = table.shape
+    h, g, d = q.size(1), k.size(2), q.size(-1)
+    if len(q) * h >= 2**31 or b * bound * h >= 2**31:
+        raise ValueError("HIP page grid out of range")
+    left, right, chunk, cap = rule or (-1, -1, 0, 0.0)
+    opts = _fa3.options(causal, (left, right), chunk, cap, splits or 0, None, False, 0)
+    plan = opts.cache_plan(q.device, b, bound, width * k.size(1), h, g, d, d)
+    group = _fa3._cache_group(q, k, v, None, b, bound, plan)
+    checked = torch.empty_like(lengths)
+    launch(
+        "fa3",
+        "fa3_page_lengths",
+        b,
+        64,
+        (table, lengths, pad, starts, checked, width, k.size(1), len(k), bound, len(q), *opts.mask),
+    )
+    result, stats, _, _ = _fa3._rows(
+        q,
+        k,
+        v,
+        None,
+        (None,) * 3,
+        scale,
+        opts,
+        plan,
+        lse,
+        (table, starts, checked, pad, bound),
+        group=group,
+        padded=True,
+    )
+    y = result.view_as(q)
+    return (y, stats[0].T.contiguous()) if lse else y
+
+
 def _read(
     q,
     key_cache,
@@ -433,6 +551,22 @@ def _read(
     n, heads, _ = q.shape
     batch, width = table.shape
     blocks, size, g, d = key_cache.shape
+    if torch.version.hip and n:
+        return _hip_read(
+            q,
+            key_cache,
+            value_cache,
+            table,
+            starts,
+            lengths,
+            bound,
+            factor,
+            causal,
+            return_lse,
+            splits,
+            rule,
+            leftpad,
+        )
     out = torch.zeros_like(q)
     lse = (
         torch.full((n, heads), -torch.inf, dtype=torch.float32, device=q.device)

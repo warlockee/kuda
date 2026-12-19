@@ -4,14 +4,10 @@ import pytest
 import torch
 
 from kuda import flash_attn_3 as fa
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 
 F16, BF16, FP8 = torch.float16, torch.bfloat16, torch.float8_e4m3fn
-DEVICES = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+DEVICES = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 @pytest.fixture(params=DEVICES)

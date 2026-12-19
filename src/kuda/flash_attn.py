@@ -11,8 +11,7 @@ import math
 import torch
 from torch.nn import functional as F
 
-from ._arch import SUPPORTED
-from ._driver import capability
+from ._dispatch import supports_device
 from .attention import DIMS, _score_rule, _shape, flash_attention
 from .paged import _cache, _validate, cache_write, paged_attention
 
@@ -148,7 +147,7 @@ def _varlen(
         raise ValueError("Expected THD queries and matching THD or paged K/V")
     if (
         not q.is_cuda
-        or capability(q.device) not in SUPPORTED
+        or not supports_device(q.device)
         or q.dtype not in (torch.float16, torch.bfloat16)
         or any(
             t.dtype != q.dtype or t.device != q.device or t.layout != torch.strided

@@ -8,14 +8,10 @@ import torch
 from kuda import flash_attention, paged_attention
 from kuda import flash_attn as fa2
 from kuda import flash_attn_3 as fa3
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 from kuda.attention import DIMS, _score_rule
 
-DEVICES = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+DEVICES = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 DTYPES = [(d, t) for d in DEVICES for t in (torch.float16, torch.bfloat16)]
 
 

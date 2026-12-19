@@ -13,6 +13,18 @@ def test_archived_gqa7_results():
     assert all(v["samples"] == 10 for v in table.values())
 
 
+def test_no_mixed_source_inventories():
+    record = json.loads((verify.ARCHIVE / "gqa7-b.json").read_bytes())
+    before = record["sources"]
+    assert verify.source_inventory(before) == verify.CUDA_GQA7
+    now = verify.suite.sources()
+    key = "src/kuda/_fa3.py"
+    assert now[key] != before[key]
+    record["sources"] = {**before, key: now[key]}
+    with pytest.raises(ValueError, match="setup or source"):
+        verify.validate(record, "gqa7", True)
+
+
 def test_performance_conventions():
     rows = [
         {"first_ns": 100_000_000, "decode_ns": t, "wall_ns": t + 100_000_000}

@@ -4,9 +4,22 @@ import argparse
 import importlib.metadata
 import json
 import os
+import re
 import shlex
 import sys
 from pathlib import Path
+
+
+def decode_graph_config():
+    """vLLM 0.35 separates uniform decode request counts from prefill sizes."""
+    try:
+        version = importlib.metadata.version("vllm")
+    except importlib.metadata.PackageNotFoundError:
+        version = ""
+    match = re.match(r"^(\d+)\.(\d+)", version)
+    split = match and tuple(map(int, match.groups())) >= (0, 35)
+    key = "decode_cudagraph_capture_request_sizes" if split else "cudagraph_capture_sizes"
+    return {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY", key: [1, 2, 3, 4]}
 
 
 def command(argv):
@@ -26,6 +39,11 @@ def command(argv):
     p.add_argument("--name", default="kuda")
     p.add_argument("--port", type=int, default=8000)
     p.add_argument("--memory", type=float, default=0.80, help="Fraction of device memory")
+    p.add_argument(
+        "--kv-mib",
+        type=int,
+        help="Explicit KV cache budget per GPU in MiB. Overrides automatic KV sizing.",
+    )
     p.add_argument("--context", type=int, default=2048)
     p.add_argument("--prefix-cache", action="store_true", help="Reuse identical prompt pages")
     p.add_argument(
@@ -38,26 +56,34 @@ def command(argv):
     p.add_argument("--eager", action="store_true", help="Disable CUDA graph replay")
     p.add_argument("--trace", action="store_true", help="Log first kernel use per worker")
     p.add_argument(
+        "--short-decode", action="store_true", help="Single-pass HIP FA3 reads up to 2048 tokens"
+    )
+    p.add_argument(
         "--fa3", action="store_true", help="Use KUDA FA3 for short paged decode at width 64 or 128"
     )
     p.add_argument("--dry-run", action="store_true", help="Print the command without running it")
     a = p.parse_args(argv)
+    if a.short_decode:
+        import torch
+
+        if not torch.version.hip or not a.fa3:
+            p.error("--short-decode needs --fa3 on the HIP backend")
     model = a.model.expanduser().resolve()
     if (
         not 1 <= a.port <= 65535
         or not 0 < a.memory < 1
+        or (a.kv_mib is not None and a.kv_mib < 1)
         or a.context < 16
         or a.chunk < 4
         or not a.name.strip()
         or a.name.startswith("-")
     ):
         p.error(
-            "Check the port, memory fraction, model name, context length and chunk budget (>= 4)"
+            "Check the port, memory fraction, KV budget, model name, context and chunk size (>= 4)"
         )
-    if a.gguf_projections and (
-        not model.is_file() or model.suffix.lower() != ".gguf" or a.dtype != "half"
-    ):
-        p.error("KUDA GGUF projections need a local Qwen2/2.5 or Qwen3 GGUF and FP16 activations")
+    if a.gguf_projections and (not model.is_file() or model.suffix.lower() != ".gguf"):
+        p.error("KUDA GGUF projections need a local Qwen2/2.5 or Qwen3 GGUF")
+    hip_gguf = False
     extra = []
     method = None
     if model.is_file() and model.suffix.lower() == ".gguf":
@@ -65,7 +91,13 @@ def command(argv):
             p.error("A GGUF needs --tokenizer pointing to its local Hugging Face directory")
         extra = ["--tokenizer", str(a.tokenizer.expanduser().resolve())]
         if a.gguf_projections:
+            import torch
+
             from .vllm_plugin import gguf_model_class
+
+            hip_gguf = bool(torch.version.hip)
+            if a.dtype == "bfloat16" and not hip_gguf:
+                p.error("KUDA BF16 GGUF projections require Q4_K or Q6_K on gfx1102")
 
             try:
                 name = gguf_model_class(model)
@@ -86,20 +118,15 @@ def command(argv):
         p.error("Expected a local model directory with config.json or a GGUF file")
     if a.engine_projections and method is None:
         p.error("--engine-projections requires a local AWQ or GPTQ directory")
+    if a.kv_mib is not None:
+        extra.extend(["--kv-cache-memory-bytes", str(a.kv_mib << 20)])
     if a.eager:
         extra.append("--enforce-eager")
     else:
         extra.extend(
             [
                 "--compilation-config",
-                json.dumps(
-                    {
-                        "mode": 0,
-                        "cudagraph_mode": "FULL_DECODE_ONLY",
-                        "cudagraph_capture_sizes": [1, 2, 3, 4],
-                    },
-                    separators=(",", ":"),
-                ),
+                json.dumps(decode_graph_config(), separators=(",", ":")),
             ]
         )
     env = {
@@ -108,12 +135,15 @@ def command(argv):
         "KUDA_VLLM_INT4": str(int(method is not None and not a.engine_projections)),
         "KUDA_VLLM_TRACE": str(int(a.trace)),
         "KUDA_VLLM_FA3": str(int(a.fa3)),
+        "KUDA_VLLM_SHORT_DECODE": str(int(a.short_decode)),
         "VLLM_HOST_IP": "127.0.0.1",
         "VLLM_NO_USAGE_STATS": "1",
         "VLLM_DO_NOT_TRACK": "1",
         "HF_HUB_OFFLINE": "1",
         "VLLM_WORKER_MULTIPROC_METHOD": "spawn",
     }
+    if hip_gguf:
+        env["VLLM_GGUF_USE_CUDA"] = "0"
     cmd = [
         sys.executable,
         "-m",

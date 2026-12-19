@@ -93,11 +93,16 @@ def main():
     p.add_argument("--report", action="store_true", help="Print JSON evidence after verification")
     p.add_argument("--prefix-cache", action="store_true")
     p.add_argument("--fa3", action="store_true", help="Require a KUDA FA3 paged decode trace")
+    p.add_argument("--rocm", action="store_true", help="Require native HIP worker traces")
+    p.add_argument("--short-decode", action="store_true", help="Verify the short HIP FA3 read")
+    p.add_argument("--kv-mib", type=int, help="Limit the vLLM KV pool to this many MiB")
     p.add_argument("--timeout", type=int, default=360)
     p.add_argument("--memory", type=float, default=0.80)
     p.add_argument("--eager", action="store_true")
     p.add_argument("--dtype", choices=["half", "bfloat16"], default="half")
     args = p.parse_args()
+    if args.short_decode and not (args.rocm and args.fa3):
+        p.error("Use --short-decode with --rocm and --fa3")
     if args.model.is_file() and args.model.suffix.lower() == ".gguf":
         if not args.tokenizer or not args.tokenizer.is_dir():
             p.error("A GGUF needs a local --tokenizer directory")
@@ -135,6 +140,10 @@ def main():
         cmd.append("--eager")
     if args.fa3:
         cmd.append("--fa3")
+    if args.short_decode:
+        cmd.append("--short-decode")
+    if args.kv_mib is not None:
+        cmd.extend(["--kv-mib", str(args.kv_mib)])
     with tempfile.TemporaryFile(mode="w+t") as log:
         proc = subprocess.Popen(cmd, stdout=log, stderr=subprocess.STDOUT, start_new_session=True)
         try:
@@ -152,6 +161,10 @@ def main():
             trace = log.read()
             decode = "paged_fa3_decode" if args.fa3 else "paged_decode"
             expected = ["paged_prefill executed", f"{decode} executed"]
+            if args.rocm:
+                expected = ["paged_hip_fa3_prefill executed", "paged_hip_fa3_decode executed"]
+            if args.short_decode:
+                expected.append("paged_hip_fa3_short executed")
             if quant:
                 expected.append(quant + " projection executed")
             for item in expected:

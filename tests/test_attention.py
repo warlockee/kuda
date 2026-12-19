@@ -1,14 +1,10 @@
 import pytest
 import torch
 
-from kuda._arch import CAPABILITIES
+from kuda._dispatch import supports_device
 from kuda.attention import DIMS, decode_attention, flash_attention
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 def ref(q, k, v, causal, offset=0, scale=None):

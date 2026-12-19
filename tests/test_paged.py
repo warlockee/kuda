@@ -2,15 +2,12 @@ import pytest
 import torch
 
 import kuda
-from kuda._arch import CAPABILITIES, NATIVE_BF16, SUPPORTED, parse_archs
+from kuda._arch import NATIVE_BF16, SUPPORTED, parse_archs
+from kuda._dispatch import supports_device
 from kuda.attention import DIMS
 from kuda.paged import _scheduled_attention
 
-devices = [
-    f"cuda:{i}"
-    for i in range(torch.cuda.device_count())
-    if torch.cuda.get_device_capability(i) in CAPABILITIES
-]
+devices = [f"cuda:{i}" for i in range(torch.cuda.device_count()) if supports_device(i)]
 
 
 def test_targets():
@@ -209,7 +206,8 @@ def test_split_guards(device):
 @pytest.mark.parametrize("device", devices)
 @pytest.mark.parametrize("dtype", [torch.half, torch.bfloat16])
 @pytest.mark.parametrize("bound,d,width", [(1, 64, 1), (1, 128, 64), (4, 128, 8)])
-def test_fa3_engine_graph(device, dtype, bound, d, width):
+@pytest.mark.parametrize("short", [False, True] if torch.version.hip else [False])
+def test_fa3_engine_graph(device, dtype, bound, d, width, short):
     with torch.cuda.device(device), torch.cuda.stream(torch.cuda.Stream(device=device)):
         torch.manual_seed(239)
         # Two requests share their first physical page. The KV views are
@@ -223,12 +221,29 @@ def test_fa3_engine_graph(device, dtype, bound, d, width):
         starts = torch.zeros(3, dtype=torch.int32, device=device)
         lengths = torch.ones(2, dtype=torch.int32, device=device)
         slots = torch.full((count,), -1, dtype=torch.int64, device=device)
-        opts = {"window_size": (12, 0), "softcap": 1.7}
+        opts = {} if short else {"window_size": (12, 0), "softcap": 1.7}
+        target = torch.empty_like(q)
 
         def step():
-            return _scheduled_attention(
-                q, k, v, keys, values, slots, table, starts, lengths, bound, 0.125, **opts, fa3=True
+            result = _scheduled_attention(
+                q,
+                k,
+                v,
+                keys,
+                values,
+                slots,
+                table,
+                starts,
+                lengths,
+                bound,
+                0.125,
+                **opts,
+                fa3=True,
+                short_decode=bool(torch.version.hip),
+                output=target,
             )
+            assert (result is target) == short
+            return result
 
         def update(page, live):
             p = 0 if width == 1 else 1

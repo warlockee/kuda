@@ -7,7 +7,8 @@ import torch
 
 from . import _fa3 as core
 from . import flash_attn as fa2
-from ._driver import capability, preload
+from ._dispatch import preload
+from ._driver import capability
 
 _MAGIC = 0x4B554441
 _VERSION = 1
@@ -33,7 +34,7 @@ def _signature(
     return [
         _MAGIC,
         _VERSION,
-        capability(device),
+        -1102 if torch.version.hip else capability(device),
         device.index,
         core._INPUT.index(dtype),
         h,

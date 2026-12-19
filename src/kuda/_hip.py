@@ -13,6 +13,9 @@ from pathlib import Path
 
 ARCH = "gfx1102"
 MODULES = ("fusion", "quant", "gguf", "attention", "prefill")
+SERVING = ("bf16", "fa3")
+PACKED_BF16 = ("qbf16",)
+SHORT = ("short",)
 FLAGS = (
     "-x",
     "hip",
@@ -83,12 +86,98 @@ def _digest(image):
     return hashlib.sha256(image).hexdigest()
 
 
-def build():
-    """Compile each module once. Never invoke a compiler from the inference path."""
+def serving_sources():
+    """Build the optional wave32 attention and BF16 images independently of GGUF."""
+    units = {
+        "base.cuh": sources()["base.cuh"],
+        "bf_storage.cuh": (SRC / "bf_storage.cuh").read_text(encoding="utf-8"),
+    }
+    # Keep the tested FP32 row, gradient, merge and split-cache implementations.
+    # The Nvidia matrix fragment layouts and FP8 byte permutes are not portable.
+    fa = (SRC / "fa3.cu").read_text(encoding="utf-8")
+    head, _, rest = fa.partition("// Native BSHD prefill.")
+    tail = "template<int D,int R,int W,class T>\nKD void cache_step("
+    if not rest or rest.count(tail) != 1:
+        raise RuntimeError("Review the HIP cache section in fa3.cu")
+    head = _replace(
+        head,
+        "#include <math_constants.h>",
+        '#define CUDART_INF_F __builtin_inff()\n#define CUDART_NAN_F __builtin_nanf("")',
+    )
+    # SDPA uses an upper-left causal mask. Native FA3 uses a lower-right one.
+    # Accept an explicit query origin in the HIP ABI so rectangular forwards
+    # and both gradient kernels can share the same mask implementation.
+    head = _replace(
+        head, "float cap;\n    KD void range", "float cap; int origin;\n    KD void range"
+    )
+    head = _replace(head, "I64 pos=I64(i)+n-m;", "I64 pos=I64(i)+(origin<0 ? n-m : origin);")
+    head = _replace(
+        head, "int chunk,float cap\n#define MASK", "int chunk,float cap,int origin\n#define MASK"
+    )
+    head = _replace(head, "Mask{left,right,chunk,cap}", "Mask{left,right,chunk,cap,origin}")
+    tile = (SRC / "rocm" / "fa3.hip").read_text(encoding="utf-8")
+    raw = (SRC / "attention.cu").read_text(encoding="utf-8")
+    begin, stop = (
+        "ENTRY void cache_write(",
+        "template<int D, bool Split=false, class T,bool Local=false>",
+    )
+    if raw.count(begin) != 1 or raw.count(stop) != 1 or raw.index(begin) >= raw.index(stop):
+        raise RuntimeError("Review the HIP page writer in attention.cu")
+    scatter = raw[raw.index(begin) : raw.index(stop)]
+    units["fa3.cu"] = head + scatter + tile + "\nnamespace {\n" + rest[rest.index(tail) :]
+    bf = (SRC / "bf16.cu").read_text(encoding="utf-8")
+    start, end, frozen = "ENTRY void bf_round(", "// In each warp,", "constexpr int exception_base"
+    if any(bf.count(mark) != 1 for mark in (start, end, frozen)) or not (
+        bf.index(start) < bf.index(end) < bf.index(frozen)
+    ):
+        raise RuntimeError("Review the HIP BF16 section in bf16.cu")
+    units["bf16.cu"] = (
+        '#include "bf_storage.cuh"\n'
+        + bf[bf.index(start) : bf.index(end)]
+        + (SRC / "rocm" / "bf16.hip").read_text(encoding="utf-8")
+        + "\n"
+        + bf[bf.index(frozen) :]
+    )
+    return units
+
+
+def packed_bf16_sources():
+    """Keep optional compact Q4_K/Q6_K BF16 projections in a separate code object."""
+    headers = sources()
+    return {
+        "base.cuh": headers["base.cuh"],
+        "pack.cuh": headers["pack.cuh"],
+        "bf_storage.cuh": (SRC / "bf_storage.cuh").read_text(encoding="utf-8"),
+        "qbf16.cu": (SRC / "rocm" / "qbf16.hip").read_text(encoding="utf-8"),
+    }
+
+
+def short_sources():
+    return {
+        "base.cuh": sources()["base.cuh"],
+        "bf_storage.cuh": (SRC / "bf_storage.cuh").read_text(encoding="utf-8"),
+        "short.cu": (SRC / "rocm" / "short.hip").read_text(encoding="utf-8"),
+    }
+
+
+def _group(serving, packed_bf16, short=False):
+    if sum((serving, packed_bf16, short)) > 1:
+        raise ValueError("Choose one HIP image set")
+    if short:
+        return SHORT, short_sources()
+    if serving:
+        return SERVING, serving_sources()
+    if packed_bf16:
+        return PACKED_BF16, packed_bf16_sources()
+    return MODULES, sources()
+
+
+def build(*, serving=False, packed_bf16=False, short=False):
+    """Compile one set of modules. Inference never invokes a compiler."""
     compiler = shutil.which("amdclang++")
     if not compiler:
         raise RuntimeError("Activate ROCm first. amdclang++ is required for the offline build.")
-    units = sources()
+    names, units = _group(serving, packed_bf16, short)
     source_id = fingerprint(units)
     folder = cache() / source_id
     folder.mkdir(mode=0o700, parents=True, exist_ok=True)
@@ -97,26 +186,29 @@ def build():
         work = Path(tmp)
         for name, text in units.items():
             (work / name).write_text(text, encoding="utf-8")
-        for name in MODULES:
+        for name in names:
             out = name + ".hsaco"
             subprocess.run([compiler, *FLAGS, name + ".cu", "-o", out], cwd=work, check=True)
             images[name] = _digest((work / out).read_bytes())
         manifest = {"arch": ARCH, "source": source_id, "images": images}
         (work / "manifest.json").write_text(json.dumps(manifest, indent=2) + "\n", encoding="utf-8")
-        for name in (*[m + ".hsaco" for m in MODULES], "manifest.json"):
+        for name in (*[m + ".hsaco" for m in names], "manifest.json"):
             os.replace(work / name, folder / name)
     return manifest
 
 
-@functools.lru_cache(maxsize=1)
-def _source_id():
-    return fingerprint(sources())
+@functools.cache
+def _source_id(serving=False, packed_bf16=False, short=False):
+    return fingerprint(_group(serving, packed_bf16, short)[1])
 
 
 def _image(module):
-    if module not in MODULES:
+    serving = module in SERVING
+    packed_bf16 = module in PACKED_BF16
+    short = module in SHORT
+    if not (serving or packed_bf16 or short) and module not in MODULES:
         raise NotImplementedError(f"KUDA HIP has no {module} module")
-    key = _source_id()
+    key = _source_id(serving, packed_bf16, short)
     folder = cache() / key
     try:
         info = json.loads((folder / "manifest.json").read_bytes())
@@ -128,7 +220,21 @@ def _image(module):
         ):
             raise ValueError("HIP image or source mismatch")
     except (OSError, KeyError, ValueError, TypeError, RuntimeError) as exc:
-        raise RuntimeError(f"Missing or invalid {module}. Run python -m kuda.rocm build") from exc
+        flag = next(
+            (
+                s
+                for yes, s in (
+                    (serving, " --serving"),
+                    (packed_bf16, " --packed-bf16"),
+                    (short, " --short-decode"),
+                )
+                if yes
+            ),
+            "",
+        )
+        raise RuntimeError(
+            f"Missing or invalid {module}. Run python -m kuda.rocm build{flag}"
+        ) from exc
     return image
 
 
@@ -233,3 +339,51 @@ def launch(module, kernel, grid, block, args, shared=0):
             block = (block, 1, 1)
         stream = torch.cuda.current_stream(dev).cuda_stream
         _check(_runtime().hipModuleLaunchKernel(fn, *grid, *block, shared, stream, params, None))
+
+
+def launch_fa3_cache(kernel, tag, tensors, scalars, scale, cap):
+    """Issue a grouped wave32 cache read and its FP32 merge on the same HIP stream."""
+    from .paged import _span
+
+    q, k, v, qs, ks, vs, partial, stats, table, starts, lengths, pad, out, lse = tensors
+    b, m, h, g, total, splits, d, group, left, right, chunk, *strides = scalars
+    launch(
+        "fa3",
+        kernel,
+        b * m * h * splits // group,
+        256,
+        (
+            q,
+            _span(k),
+            _span(v),
+            qs,
+            ks,
+            vs,
+            partial,
+            stats,
+            b,
+            m,
+            h,
+            g,
+            total,
+            splits,
+            scale,
+            left,
+            right,
+            chunk,
+            cap,
+            -1,
+            table,
+            starts,
+            lengths,
+            pad,
+            *strides,
+        ),
+    )
+    launch(
+        "fa3",
+        "fa3_combine_" + tag,
+        total * h,
+        d,
+        (partial, stats, out, lse, splits, total, h, d),
+    )

@@ -78,6 +78,13 @@ class _PackedMethod:
     def process_weights_after_loading(self, layer):
         weights = _loaded_weights(layer)
         self.formats = tuple(w.format for w in weights)
+        self.kuda_dtype = getattr(getattr(self, "quant_config", None), "kuda_dtype", torch.half)
+        if self.kuda_dtype == torch.bfloat16:
+            if not torch.version.hip or not set(self.formats) <= {42, 62}:
+                raise ValueError("Packed BF16 requires compact Q4_K or Q6_K on gfx1102")
+            from . import _hip
+
+            _hip.preload(weights[0].device, _hip.PACKED_BF16)
         self.input_size = weights[0].k
         self.trace = os.environ.get("KUDA_VLLM_TRACE") == "1"
         del layer.qweight, layer.qweight_type
@@ -122,7 +129,7 @@ class _Projection(_PackedMethod, GGUFLinearMethod):
 class _Embedding(_PackedMethod, GGUFEmbeddingMethod):
     def embedding(self, layer, x):
         (weight,) = self._parts(layer)
-        return weight.gather(x)
+        return weight.gather(x, dtype=self.kuda_dtype)
 
 
 class _Config(GGUFConfig):
@@ -138,15 +145,20 @@ class _Config(GGUFConfig):
 def _config(vllm_config, family, mapping):
     config = copy.copy(vllm_config)
     base = config.quant_config
+    dtype = config.model_config.dtype
+    packed_bf16 = torch.version.hip and dtype == torch.bfloat16
     if (
         not isinstance(base, GGUFConfig)
-        or config.model_config.dtype != torch.half
+        or (dtype != torch.half and not packed_bf16)
         or config.parallel_config.tensor_parallel_size != 1
         or config.parallel_config.pipeline_parallel_size != 1
         or config.model_config.hf_config.model_type != family
     ):
-        raise ValueError(f"Expected single GPU, dense {family} GGUF and FP16 activations")
+        raise ValueError(
+            f"Expected single GPU, dense {family} GGUF and FP16 or gfx1102 BF16 activations"
+        )
     config.quant_config = _Config(unquantized_modules=list(base.unquantized_modules))
+    config.quant_config.kuda_dtype = dtype
     config.quant_config.packed_modules_mapping = mapping
     return config
 

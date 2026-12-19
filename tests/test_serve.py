@@ -32,6 +32,41 @@ def test_local_server(tmp_path, method):
             command([str(tmp_path), "--engine-projections"])
 
 
+@pytest.mark.parametrize("version", ["0.19.1", "0.35.0+rocm", "0.35.1"])
+def test_decode_graph_sizes(tmp_path, monkeypatch, version):
+    (tmp_path / "config.json").write_text("{}")
+    monkeypatch.setattr("importlib.metadata.version", lambda _: version)
+    _, cmd, _ = command([str(tmp_path)])
+    config = json.loads(cmd[cmd.index("--compilation-config") + 1])
+    field = (
+        "decode_cudagraph_capture_request_sizes" if "0.35" in version else "cudagraph_capture_sizes"
+    )
+    assert config == {"mode": 0, "cudagraph_mode": "FULL_DECODE_ONLY", field: [1, 2, 3, 4]}
+
+
+def test_bf16_cache_budget(tmp_path, monkeypatch):
+    import torch
+
+    (tmp_path / "config.json").write_text("{}")
+    args = [str(tmp_path), "--dtype", "bfloat16", "--fa3", "--prefix-cache"]
+    env, cmd, _ = command(args)
+    assert env["KUDA_VLLM_FA3"] == "1" and "--enable-prefix-caching" in cmd
+    assert "--kv-cache-memory-bytes" not in cmd
+    _, cmd, _ = command(args + ["--kv-mib", "128"])
+    assert cmd[cmd.index("--kv-cache-memory-bytes") + 1] == str(128 << 20)
+    assert cmd[cmd.index("--dtype") + 1] == "bfloat16"
+    with pytest.raises(SystemExit):
+        command(args + ["--kv-mib", "0"])
+    monkeypatch.setattr(torch.version, "hip", None)
+    with pytest.raises(SystemExit):
+        command([*args, "--short-decode"])
+    monkeypatch.setattr(torch.version, "hip", "test")
+    with pytest.raises(SystemExit):
+        command([str(tmp_path), "--short-decode"])
+    env, _, _ = command([*args, "--short-decode"])
+    assert env["KUDA_VLLM_SHORT_DECODE"] == "1"
+
+
 def test_gguf_server(tmp_path):
     path = tmp_path / "local.gguf"
     path.touch()
@@ -44,8 +79,9 @@ def test_gguf_server(tmp_path):
 
 
 @pytest.mark.parametrize("arch", ["qwen2", "qwen3", "llama", "qwen3moe"])
-def test_gguf_projection_routing(tmp_path, arch):
+def test_gguf_projection_routing(tmp_path, arch, monkeypatch):
     import numpy as np
+    import torch
 
     gguf = pytest.importorskip("gguf")
     path = tmp_path / "unnamed.gguf"
@@ -65,6 +101,13 @@ def test_gguf_projection_routing(tmp_path, arch):
     assert json.loads(cmd[cmd.index("--hf-overrides") + 1]) == {
         "architectures": [f"Kuda{arch.capitalize()}ForCausalLM"]
     }
+    monkeypatch.setattr(torch.version, "hip", None)
+    with pytest.raises(SystemExit):
+        command([*args, "--dtype", "bfloat16"])
+    monkeypatch.setattr(torch.version, "hip", "test")
+    env, cmd, _ = command([*args, "--dtype", "bfloat16"])
+    assert env["VLLM_GGUF_USE_CUDA"] == "0"
+    assert cmd[cmd.index("--dtype") + 1] == "bfloat16"
 
 
 def test_chunk_and_prefix_options(tmp_path):

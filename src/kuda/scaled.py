@@ -2,7 +2,7 @@
 
 import torch
 
-from ._driver import launch
+from ._dispatch import launch
 from .bf16 import B, _check
 
 _EXCEPTION = -512  # bf16.cu uses this range for non-representable rows.
@@ -25,7 +25,7 @@ class ScaledBF16Linear(torch.nn.Module):
     activations, then restores or recomputes each output in FP32. A workload
     with many exceptions is better suited to bf16_linear or plain FP32.
 
-    Use a PyTorch build with CUDA torch.mm(..., out_dtype=torch.float32).
+    Requires GPU torch.mm(..., out_dtype=torch.float32) for FP16 inputs.
     Move the module by device only. Keep all buffers unchanged in dtype.
     """
 

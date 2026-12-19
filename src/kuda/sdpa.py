@@ -6,7 +6,8 @@ import torch
 from torch.nn import functional as F
 from torch.overrides import TorchFunctionMode
 
-from ._arch import NATIVE_BF16, SUPPORTED
+from ._arch import NATIVE_BF16
+from ._dispatch import supports_device
 from ._driver import capability
 from .attention import DIMS, _fa3_prefill, flash_attention
 
@@ -30,7 +31,7 @@ def backend_for(
         kwargs
         or not all(isinstance(x, torch.Tensor) for x in tensors)
         or not query.is_cuda
-        or capability(query.device) not in SUPPORTED
+        or not supports_device(query.device)
         or any(
             t.is_nested
             or t.layout != torch.strided
@@ -42,7 +43,11 @@ def backend_for(
         )
     ):
         return "pytorch"
-    if query.dtype == torch.bfloat16 and capability(query.device) not in NATIVE_BF16:
+    if (
+        query.dtype == torch.bfloat16
+        and not torch.version.hip
+        and capability(query.device) not in NATIVE_BF16
+    ):
         return "bf16_fp32"
     if (
         query.dtype not in (torch.float16, torch.bfloat16)
@@ -60,7 +65,7 @@ def backend_for(
     # right, so rectangular causal calls must retain the original path.
     if (
         fa3
-        and query.dtype == torch.float16
+        and (query.dtype == torch.float16 or torch.version.hip)
         and (not is_causal or query.size(2) == key.size(2))
         and not (torch.is_grad_enabled() and any(t.requires_grad for t in tensors))
     ):

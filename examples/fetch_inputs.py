@@ -71,7 +71,15 @@ def main():
             dest = args.root / "models" / repo.split("/")[-1]
             patterns = ["*.safetensors", "*.json", "*.txt", "*.model"]
             if item == "qwen3tokenizer":
-                patterns = ["tokenizer*.json", "vocab.json", "merges.txt", "*.jinja"]
+                # vLLM's GGUF plugin also resolves the Qwen architecture from this directory.
+                patterns = [
+                    "config.json",
+                    "generation_config.json",
+                    "tokenizer*.json",
+                    "vocab.json",
+                    "merges.txt",
+                    "*.jinja",
+                ]
             elif item == "qwen05q4":
                 patterns = ["qwen2.5-0.5b-instruct-q4_k_m.gguf"]
             elif item == "qwen3q4":

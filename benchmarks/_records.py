@@ -1,9 +1,16 @@
 """Publish a complete JSON document once, on a filesystem with hard links."""
 
+import hashlib
 import json
 import os
 import tempfile
 from pathlib import Path
+
+
+def source_inventory(sources):
+    """Identify the complete set of source digests behind an archived measurement."""
+    raw = json.dumps(sources, sort_keys=True, separators=(",", ":")).encode()
+    return hashlib.sha256(raw).hexdigest()
 
 
 def write_record(path, data):

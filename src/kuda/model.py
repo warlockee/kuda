@@ -491,8 +491,6 @@ class Session:
     ):
         self.model = model
         cfg = model.cfg
-        if torch.version.hip and (fa3 or fa3_kv is not None):
-            raise NotImplementedError("KUDA HIP uses its own FP16 cache reader")
         if not 0 < capacity <= cfg.max_length or not 1 <= batch <= 4:
             raise ValueError("Batch must be 1..4 and capacity within the checkpoint limit")
         if prefill_chunk_size is not None and (
@@ -502,6 +500,8 @@ class Session:
         self.prefill_chunk_size = prefill_chunk_size
         if torch.version.hip and (prefill_chunk_size or 0) > 256:
             raise ValueError("Use up to 256 prompt tokens per HIP chunk")
+        if torch.version.hip and (fa3 or fa3_kv is not None):
+            self.prefill_chunk_size = prefill_chunk_size or 128
         self._fa3_step = None
         if type(fa3_kv_splits) is not int or not 0 <= fa3_kv_splits <= 256:
             raise ValueError("fa3_kv_splits must be an integer from 0 through 256")
@@ -653,7 +653,7 @@ class Session:
             raise ValueError("Prompt exceeds the embedding launch limit")
         self.length = 0
         ids = tokens.to(self.device)
-        if torch.version.hip:
+        if torch.version.hip and self._attention is not _fa3_prefill:
             result = self.prefill_graph(self._hip_prompt, ids)
             self.length = ids.size(1)
             return result.clone() if self.prefill_graph.enabled else result

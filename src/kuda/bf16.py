@@ -1,6 +1,6 @@
-"""BF16 compatibility without pretending that Volta has native BF16 execution.
+"""BF16 with native wave32 matrix instructions on gfx1102.
 
-Inputs are BF16 storage. Tiled matrix products use losslessly scaled FP16
+On CUDA, tiled matrix products use losslessly scaled FP16
 WMMA or a per-tile FP32 fallback. Arithmetic and the final sum are FP32.
 """
 
@@ -9,7 +9,7 @@ from math import prod
 import torch
 from torch.autograd.function import once_differentiable
 
-from ._driver import launch
+from ._dispatch import launch
 
 B = torch.bfloat16
 
