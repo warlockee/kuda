@@ -26,7 +26,7 @@ kuda = "kuda.vllm_plugin:register"
 Repository = "https://github.com/warlockee/kuda"
 
 [tool.setuptools]
-packages = ["kuda", "kuda.kepler", "kuda.csrc", "kuda._bridge", "kuda._headers"]
+packages = ["kuda", "kuda.kepler", "kuda.csrc", "kuda.csrc.rocm", "kuda.csrc.volta", "kuda._bridge", "kuda._headers"]
 
 [tool.setuptools.package-dir]
 kuda = "src/kuda"
@@ -35,7 +35,9 @@ kuda = "src/kuda"
 
 [tool.setuptools.package-data]
 "kuda.kepler" = ["*.cu"]
-"kuda.csrc" = ["*.cuh", "*.cu", "*.c", "volta/*.cu", "rocm/*.hip"]
+"kuda.csrc" = ["*.cuh", "*.cu", "*.c"]
+"kuda.csrc.volta" = ["*.cu"]
+"kuda.csrc.rocm" = ["*.hip"]
 "kuda._bridge" = ["kuda.c"]
 "kuda._headers" = ["kuda.h"]
 
