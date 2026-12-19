@@ -1,0 +1,55 @@
+name: Reproduction report
+description: Share a result, installation blocker or regression. English and 中文 are welcome.
+title: "[Reproduction] "
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thanks for testing KUDA. Successes and failures both help.
+        This issue will be public. Remove names, private paths, identifiers, credentials and customer data.
+        欢迎用中文反馈。请只提交公开模型、合成输入和脱敏结果，不要粘贴原始日志或密钥。
+  - type: dropdown
+    id: outcome
+    attributes:
+      label: Outcome / 结果
+      options:
+        - "GPU run succeeded"
+        - "GPU run failed"
+        - "Installation or build blocked"
+        - "Output or performance differed"
+        - "Offline record check only"
+    validations:
+      required: true
+  - type: input
+    id: revision
+    attributes:
+      label: KUDA tag or commit / 版本或提交
+      placeholder: "v0.3.0-alpha.1"
+    validations:
+      required: true
+  - type: textarea
+    id: system
+    attributes:
+      label: Test environment / 测试环境
+      description: Include the GPU model, VRAM, OS, driver, CUDA or ROCm, Python, PyTorch and engine versions where applicable. For CPU verification, give the OS and Python version.
+    validations:
+      required: true
+  - type: textarea
+    id: steps
+    attributes:
+      label: Workload and steps / 工作负载与步骤
+      description: Give a minimal command and public model revision. Include quantization, prompt length, output length, batch size and cache policy for timings.
+    validations:
+      required: true
+  - type: textarea
+    id: result
+    attributes:
+      label: Expected and observed result / 预期与实测
+      description: Include the first redacted error on failure. For comparisons, identify the baseline, output agreement and timing boundaries.
+    validations:
+      required: true
+  - type: textarea
+    id: decision
+    attributes:
+      label: What would make this useful to you? / 你的验收条件
+      description: Optional. What constraint or metric would change your deployment decision? Please keep business details private.

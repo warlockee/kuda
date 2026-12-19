@@ -1,6 +1,6 @@
 """Offline inference kernels with an independent experimental Kepler decoder."""
 
-__version__ = "0.3.0"
+__version__ = "0.3.0a1"
 
 
 # Loading the offline build tool should work without torch.
