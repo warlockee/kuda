@@ -1,0 +1,17 @@
+{
+  "architecture": "KudaQwen3ForCausalLM",
+  "attention": "CUSTOM",
+  "calls": [
+    "decode",
+    "prefill",
+    "short"
+  ],
+  "projections": [
+    [
+      62
+    ]
+  ],
+  "model_load_gib": 9.93,
+  "model_load_s": 105.008859,
+  "run_sha256": "54150bed825a09f42626c9351cc04b8bde87a283562ac0f1c257fcbf4dab127a"
+}

@@ -1,6 +1,6 @@
 # vLLM serving and FlashAttention interfaces
 
-[简体中文](serving.zh-CN.md) · [Operator contracts](operators.md) · [Serving measurements](../benchmarks/SERVING.md)
+[简体中文](serving.zh-CN.md) · [Operator contracts](operators.md) · [Serving measurements](../benchmarks/SERVING.md) · [RX 7600 XT · HIP / BF16](rocm-serving.md)
 
 Kepler users can try the [standalone GGUF decoder](kepler.md) or the [vLLM CPU host](kepler-vllm.md). The serving plugin and FlashAttention adapters below require the modern PyTorch stack.
 
@@ -14,6 +14,7 @@ The serving path uses a vLLM V1 general plugin. vLLM schedules requests, owns th
 | RTX 2080, sm_75 | FP16 | GPU execution, concurrent chat, streaming and shared prompt tests |
 | Ampere, sm_80, sm_86, sm_87 | FP16 and BF16 | Both compilers produced native images. Device validation remains open. The sm_87 build covers device code only. Jetson Linux and ARM host packages are untested. |
 | Ada, sm_89 | FP16 and BF16 | [RTX 4090](../benchmarks/ADA.md) ran vLLM 0.35.0 with Qwen2.5-0.5B-Instruct, BF16 safetensors and FP16 activations over mixed GGUF weights. |
+| Radeon RX 7600 XT, gfx1102 | FP16 and BF16 | [vLLM 0.35.0 with ROCm](rocm-serving.md), native BF16, Qwen3-8B Q4_K_M and Q6_K, streaming and prefix reuse. Q6_K BF16 remains experimental. |
 
 The pinned engines use the vLLM Python package name. Install each in a separate Linux x86-64 environment. The earlier GPUs used Python 3.12 and PyTorch 2.10 with CUDA 12.8. RTX 4090 used Python 3.12 and PyTorch 2.14.0+cu130 with vLLM 0.35.0. Plugin registration cannot add a missing GPU target to PyTorch, vLLM, Triton or another dependency. Check [upstream requirements](https://docs.vllm.ai/en/stable/getting_started/installation/gpu/) before changing the versions. Avoid mixing the standalone Transformers 4 media environment or a different PyTorch build with engine wheels containing native extensions.
 

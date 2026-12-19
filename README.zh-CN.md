@@ -1,8 +1,17 @@
-# 在 Volta、Turing、Ampere 和 Ada 上使用 KUDA
+# 在 Volta、Turing、Ampere、Ada 和 Radeon RX 7600 XT 上使用 KUDA
 
 [English](README.md) · [实测数据与复现方法](benchmarks/README.md) · [vLLM 与注意力](docs/serving.zh-CN.md) · [算子接口](docs/operators.md) · [编译指南](docs/build.md)
 
-**[AMD 实验路径](docs/rocm.zh-CN.md)。** Radeon RX 7600 XT 已用 KUDA 独立解码器跑通 Qwen3-8B Q4_K_M 和 Q6_K。两种权重各 16 个中英文用例，所有输出词元均与 TITAN V 上对应的 KUDA 结果一致。这个 ROCm 版本采用离线 HIP 编译和 RDNA 3 矩阵指令，仅验证了 `gfx1102` 的 32 通道执行模式。AMD 上尚未验证 FA3 和 vLLM。
+**[Radeon RX 7600 XT 推理服务](docs/rocm-serving.zh-CN.md)** · [独立 GGUF 解码](docs/rocm.zh-CN.md) · [实测记录](benchmarks/results/rocm-serving/)
+
+在 `gfx1102` 上，KUDA 已运行 vLLM 0.35.0，支持 HIP 分页注意力、六个 FlashAttention-3 Python 接口和原生 BF16 矩阵指令。[40 组 FA3 重放](benchmarks/results/rocm-serving/fa3-replay.json)全部通过 CPU FP64 和 RTX 4090 上游输出双重对照。
+
+| 单张 RX 7600 XT · Qwen3-8B | 原版 vLLM + GGUF 插件 0.0.5 | KUDA | 吞吐比 |
+|---|---:|---:|---:|
+| Q4_K_M · FP16 | 12.97 tok/s | 42.64 tok/s | **3.29×** |
+| Q6_K · FP16 | 8.31 tok/s | 36.16 tok/s | **4.35×** |
+
+单请求输入 128 个 token，贪心生成 64 个。计入预填充，取 5 次中位数。两种权重各自的 32 条完整对话和 64 个代码续写 token 均与对照相同。[拆分实测](docs/rocm-serving.zh-CN.md#拆开注意力和投影)显示，这组短请求的主要提速来自压缩投影。另已验证 BF16、流式响应和 [8K 长文前缀复用](benchmarks/results/rocm-serving/q4-8k-context.json)。[Q6 BF16 仍在实验阶段](docs/rocm-serving.zh-CN.md#q6-bf16-的稳定性)。
 
 **[TITAN V 长前缀命中实测](benchmarks/VOLTA-GQA7.zh-CN.md)。** vLLM 跑 Qwen2.5-7B-AWQ，四条相同请求同时命中 8,112 个缓存词元时，总解码吞吐从原版 KUDA 的 90.39 提到 207.51 tok/s。单条从 75.30 提到 85.89 tok/s。短提示总耗时有所增加，因此保留手动开关。
 

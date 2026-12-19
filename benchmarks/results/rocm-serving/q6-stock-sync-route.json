@@ -1,0 +1,10 @@
+{
+  "warmup_steps": 4,
+  "architecture": "Qwen3ForCausalLM",
+  "attention": "ROCM_ATTN",
+  "calls": [],
+  "projections": [],
+  "model_load_gib": 9.9,
+  "model_load_s": 102.643476,
+  "run_sha256": "d1d20c8f74dbb5495ec3f887d4d0bd763ff4b10df82f9af3728728b2bd1c1a76"
+}

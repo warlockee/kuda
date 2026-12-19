@@ -1,0 +1,55 @@
+{
+  "source": "6f294ca4e123fd169a3824a55670d9819ec6856f364e7c5a4cc212dfc337579b",
+  "fa3_image": "ad8d64ef3d4b6349ee114fc223dd651d74b14915e41150284213f866dba7fa6c",
+  "worker": true,
+  "kernels": {
+    "cache_write": {
+      "vgpr": 16,
+      "scratch": 0,
+      "workgroups": [
+        128
+      ],
+      "launches": 3000
+    },
+    "fa3_cache_b16_64_1": {
+      "vgpr": 24,
+      "scratch": 0,
+      "workgroups": [
+        256
+      ],
+      "launches": 2640
+    },
+    "fa3_combine_b16": {
+      "vgpr": 24,
+      "scratch": 0,
+      "workgroups": [
+        64
+      ],
+      "launches": 2640
+    },
+    "fa3_page_lengths": {
+      "vgpr": 8,
+      "scratch": 0,
+      "workgroups": [
+        64
+      ],
+      "launches": 3000
+    },
+    "fa3_rdna_b16_64": {
+      "vgpr": 136,
+      "scratch": 0,
+      "workgroups": [
+        32
+      ],
+      "launches": 216
+    },
+    "fa3_rows_b16": {
+      "vgpr": 56,
+      "scratch": 0,
+      "workgroups": [
+        128
+      ],
+      "launches": 144
+    }
+  }
+}

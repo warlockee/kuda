@@ -1,0 +1,21 @@
+{
+  "architecture": "KudaQwen3ForCausalLM",
+  "attention": "ROCM_ATTN",
+  "calls": [],
+  "projections": [
+    [
+      42
+    ],
+    [
+      42,
+      42,
+      62
+    ],
+    [
+      62
+    ]
+  ],
+  "model_load_gib": 7.52,
+  "model_load_s": 89.86377,
+  "run_sha256": "3c9e2b6a391b68b5d3d5ad6646a2ebff13598b1a24121711ccf7566a32f3b053"
+}

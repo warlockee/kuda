@@ -1,6 +1,6 @@
 # Reproducing the TITAN V measurements
 
-**[RX 7600 XT](../docs/rocm.md)** · [中文](../docs/rocm.zh-CN.md). Run the separate HIP qualification and compare exact sequences across GPU vendors. The CUDA qualification tools below do not certify an AMD device.
+**[RX 7600 XT](../docs/rocm-serving.md)** · [中文](../docs/rocm-serving.zh-CN.md) · [Raw runs](results/rocm-serving/). Run `python -S -m benchmarks.verify_rocm_serving` at the repository root to verify the native BF16, attention, real vLLM workers, and HTTP results offline. The [standalone decoder](../docs/rocm.md) has its own cross-vendor and llama.cpp comparisons.
 
 **[vLLM prefix reuse on Volta](VOLTA-GQA7.md)** · [中文](VOLTA-GQA7.zh-CN.md) · [Raw runs](results/volta-gqa7/). Compare three KUDA readers on the same AWQ weights. Six processes cover single requests and batches of four, with latency and aggregate throughput. Verify offline using `python -S benchmarks/verify_volta_gqa7.py`.
 

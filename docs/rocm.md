@@ -38,7 +38,7 @@ python -m benchmarks.rocm_qwen "$model" "$out/graph.json" --mode graph
 * [PyTorch HIP semantics](https://docs.pytorch.org/docs/main/notes/hip.html) retain the `torch.cuda` interface. KUDA selects HIP only for a ROCm PyTorch build. Its module loader checks the device and SHA-256 digests and launches on the current PyTorch stream. No compiler runs during inference.
 * The [offline builder](../src/kuda/_hip.py) adapts private copies of the common packing, projection, fusion and cache sources. [HIP synchronization intrinsics](https://rocm.docs.amd.com/projects/HIP/en/latest/reference/cpp_language_extensions.html) take a 64-bit lane mask. Reductions here use the low 32 lanes. Wider wavefronts are rejected. The CUDA files and cubin cache stay separate.
 * Up to four rows use fused GEMV. Larger projections unpack directly into on-chip storage. [KUDA's RDNA 3 prefill kernel](../src/kuda/csrc/rocm/prefill.hip) uses FP16 operands, FP32 accumulation and [AMD wave matrix instructions](https://gpuopen.com/learn/wmma_on_rdna3/). It never expands the whole model into dense FP16. The causal cache reader processes 128 prompt tokens per chunk by default. Choose 1 to 256 with `prefill_chunk_size`.
-* The path covers single-GPU GGUF inference and graph replay. AMD vLLM, FlashAttention interfaces, paged serving, BF16, other Radeon targets and mixed-vendor model splitting are outside these results. The CUDA runner and `kuda.doctor` remain CUDA-specific.
+* These measurements cover the standalone decoder. [Radeon serving](rocm-serving.md) has separate vLLM, native BF16, FA3 and HTTP tests. We have not qualified other Radeon targets or mixed-vendor model splitting. The CUDA runner and `kuda.doctor` remain CUDA-specific.
 
 ## 128 prompt tokens and 64 fixed decode steps
 

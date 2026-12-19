@@ -1,0 +1,12 @@
+{
+  "architecture": "Qwen3ForCausalLM",
+  "attention": "CUSTOM",
+  "calls": [
+    "decode",
+    "prefill"
+  ],
+  "projections": [],
+  "model_load_gib": 7.5,
+  "model_load_s": 84.190711,
+  "run_sha256": "34e2579b961b56617255ee282f11a21b169470c596ee04d715226c1394cc3799"
+}

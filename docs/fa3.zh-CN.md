@@ -1,8 +1,12 @@
 # 在 KUDA 中调用 FlashAttention 3 接口
 
-[English](fa3.md) · [推理服务](serving.zh-CN.md) · [实测与跨卡重放](../benchmarks/FA3.zh-CN.md)
+[English](fa3.md) · [推理服务](serving.zh-CN.md) · [实测与跨卡重放](../benchmarks/FA3.zh-CN.md) · [RX 7600 XT · HIP / BF16](rocm-serving.zh-CN.md)
 
-使用 `from kuda import flash_attn_3 as fa`。六个公开函数的参数顺序和默认值对齐[这一版上游接口](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py)。CUDA 内核和缓存调度信息由 KUDA 实现，沿用 PyTorch 当前流。导入不会修改设备能力、全局分发或其他包。[Hopper 的 FA3 设计](https://tridao.me/blog/2024/flash3/)使用 TMA、WGMMA 等指令，旧卡没有这些硬件。KUDA 不提供上游二进制 ABI。
+使用 `from kuda import flash_attn_3 as fa`。六个公开函数的参数顺序和默认值对齐[这一版上游接口](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py)。CUDA 或 HIP 内核和缓存调度信息由 KUDA 实现，沿用 PyTorch 当前流。导入不会修改设备能力、全局分发或其他包。[Hopper 的 FA3 设计](https://tridao.me/blog/2024/flash3/)使用 TMA、WGMMA 等指令，旧卡没有这些硬件。KUDA 不提供上游二进制 ABI。
+
+**Radeon RX 7600 XT** 请用 `python -m kuda.rocm build --serving` 编译 wave32 镜像，再用 `python -m kuda.rocm check --serving` 自检。见 [ROCm 重放方法](rocm-serving.zh-CN.md#复核)。两种后端的缓存分开存放。
+
+## NVIDIA 构建
 
 先激活 KUDA 环境。PyTorch 必须包含目标显卡架构。运行前一次性编译，推理过程中不会触发编译或下载。
 

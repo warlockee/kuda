@@ -1,8 +1,12 @@
 # FlashAttention 3 calls on KUDA
 
-[中文](fa3.zh-CN.md) · [Serving](serving.md) · [Measurements and reference replay](../benchmarks/FA3.md)
+[中文](fa3.zh-CN.md) · [Serving](serving.md) · [Measurements and reference replay](../benchmarks/FA3.md) · [RX 7600 XT · HIP / BF16](rocm-serving.md)
 
-Import `kuda.flash_attn_3` explicitly. Its six public functions follow the positional arguments and defaults of the [pinned Python interface](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py). The adapter uses independent CUDA kernels, its own cache metadata and the current PyTorch stream. It leaves installed packages, device capabilities and global dispatch alone. The [Hopper design](https://tridao.me/blog/2024/flash3/) relies on hardware features such as TMA and WGMMA. KUDA does not add those instructions to older cards or provide the upstream binary ABI.
+Import `kuda.flash_attn_3` explicitly. Its six public functions follow the positional arguments and defaults of the [pinned Python interface](https://github.com/Dao-AILab/flash-attention/blob/0d0376354223f4be5ce48fb373f44753164431f9/hopper/flash_attn_interface.py). The adapter uses independent CUDA or HIP kernels, its own cache metadata and the current PyTorch stream. It leaves installed packages, device capabilities and global dispatch alone. The [Hopper design](https://tridao.me/blog/2024/flash3/) relies on hardware features such as TMA and WGMMA. KUDA does not add those instructions to older cards or provide the upstream binary ABI.
+
+On **Radeon RX 7600 XT**, build the wave32 image with `python -m kuda.rocm build --serving`, run `python -m kuda.rocm check --serving` and follow the [ROCm replay instructions](rocm-serving.md#verify-the-public-api). Use a separate cache for each backend.
+
+### NVIDIA build
 
 Build before the first call. The commands assume an activated KUDA checkout, the CUDA toolkit and PyTorch for the target device. For Volta or Turing, use a PyTorch build containing the corresponding SM.
 

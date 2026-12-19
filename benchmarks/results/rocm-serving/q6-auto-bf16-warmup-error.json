@@ -1,0 +1,15 @@
+{
+  "stage": "vllm.v1.worker.gpu.warmup._warmup_kernels",
+  "version": "0.35.0",
+  "model": "Qwen3-8B-Q6_K.gguf",
+  "backend": "AUTO",
+  "dtype": "bfloat16",
+  "configured_graph": "FULL_DECODE_ONLY",
+  "short_decode": false,
+  "attention": "ROCM_ATTN",
+  "queue_status": "HSA_STATUS_ERROR_MEMORY_APERTURE_VIOLATION",
+  "code": "0x29",
+  "kernel_identified": false,
+  "timed": false,
+  "error": "an illegal memory access was encountered"
+}

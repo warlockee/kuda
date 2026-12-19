@@ -1,0 +1,9 @@
+{
+  "architecture": "Qwen3ForCausalLM",
+  "attention": "ROCM_ATTN",
+  "calls": [],
+  "projections": [],
+  "model_load_gib": 9.9,
+  "model_load_s": 94.408101,
+  "run_sha256": "4f1f5708eadc9d9f1f3c0364f612df3a94b196a73d52f21e0e52d3a0b892e212"
+}

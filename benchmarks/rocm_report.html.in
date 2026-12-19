@@ -1,0 +1,183 @@
+<!doctype html>
+<html lang="@@LANG@@"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; base-uri 'none'">
+<title>KUDA · Radeon RX 7600 XT</title>
+<style>
+:root{color-scheme:light dark;--bg:#f4f6f6;--paper:#fff;--ink:#12282f;--muted:#485e69;--line:#d9e1e4;--accent:#006953;--fill:#0a9678;--alt:#b67713;--track:#eff3f4;--dark:#0c2b32}
+@media(prefers-color-scheme:dark){:root{--bg:#0b171d;--paper:#12262e;--ink:#ecf4f4;--muted:#b1c6cc;--line:#304b53;--accent:#80e3c5;--fill:#34b79d;--alt:#e2aa55;--track:#213940;--dark:#13333a}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);font:16px/1.55 "Segoe UI","Microsoft YaHei",sans-serif;color:var(--ink);font-variant-numeric:tabular-nums}main,header{max-width:1080px;margin:auto;padding:0 24px}header,.row{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{padding-block:24px 17px}header strong{font:900 23px/1 system-ui;letter-spacing:2px}button,select{border:1px solid var(--line);background:var(--paper);font:inherit;font-size:15px;color:var(--ink);border-radius:9px;padding:8px 13px;cursor:pointer;max-width:100%}button:hover,select:hover{border-color:var(--accent)}button:focus-visible,select:focus-visible{outline:3px solid var(--alt);outline-offset:2px}h1,h2,p{margin:0}h1{font-size:clamp(28px,5vw,48px);letter-spacing:-1px;line-height:1.15}h2{font-size:23px;line-height:1.3}p{margin-block:10px;color:var(--muted)}.stamp{font:600 13px/1.6 Consolas,monospace;letter-spacing:1px;text-transform:uppercase;color:var(--accent)}section{border:1px solid var(--line);border-radius:18px;background:var(--paper);padding:25px 28px;margin-bottom:17px}section.hero{background:var(--dark);color:#f5fffd;padding:32px 30px;border:0}.hero p{color:#d0e3e5;max-width:830px}.hero .stamp{color:#89e2ca;margin-bottom:10px}.metrics{display:grid;grid-template-columns:repeat(3,1fr);gap:12px 22px;margin-top:24px}.metric{border-top:1px solid #40606a;padding-top:11px}.metric b{display:block;font-size:31px;color:#a3f0d2}.metric span{font-size:14px;color:#e3eeef}.accent{color:var(--accent);font-weight:650}.small{font-size:14px}.choice{display:flex;flex-wrap:wrap;gap:10px;margin-top:14px}label{color:var(--muted);font-size:14px;display:flex;flex-direction:column;gap:3px;max-width:100%}.bars{display:grid;gap:15px;margin:20px 0}.track{height:13px;border-radius:4px;background:var(--track);overflow:hidden;margin-top:5px}.track b{display:block;height:100%;border-radius:4px;background:var(--fill)}.track b.alt{background:var(--alt)}.track b.gray{background:#7c95a5}.band{padding:12px 15px;background:var(--track);border-radius:8px;color:var(--ink);font-size:15px;margin-top:12px}.compact{display:grid;grid-template-columns:1fr 1fr;gap:28px}.measure{font-size:28px;line-height:1.3;color:var(--accent);font-weight:bold}small{color:var(--muted)}details{border-top:1px solid var(--line);padding-top:14px;margin-top:18px}summary{cursor:pointer;color:var(--accent);font-weight:650}table{border-collapse:collapse;width:100%;text-align:right;font-size:14px;margin:8px 0}td,th{padding:8px 4px;border-bottom:1px solid var(--line);font-weight:400}th{font-weight:600}td:first-child,th:first-child{text-align:left}tbody tr.active{color:var(--accent);background:var(--track);font-weight:600}code{font:14px/1.6 Consolas,monospace;overflow-wrap:anywhere}.sub{margin-bottom:12px}footer{padding:5px 3px 35px;font-size:13px;color:var(--muted);overflow-wrap:anywhere}.row em{font-weight:650;font-style:normal}.row>span{overflow-wrap:anywhere}.dim{color:var(--muted)}@media(max-width:740px){.compact{grid-template-columns:1fr;gap:10px}main,header{padding-inline:12px}section,section.hero{padding:19px 16px}.metrics{grid-template-columns:1fr}.metric{display:flex;gap:14px;align-items:center}.metric b{font-size:24px;min-width:92px}h2{font-size:20px}.bars{font-size:14px}.row{gap:5px}.stamp{letter-spacing:.3px}th,td{font-size:12px;padding:6px 2px}.choice{gap:7px}.band{font-size:14px}button,select{font-size:14px}.small{font-size:13px}}@media print{button{display:none}section{break-inside:avoid}.hero,.track,.metric{print-color-adjust:exact}body{font-size:13px}}
+</style></head>
+<body>
+<header><strong>KUDA <span class="accent">/</span> HIP</strong><button id="lang" type="button">简体中文</button></header>
+<main>
+<section class="hero"><div class="stamp">gfx1102 &nbsp; · &nbsp; Wave32 &nbsp; · &nbsp; 16 GB &nbsp; · &nbsp; WSL2</div>
+<h1>Radeon RX 7600 XT</h1><p id="lede"></p><div class="metrics" id="metrics"></div></section>
+<section><div class="stamp">01 &nbsp; / &nbsp; vLLM 0.35.0</div>
+<div class="row"><h2 id="h1"></h2><div class="row"><select id="model" aria-label="Model"><option value="bf16">Qwen2.5-0.5B · BF16</option><option value="q4" selected>Qwen3-8B · Q4_K_M</option><option value="q6">Qwen3-8B · Q6_K</option></select><select id="engineType" aria-label="Activation precision"><option value="fp16">FP16</option><option value="bf16">BF16</option></select></div></div>
+<p class="small" id="timing"></p><div id="latency" aria-live="polite"></div><p class="band" id="accuracy"></p>
+<details><summary id="audit"></summary><div id="notes"></div></details></section>
+<section><div class="stamp">02 &nbsp; / &nbsp; FlashAttention-3 API</div><h2 id="h2"></h2>
+<div class="choice">
+<label><span id="shapeLabel"></span><select id="shape"><option value="128">32 Q · 8 KV · D128</option><option value="64">14 Q · 2 KV · D64</option></select></label>
+<label><span id="dtypeLabel"></span><select id="dtype"><option value="bfloat16">BF16</option><option value="float16">FP16</option></select></label>
+<label><span id="lenLabel"></span><select id="length"></select></label>
+<label><span id="refLabel"></span><select id="baseline"><option value="0">PyTorch SDPA</option><option value="1">SDPA + AOTriton</option></select></label></div>
+<div class="compact"><div id="opchart"></div><div><p id="factor" class="measure" aria-live="polite"></p><p id="opnote" class="small"></p></div></div>
+<div id="opdata"></div><p id="caveat" class="small"></p></section>
+<section><div class="stamp">03 &nbsp; / &nbsp; Qwen3-8B · GGUF</div><h2 id="h3"></h2><p id="decoderNote" class="small"></p>
+<div id="rates" class="compact"></div><p id="cacheNote" class="band"></p></section>
+<section><div class="stamp">04 &nbsp; / &nbsp; Q4 · FP16 · 8K</div>
+<h2 id="longHead"></h2><p class="small" id="longNote"></p><div id="longBars"></div>
+<p id="answerOrder" class="band"></p></section>
+<section><div class="stamp">05 &nbsp; / &nbsp; Q4 · BF16 · JSON</div>
+<div class="row"><h2 id="jsonHead"></h2><select id="sample" aria-label="JSON case"></select></div>
+<p id="jsonNote" class="small"></p><p class="band" id="prompt"></p>
+<div class="compact" aria-live="polite">
+<div><p class="accent" id="freeLabel"></p><code id="free"></code></div>
+<div><p class="accent" id="constrainedLabel"></p><code id="constrained"></code></div>
+</div><p id="expected" class="small"></p></section>
+<section><div class="stamp">06 &nbsp; / &nbsp; Verification</div><h2 id="h4"></h2>
+<div id="replay"></div><code>python -B -S -m benchmarks.verify_rocm_serving</code></section>
+<footer id="runtime"></footer>
+</main><script type="application/json" id="data">@@RUNS@@</script>
+<script>
+'use strict';
+const data=JSON.parse(document.getElementById("data").textContent), s=data.summary;
+const get=id=>document.getElementById(id);
+let zh=document.documentElement.lang==="zh";
+const t=(cn,en)=>zh?cn:en;
+const put=(id,text)=>get(id).textContent=text;
+const f=(x,n=2)=>x.toFixed(n);
+const p=(text)=>'<p>'+text+'</p>';
+const pretty=(x)=>x.toLocaleString(zh?"zh-CN":"en-US");
+const bars=(items,unit,digits=2)=>{
+ const max=Math.max(...items.map(r=>r[1]));
+ return '<div class="bars">'+items.map(([label,val,style])=>'<div><div class="row"><span>'+label+'</span><em>'+f(val,digits)+' '+unit+'</em></div><div class="track"><b class="'+style+'" style="width:'+Math.max(0,100*val/max)+'%"></b></div></div>').join("")+'</div>';
+};
+function engine(){
+ const model=get('model').value, dense=model==='bf16';
+ const bf=dense||get('engineType').value==='bf16';
+ get('engineType').hidden=dense;
+ const sh=s["bf16-short"], cmp=s["short-comparison"];
+ const key=model+"-vllm";
+ const guarded=model==="q6"&&bf;
+ const selected=guarded?"q6-short-sync":key+(bf?"-bf16-short":"");
+ const control=guarded?"q6-stock-sync":key+"-auto"+(bf?"-bf16":"");
+ const mode=dense?sh:s[selected], stock=s[control];
+ const comp=s[guarded?"q6-guarded-comparison":model+"-stock-comparison"+(bf?"-bf16":"")];
+ const att=s["q4-attention"], proj=s["q4-projection"];
+ const controls=model==="q4"&&!bf&&att&&proj;
+ const suffix=bf?"BF16":"FP16";
+ const variants=dense?[
+   [t('原生 ROCm · 第一轮','Native ROCm · run 1'),s["bf16-default-graph"].ms,"alt"],
+   [t('原生 ROCm · 第二轮','Native ROCm · run 2'),s["bf16-default-repeat"].ms,"alt"],
+   [t('KUDA · 分段解码 · 第一轮','KUDA · split decode · run 1'),s["bf16-graph"].ms,"gray"],
+   [t('KUDA · 分段解码 · 第二轮','KUDA · split decode · run 2'),s["bf16-graph-repeat"].ms,"gray"],
+   [t('KUDA · 短解码','KUDA · short decode'),sh.ms,""]
+ ]:[
+   ...(stock?[[guarded?t('原版算子 · 同步预热','Stock operators · guarded startup'):t('原版 vLLM + GGUF 插件','Stock vLLM + GGUF plugin'),stock.ms,'alt']]:[]),
+   ...(controls?[[t('仅 KUDA 注意力','KUDA attention only'),att.ms,'gray'],[t('仅 KUDA 投影','KUDA projections only'),proj.ms,'gray']]:[]),
+   ...(bf&&model==="q4"?[[t('KUDA · 分段解码','KUDA · split decode'),s[key+'-bf16'].ms,'gray']]:[]),
+   ...(guarded?[[t('KUDA · 分段解码 · 同步预热','KUDA · split decode · guarded startup'),s["q6-split-sync"].ms,'gray']]:[]),
+   [guarded?t('KUDA · 短解码 · 同步预热','KUDA · short decode · guarded startup'):bf?t('KUDA · 短解码','KUDA · short decode'):'KUDA · '+suffix,mode.ms,''],
+   ...(guarded?[
+      [t('KUDA · 短解码 · 常规预热','KUDA · short decode · normal startup'),s[key+"-bf16"].ms,'gray'],
+      [t('KUDA · 短解码 · 常规预热复测','KUDA · short decode · normal repeat'),s[key+"-bf16-repeat"].ms,'gray']
+   ]:[])
+ ];
+ get("latency").innerHTML=bars(variants,"ms",1);
+ let caption;
+ if(dense) caption=t('短解码与两轮原生 vLLM 均一致。'+cmp.matching_chats+'/10 条对话、代码续写 '+cmp.code_common_prefix+'/64 个 token。耗时介于两次原生结果之间，尚未显示稳定的端到端提速。','Short decode matched both native vLLM runs on '+cmp.matching_chats+'/10 chats and '+cmp.code_common_prefix+'/64 code tokens. Its latency fell between the native runs. There was no consistent end-to-end gain.');
+ else{
+    caption=(stock?t('同为 '+suffix+' 激活，输出速度从 '+f(stock.inclusive_tps)+' 升至 '+f(mode.inclusive_tps)+' tok/s，达到对照组的 '+f(comp.ratio)+' 倍。两条路径有 '+comp.matching_chats+'/32 条对话完全一致，代码续写前 '+comp.code_common_prefix+'/64 个 token 相同。',
+    'With '+suffix+' activations, output went from '+f(stock.inclusive_tps)+' to '+f(mode.inclusive_tps)+' tok/s ('+f(comp.ratio)+'×). The two paths matched on '+comp.matching_chats+'/32 chats and the first '+comp.code_common_prefix+'/64 code tokens.')+' ':'');
+    caption+=t('对照 TITAN V 的 FP16 参考，KUDA 首次匹配 '+mode.exact+'/16，重复请求匹配 '+mode.warm_exact+'/16，两批彼此匹配 '+mode.repeat+'/16。','Against the TITAN V FP16 reference, KUDA matched '+mode.exact+'/16 initial and '+mode.warm_exact+'/16 repeat requests. The two passes agreed on '+mode.repeat+'/16.');
+    const scores=s["task-scores"], own=scores[selected], base=scores[control];
+    if(base&&own[0]===own[1]&&own[0]===base[0]&&own[0]===base[1]){
+       caption+=t(" 按题目要求评分，两组每轮均答对 "+own[0]+"/16。"," Both paths scored "+own[0]+"/16 correct tasks in each pass.");
+    }else{
+       caption+=t(" 按题目要求评分，KUDA 两轮分别答对 "+own[0]+"/16、"+own[1]+"/16。"," KUDA answered "+own[0]+"/16 and "+own[1]+"/16 tasks correctly across the two passes.");
+       if(base) caption+=t(" 对照组分别为 "+base[0]+"/16、"+base[1]+"/16。"," The control scored "+base[0]+"/16 and "+base[1]+"/16.");
+    }
+    if(controls) caption+=t(" 这组短请求的提速主要来自压缩投影。"," Packed projections account for most of this short-request gain.");
+    if(bf&&model==="q4") caption+=t(" 中文排序题多套了一层对象。第 05 节可查看原文。"," The Chinese sort returned an object containing an array. See section 05 for the exact text.");
+    if(guarded) caption+=t(' 上述对比两边都只在合成预热时同步。此前分段解码和原版对照各发生过一次 HSA 预热故障，原因待查。日常推荐 FP16。',' Both timed controls use barriers around synthetic startup steps only. Earlier split-decode and stock launches each raised a warmup HSA memory fault. The cause remains open. Prefer FP16 for routine use.');
+ }
+ put("accuracy",caption);
+ const counts=s["worker-dispatches"], single=s["short-dispatches"];
+ const http=s["http-total"], [tiles, fallback]=s["bf16-tiles"];
+ let notes=p(t('所选 KUDA 配置在 Python 中初始化引擎用时 '+f(mode.start_s,1)+' 秒。七种配置各做四个并发请求，'+http+' 条 HTTP 请求均返回 Paris，其中一半使用流式传输。',
+ 'Engine construction in Python took '+f(mode.start_s,1)+' s for the selected KUDA run. All '+http+' HTTP requests returned Paris, four concurrent requests per configuration, half streamed.'));
+ if(!dense) notes+=p(t('原版对照使用 vLLM 0.35.0、GGUF 插件 0.0.5、ROCM_ATTN 和同一份 GGUF 文件。两条路径的 KV 缓存均为 512 MiB。KUDA 重复批次共复用 '+mode.cached+' 个 token。逐词一致也会复现模型本身的错误。',
+ 'The stock control uses vLLM 0.35.0, GGUF plugin 0.0.5, ROCM_ATTN and the same GGUF file. Both runs use a 512 MiB KV pool. KUDA reused '+mode.cached+' tokens in the repeat batch. Exact agreement also reproduces model errors.'));
+ if(controls) notes+=p(t('四组只切换注意力和 GGUF 投影。只换注意力时，两次对照的耗时变化均小于 1%。本次短请求的提速主要来自压缩投影。','Changing only attention moved the median by less than 1% with either projection path. Packed projections account for most of the gain in this short Q4 request.'));
+ notes+=p(t('独立 BF16 线性层测试记录到 '+tiles+' 个原生 WMMA 块和 '+fallback+' 个回退块，采用 FP32 累加。','The independent BF16 linear probe counted '+tiles+' native WMMA tiles and '+fallback+' fallback tiles with FP32 accumulation.'));
+ if(dense){
+   notes+=p(t('相同的 0.5B BF16 诊断输入，跟踪到的 KUDA 调用从 '+pretty(counts)+' 次降到 '+pretty(single)+' 次。分段解码首轮有一条重复回答与原生结果不同，第二轮恢复一致。代码样例两轮都在第 63 个 token 出现分歧，原生引擎有三个候选并列。','For the same 0.5B BF16 diagnostic queries, the tracked KUDA dispatches fell from '+pretty(counts)+' to '+pretty(single)+'. Split decode differed on one repeated chat in the first run. Both split runs diverged on code token 63, where the native engine reported a three-way tie.'));
+   notes+=p(t('与 Transformers 的独立 BF16 参考比较，短解码两轮各有 '+sh.exact+'/5 条对话一致。未启用图重放时，0.5B 的 KUDA 和原生 vLLM 分别耗时 '+f(s['bf16-eager'].ms,1)+' 和 '+f(s['bf16-default'].ms,1)+' ms。','Short decode matched the independent BF16 Transformers reference on '+sh.exact+'/5 chats per pass. Without graph replay, this request took '+f(s['bf16-eager'].ms,1)+' ms on KUDA and '+f(s['bf16-default'].ms,1)+' ms on the native backend.'));
+ }
+ get("notes").innerHTML=notes;
+}
+function attention(){
+ const dim=+get("shape").value,dtype=get("dtype").value,n=+get("length").value,exp=+get("baseline").value;
+ const all=data.cases.filter(r=>r.dtype===dtype&&r.dim===dim&&r.exp===exp).sort((a,b)=>a.n-b.n);
+ const key=exp?"attention-experimental":"attention", ctrl=exp?"SDPA + AOTriton":"SDPA",row=all.find(r=>r.n===n),ratio=row.sdpa/row.wmma;
+ get("opchart").innerHTML=bars([[t("KUDA 逐行","KUDA row"),row.row,"gray"],[ctrl,row.sdpa,"alt"],["KUDA WMMA",row.wmma,""]],"ms",4);
+ put("factor", f(ratio)+"×");
+ put("opnote",t('所选场景的 SDPA 时间除以 KUDA WMMA 时间。大于 1 表示 KUDA 更快。全部 24 个场景中，KUDA 有 '+s[key].wins+' 个更快，几何平均比值为 '+f(s[key].geomean)+'×。','SDPA time divided by KUDA WMMA time for this shape. Values above 1 favor KUDA. Across 24 cases, KUDA won '+s[key].wins+' with a geometric mean ratio of '+f(s[key].geomean)+'×.'));
+ get("opdata").innerHTML='<table><thead><tr><th>Tokens</th><th>SDPA (ms)</th><th>KUDA (ms)</th><th>'+t('比值','Ratio')+'</th></tr></thead><tbody>'+all.map(r=>'<tr class="'+(r.n===n?'active':'')+'"><td>'+r.n+'</td><td>'+f(r.sdpa,4)+'</td><td>'+f(r.wmma,4)+'</td><td>'+f(r.sdpa/r.wmma)+'×</td></tr>').join('')+'</tbody></table>';
+}
+function showSample(){
+ const id=get("sample").value, ex=data.examples[id], checked=s["q4-structured"];
+ put("prompt",ex.prompt);
+ for(const key of ["free","constrained"]){
+    const label=key==="free"?t("自由输出","Free output"):t("限制 JSON 类型","With JSON schema");
+    put(key+"Label",label+" · "+(checked[key].includes(id)?t("答对","Correct"):t("未通过","Incorrect")));
+    put(key,ex[key]);
+ }
+ put("expected",t("预期结果  ","Expected  ")+JSON.stringify(ex.target));
+}
+function checks(){
+ const q=s["q4-8k-context"], n=pretty(q.tokens), h=q.hits;
+ put("longHead",t("换掉一个地名后，缓存复用了多少","Prefix reuse after a one-token edit"));
+ put("longNote",t("输入 "+n+" 个 token。两份文档只在第 2,739 号位置不同，缓存每页 16 个 token，修改页须重新计算。","Each input has "+n+" tokens. The only edit is at zero-based position 2,739. The changed 16-token page must be recomputed."));
+ get("longBars").innerHTML=bars([[t("清空缓存，首次读取","Cold, cache cleared"),h[0],"gray"],[t("把 Oslo 换成 Rome","Change Oslo to Rome"),h[2],"alt"],[t("换序后，每份文档","Resubmit in reverse order, per document"),h[3],""]],"tokens",0);
+ put("answerOrder",t("5 次回答均与 TITAN V 参考一致，依次为 ","All five answers matched the TITAN V references in this order. ")+q.answers.join(" → "));
+ const scores=s["q4-structured"], cnt=Object.keys(data.examples).length;
+ put("jsonHead",t("让回答遵守 JSON 格式","Constrain the JSON response"));
+ put("jsonNote",t("6 道题自由输出答对 "+scores.free.length+"/"+cnt+"，只约束数组或字段类型后答对 "+scores.constrained.length+"/"+cnt+"。约束没有提供答案。切换题目可查看两次真实输出。","On these six prompts, free output scored "+scores.free.length+"/"+cnt+" and schema-constrained output scored "+scores.constrained.length+"/"+cnt+". Only field names and types were specified. Choose a prompt to compare the two answers."));
+ showSample();
+}
+function render(){
+ document.documentElement.lang=zh?"zh-CN":"en";
+ put("lang",t("English","简体中文"));
+ put("lede",t("在同一块显卡上检查模型输出、端到端延迟和原生 HIP 算子的实际开销。使用下方选择器查看不同负载。","Inspect model output, end-to-end latency and native HIP kernel costs measured on one board. Use the selectors to explore different workloads."));
+ const fraction=100*s["fa3-replay"].fraction_of_tolerance.upstream;
+ get("metrics").innerHTML=[[s["fa3-replay"].cases+"/40",t("FA3 双参考检查","FA3 dual-reference checks")],[s["q4-vllm"].exact+"/16",t("Q4、Q6 各自的 FP16 序列一致数","FP16 matches per Q4 and Q6 run")],[f(s["q4-stock-comparison"].ratio)+"×",t("Q4 FP16 相对原版 vLLM + GGUF 的速度","Q4 FP16 speed vs stock vLLM + GGUF")]].map(([value,label])=>'<div class="metric"><b>'+value+'</b><span>'+label+'</span></div>').join("");
+ put("h1",t("单次生成用时","Latency per request"));
+ put("timing",t("输入 128 个 token，贪心生成 64 个。每次清空前缀缓存。引擎内计时，预热 2 次后取 5 次中位数，包含预填充，不含加载和 HTTP。越短越好。","128 prompt tokens and 64 greedy output tokens, with a prefix reset each time. Median of five runs after two warmups. Includes prefill. Excludes startup and HTTP. Lower is better."));
+ put("audit",t("展开查看完整性和精度差异","Inspect accuracy and diagnostic details"));
+ put("h2",t("因果预填充的算子耗时","Causal prefill kernel latency"));
+ put("shapeLabel",t("注意力头配置","Head geometry"));
+ put("dtypeLabel",t("精度","Precision"));put("lenLabel",t("序列长度","Tokens"));put("refLabel",t("对照组","Baseline"));
+ put("caveat",t("独立算子在图中重复执行，9 轮计时。实验组打开 PyTorch 的 AOTriton 实验开关。单项比值不能代替上方的模型端到端计时。","Nine timed graph replays per isolated operator. The second baseline enables PyTorch's experimental AOTriton switch. Use the model timings above for end-to-end comparisons."));
+ put("h3",t("独立解码吞吐","Standalone decode throughput"));
+ put("decoderNote",t("固定 128 + 64 个输入 token，比较相同位置的解码速度。llama.cpp 与早期 KUDA 图重放结果来自此前同机测量。越高越好。","Fixed 128 + 64 token replay at identical positions. llama.cpp and the original KUDA graph were measured earlier on the same machine. Higher is better."));
+ get("rates").innerHTML=["q4","q6"].map(tag=>'<div><b>'+(tag==="q4"?"Q4_K_M":"Q6_K")+'</b>'+bars([["llama.cpp",data.decoder[tag].llama,"alt"],[t("KUDA 原始图","KUDA prior graph"),data.decoder[tag].graph,"gray"],["KUDA FA3 · FP16 KV",s[tag+"-fp16"].tps,""],["KUDA FA3 · FP8 KV",s[tag+"-fp8"].tps,"gray"]],"tok/s")+'</div>').join('');
+ put("cacheNote",t("FP16 缓存保留两种权重的全部 65 个最佳 token。FP8 缓存在 Q4 保留 "+s["q4-fp8"].fixed_top1+"/65，Q6 保留 "+s["q6-fp8"].fixed_top1+"/65，两者解码都略慢。推荐 FP16 缓存。","FP16 KV preserved all 65 top tokens for each weight set. FP8 KV preserved "+s["q4-fp8"].fixed_top1+"/65 on Q4 and "+s["q6-fp8"].fixed_top1+"/65 on Q6. Both decoded more slowly. Prefer FP16 KV here."));
+ put("h4",t("如何复核","How to verify"));
+ get("replay").innerHTML=p(t("KUDA 在 AMD 上用 HIP 和 RDNA 3 矩阵指令实现六个 FA3 Python 接口。40 组样例与 CPU FP64、RTX 4090 上游扩展的输出做了对照，最大偏差使用上游对照允许误差的 "+f(fraction,1)+"%。此结果不包含原版 Hopper 二进制或其他 Radeon 型号。","KUDA implements six FA3 Python entry points on AMD using HIP and RDNA 3 matrix instructions. Across 40 cases checked against CPU FP64 and upstream outputs captured on an RTX 4090, the worst upstream discrepancy consumed "+f(fraction,1)+"% of its tolerance. This test covers one Radeon target and no Hopper binaries."))+
+ p(t("在仓库根目录运行下列命令，即可离线复核数据。原始记录位于 benchmarks/results/rocm-serving。","Run this offline check from the repository root. The records are in benchmarks/results/rocm-serving."));
+ put("runtime",data.runtime.name+"  ·  "+data.runtime.arch+"  ·  HIP "+data.runtime.hip+"  ·  PyTorch "+data.runtime.torch+"  ·  "+t("本地离线报告","Offline report"));
+ engine();attention();checks();
+}
+get("length").innerHTML=[32,64,128,256,512,1024].map(n=>'<option value="'+n+'">'+n+'</option>').join("");
+get('length').value="1024";
+for(const id of Object.keys(data.examples)) get("sample").add(new Option(id,id));
+get("sample").value="zh-sort";
+get("sample").onchange=showSample;
+get("lang").onclick=()=>{zh=!zh;render()};
+get("model").onchange=engine;get("engineType").onchange=engine;
+for(const id of ["length","baseline","shape","dtype"])get(id).onchange=attention;
+render();
+</script></body></html>

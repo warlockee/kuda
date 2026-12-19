@@ -1,8 +1,17 @@
-# KUDA for Volta, Turing, Ampere and Ada
+# KUDA for Volta, Turing, Ampere, Ada and Radeon RX 7600 XT
 
 [简体中文](README.zh-CN.md) · [Benchmark protocol and data](benchmarks/README.md) · [vLLM and attention](docs/serving.md) · [PyTorch API](docs/operators.md) · [Build from source](docs/build.md)
 
-**[Experimental AMD path](docs/rocm.md).** We ran Qwen3-8B Q4_K_M and Q6_K through KUDA's standalone decoder on a Radeon RX 7600 XT. On both weights all 16 bilingual output sequences matched the corresponding TITAN V KUDA runs. The ROCm path uses offline HIP code objects and RDNA 3 matrix instructions. It covers one wave32 target, `gfx1102`. FA3 and vLLM remain outside this AMD test.
+**[Radeon RX 7600 XT on ROCm](docs/rocm-serving.md)** · [Standalone GGUF](docs/rocm.md) · [Raw records](benchmarks/results/rocm-serving/)
+
+On `gfx1102`, KUDA runs vLLM 0.35.0 with paged HIP attention, six FlashAttention-3 Python entry points and native BF16 matrix instructions. All [40 FA3 replays](benchmarks/results/rocm-serving/fa3-replay.json) passed against CPU FP64 and upstream RTX 4090 captures.
+
+| Qwen3-8B on one RX 7600 XT | Stock vLLM + GGUF plugin 0.0.5 | KUDA | Throughput ratio |
+|---|---:|---:|---:|
+| Q4_K_M · FP16 | 12.97 tok/s | 42.64 tok/s | **3.29×** |
+| Q6_K · FP16 | 8.31 tok/s | 36.16 tok/s | **4.35×** |
+
+One request, 128 prompt tokens and 64 greedy outputs. The median of five trials includes prefill. Both pairs matched on 32/32 chat sequences and 64/64 generated code tokens. The [component controls](docs/rocm-serving.md#which-change-accounts-for-the-q4-result) attribute most of this short-request gain to packed projections. BF16, streaming and [8K prefix reuse](benchmarks/results/rocm-serving/q4-8k-context.json) were tested separately. [Q6 BF16 remains experimental](docs/rocm-serving.md#q6-bf16-reliability).
 
 **[Long prefix hits on TITAN V](benchmarks/VOLTA-GQA7.md).** With Qwen2.5-7B-AWQ in vLLM, four identical concurrent requests with 8,112 cached tokens reached 207.51 aggregate decode tok/s, up from 90.39 on the original KUDA reader. Single-request decode rose from 75.30 to 85.89 tok/s. The kernel is optional. Short prompts took longer overall.
 

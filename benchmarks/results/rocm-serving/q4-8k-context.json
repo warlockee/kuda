@@ -1,0 +1,88 @@
+{
+  "hardware": {
+    "name": "AMD Radeon RX 7600 XT",
+    "arch": "gfx1102",
+    "wave": 32,
+    "torch": "2.15.0+rocm10.2.0",
+    "hip": "7.17.26434"
+  },
+  "version": "0.35.0",
+  "backend": "CUSTOM",
+  "dtype": "half",
+  "graph": true,
+  "weights": "d98cdcbd03e17ce47681435b5150e34c1417f50b5c0019dd560e4882c5745785",
+  "tokenizer": "aeb13307a71acd8fe81861d94ad54ab689df773318809eed3cbe794b4492dae4",
+  "capacity": 8192,
+  "page": 16,
+  "chunk": 512,
+  "kv_mib": 2048,
+  "changed": 2739,
+  "length": 8161,
+  "documents": [
+    "30da83b2e706a064c5d96dc58c0d9065d3c9144c379e2e3ebeca9845036cd053",
+    "41d69f406d4b2b692945e054aee4e73807d1675667cf30cf06281af4d1a0f2d1"
+  ],
+  "prompts": [
+    "838e198c4931c69d5e1e035d1616d5985f929d969d35d85f5b6e5af89fd69784",
+    "1d9df396d6216ad7dc09969dda34728126eefa423db7aec49186fc68c536b14d"
+  ],
+  "results": [
+    {
+      "phase": "cold",
+      "index": 1,
+      "hits": 0,
+      "output": [
+        49,
+        635,
+        151645
+      ],
+      "text": "Rome"
+    },
+    {
+      "phase": "cold",
+      "index": 0,
+      "hits": 0,
+      "output": [
+        28867,
+        385,
+        151645
+      ],
+      "text": "Oslo"
+    },
+    {
+      "phase": "edit",
+      "index": 1,
+      "hits": 2736,
+      "output": [
+        49,
+        635,
+        151645
+      ],
+      "text": "Rome"
+    },
+    {
+      "phase": "reordered",
+      "index": 1,
+      "hits": 8160,
+      "output": [
+        49,
+        635,
+        151645
+      ],
+      "text": "Rome"
+    },
+    {
+      "phase": "reordered",
+      "index": 0,
+      "hits": 8160,
+      "output": [
+        28867,
+        385,
+        151645
+      ],
+      "text": "Oslo"
+    }
+  ],
+  "serving_source": "6f294ca4e123fd169a3824a55670d9819ec6856f364e7c5a4cc212dfc337579b",
+  "fa3_image": "ad8d64ef3d4b6349ee114fc223dd651d74b14915e41150284213f866dba7fa6c"
+}

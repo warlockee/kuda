@@ -1,0 +1,17 @@
+{
+  "warmup_steps": 4,
+  "architecture": "KudaQwen3ForCausalLM",
+  "attention": "CUSTOM",
+  "calls": [
+    "decode",
+    "prefill"
+  ],
+  "projections": [
+    [
+      62
+    ]
+  ],
+  "model_load_gib": 9.93,
+  "model_load_s": 104.150091,
+  "run_sha256": "e52743588953d82501c04c46c46acd891b306cd162b21bb48bd318bdfe79d437"
+}

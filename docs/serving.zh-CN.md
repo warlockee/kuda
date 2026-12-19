@@ -1,6 +1,8 @@
-# 在 Volta、Turing、Ampere 和 Ada 上运行 KUDA
+# 在 Volta、Turing、Ampere、Ada 和 RX 7600 XT 上运行 KUDA
 
-[英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md)
+[英文版与完整接口说明](serving.md) · [实测与复现](../benchmarks/SERVING.md) · [算子约定](operators.md) · [RX 7600 XT · HIP / BF16](rocm-serving.zh-CN.md)
+
+RX 7600 XT 使用独立的 [ROCm 构建流程](rocm-serving.zh-CN.md)。vLLM 0.35.0 已实测 BF16、Qwen3-8B 的 Q4_K_M 和 Q6_K、共享前缀与流式对话。Q6_K 的 BF16 模式仍处于实验阶段。下文说明 NVIDIA 环境。
 
 [FA3 专项实测](../benchmarks/FA3.zh-CN.md#vllm)包含 TITAN V 与 RTX 4090 的 AWQ 路径和 8K 缓存检查。在仓库根目录运行 `python -m integration.check_fa3_prefix models/Qwen2.5-7B-Instruct-AWQ --path fa3`，可检查只改一个词元时，后续缓存页是否按预期失效。
 

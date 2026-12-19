@@ -1,0 +1,22 @@
+{
+  "answers": [
+    "Paris",
+    "Paris",
+    "Paris",
+    "Paris"
+  ],
+  "stream": [
+    false,
+    true,
+    true,
+    false
+  ],
+  "traces": [
+    "paged_hip_fa3_prefill executed",
+    "paged_hip_fa3_decode executed"
+  ],
+  "projections": [],
+  "prefix_cache": true,
+  "eager": false,
+  "dtype": "bfloat16"
+}

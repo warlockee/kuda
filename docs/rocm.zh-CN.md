@@ -8,7 +8,7 @@
 
 * 设备为 `gfx1102`、32 通道，显存可见 16,344 MiB。实测系统为 Windows 11、WSL2、Ubuntu 24.04、Python 3.12、ROCm 10.2.0、PyTorch 2.15.0+rocm10.2.0。PyTorch 提示 WSL 提供的计算单元拓扑不一致，采用了推导值。本文只报告实测数据。选择正式部署平台时另查 [AMD 的 WSL 支持清单](https://rocm.docs.amd.com/projects/radeon-ryzen/en/latest/docs/compatibility/compatibilityrad/wsl/wsl_compatibility.html)。
 * [HIP 版本的 PyTorch](https://docs.pytorch.org/docs/main/notes/hip.html) 仍使用 `torch.cuda` 接口。KUDA 只在 ROCm 版 PyTorch 下选择 HIP 路径，拒绝伪造的 GFX 版本、其他架构和 64 通道执行模式。编译使用 `amdclang++`，运行时自动校验代码和二进制摘要，在 PyTorch 当前流加载和调用离线编译的内核。
-* 目前只验证单卡 GGUF 解码、FP16 缓存和图回放。AMD 上的 vLLM、FA3 接口、分页服务、BF16、其他 Radeon 型号和跨厂商拆分模型都没有通过本次认证。CUDA 的构建器和测试作业继续单独使用。
+* 本页记录独立 GGUF 解码、FP16 缓存和图回放。[Radeon 推理服务](rocm-serving.zh-CN.md)单独验证了 vLLM、FA3 接口、分页缓存、原生 BF16 和 HTTP 服务。其他 Radeon 型号及跨厂商拆分模型尚未验证。
 
 ## 在已有的 ROCm 环境复测
 
